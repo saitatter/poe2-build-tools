@@ -47,17 +47,22 @@ def link(market, search_id):
     return "https://www.pathofexile.com/trade2/search/poe2/%s/%s" % (urllib.parse.quote(market.league), search_id)
 
 
+def query_link(market, query, sort):
+    """A page that runs this search in the browser. The query travels in the address, so making it costs no request."""
+    text = json.dumps({"query": query, "sort": sort}, separators=(",", ":"))
+    return "https://www.pathofexile.com/trade2/search/poe2/%s?q=%s" % (
+        urllib.parse.quote(market.league), urllib.parse.quote(text))
+
+
 def item_link(market, entry):
-    """A page that shows only this listing. The query travels in the address, so making it costs no request."""
+    """A page that shows only this listing."""
     item = entry["item"]
     query = {"status": {"option": "securable"}, "type": item.get("baseType") or item["typeLine"],
              "stats": [{"type": "and", "filters": []}],
              "filters": {"trade_filters": {"filters": {"account": {"input": entry["listing"]["account"]["name"]}}}}}
     if item.get("name"):  # "name" only accepts uniques; rare names are free text
         query["name" if item.get("rarity") == "Unique" else "term"] = item["name"]
-    text = json.dumps({"query": query, "sort": {"price": "asc"}}, separators=(",", ":"))
-    return "https://www.pathofexile.com/trade2/search/poe2/%s?q=%s" % (
-        urllib.parse.quote(market.league), urllib.parse.quote(text))
+    return query_link(market, query, {"price": "asc"})
 
 
 def clean(text):

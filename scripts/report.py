@@ -21,6 +21,9 @@ def page(slots, skills):
     for name, kept in sorted(slots.items(), key=lambda s: -s[1]["time"]):
         out.append("<h2>%s</h2><p><small>searched %s, build %s</small></p>" % (
             esc(name), time.strftime("%Y-%m-%d %H:%M", time.localtime(kept["time"])), esc(kept["build"])))
+        if kept.get("weighted"):
+            out.append("<p><a href=\"%s\">Search the trade site by total value for this build</a> (every useful modifier "
+                       "at once; the site only allows it when you are logged in)</p>" % esc(kept["weighted"]))
         if not kept["rows"]:
             out.append("<p>No upgrade found.</p>")
             continue
@@ -38,9 +41,9 @@ def page(slots, skills):
     return "\n".join(out)
 
 
-def update(name, build, rows, skills):
+def update(name, build, rows, skills, weighted=None):
     slots = Market._load(ROWS)
-    slots[name] = {"time": time.time(), "build": build, "rows": rows}
+    slots[name] = {"time": time.time(), "build": build, "rows": rows, "weighted": weighted}
     Market._save(ROWS, slots)
     with open(PAGE, "w", encoding="utf-8") as f:
         f.write(page(slots, skills))

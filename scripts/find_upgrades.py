@@ -15,8 +15,8 @@ Read-only: it only searches; buying is up to the player. Raw listings are kept i
 import argparse, copy, os, re, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
-import config, report
-from listings import item_link, mods, pob_text, search
+import config, pob_engine, report
+from listings import item_link, mods, pob_text, query_link, search
 from market import CATEGORIES, Market, MarketError, ROOT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +54,12 @@ MODS = {
               "15% increased Critical Damage Bonus", "2% increased maximum Life", "15% increased Evasion Rating"],
 }
 MAX_MODS = 5
+# names of the slots in PoB's own table of modifiers
+POB_CATEGORIES = {"helmet": "Helmet", "body": "Chest", "gloves": "Gloves", "boots": "Boots", "amulet": "Amulet",
+                  "ring": "Ring", "belt": "Belt", "quiver": "Quiver", "bow": "Bow", "jewel": "BaseJewel"}
+# The site gives a query 200 points when logged in: 54 for a weighted group, 4 per modifier, about 14 for the
+# other filters used here (numbers from PoB's TradeQueryGenerator). Without a login even 3 modifiers are too many.
+WEIGHTED_MODS = 33
 CAP = 75
 REUSE_MINUTES = 30
 PATIENCE = 3600  # seconds the command line may wait for rate limits, in total
@@ -153,11 +159,52 @@ def weights(engine, xml, market, name):
     return sorted(found, key=lambda w: -w[3]), needs
 
 
-def queries(name, weighted, needs, level, budgets):
-    """Searches in shapes the site accepts without a login (it refuses weighted ones as too complex)."""
-    if name == "bow":  # the site can filter on the bow's own DPS
-        import find_bows
-        return find_bows.queries(level, budgets)
+def full_weights(engine, xml, name):
+    """Like the list from weights(), for every modifier PoB knows for this slot; [] if PoB lacks its table."""
+    if not os.path.exists(os.path.join(pob_engine.INSTALL, "Data", "QueryMods.lua")):
+        return []
+    known = [line.split("\t") for line in engine.run(os.path.join(HERE, "pob_mods.lua"), xml, {
+        "category": POB_CATEGORIES[name]}).splitlines()]
+    _, slots, default = SLOTS[name]
+    _, worn = measure(engine, xml, [], slots)
+    slot, (_, base) = sorted(worn.items())[0]
+    blank = "Rarity: Rare\nBlank\n%s\nItem Level: 80\nImplicits: 0" % (base or default)
+    results, _ = measure(engine, xml, [blank] + [blank + "\n" + text for _, _, text in known], slots)
+    found = []
+    for index, (stat, value, text) in enumerate(known, 2):
+        if (index, slot) in results:
+            score = gains(results[index, slot], results[1, slot])[2] + 15 * text.endswith("Movement Speed")
+            if score > 0.05:
+                found.append((text, stat, score / float(value), score))
+    return sorted(found, key=lambda w: -w[3])
+
+
+def weighted_query(name, full, needs, level, budget):
+    """One search for the highest total value, the way PoB's own trade search does it."""
+    must = required(name, needs) if needs else []
+    chosen = full[:WEIGHTED_MODS - len(must)]
+    return {"status": {"option": "securable"},
+            "stats": [{"type": "weight", "value": {"min": round(sum(w[3] for w in chosen[:3]) / 2, 2)},
+                       "filters": [{"id": w[1], "value": {"weight": round(w[2], 4)}} for w in chosen]},
+                      {"type": "and", "filters": must}],
+            "filters": {"type_filters": {"filters": {"category": {"option": CATEGORIES[SLOTS[name][0]]}}},
+                        "req_filters": {"filters": {"lvl": {"max": level}}},
+                        "trade_filters": {"filters": {"price": {"max": budget}}}}}
+
+
+def overlooked(name, full, weighted, needs, level, budget):
+    """A search for the strongest modifier missing from MODS, if it can compete with the best common one."""
+    common = {w[1] for w in weighted}
+    new = next((w for w in full if w[1] not in common), None)
+    if not new or not weighted or new[3] < weighted[0][3] * 0.7:
+        return []
+    query = weighted_query(name, full, needs, level, budget)
+    query["stats"] = [{"type": "and", "filters": query["stats"][1]["filters"] + [{"id": new[1]}]}]
+    return [("best " + new[0], query, {"stat." + new[1]: "desc"})]
+
+
+def required(name, needs):
+    """Filters for what a replacement must bring so that nothing worn now stops working."""
     res = int(needs["res"]) - (18 if name in ARMOUR_SLOTS else 0)  # one rune can make up for this much
     must = [{"id": RES, "value": {"min": res}}] if res >= 1 else []
     for r, value in needs.get("low", {}).items():
@@ -170,6 +217,15 @@ def queries(name, weighted, needs, level, budgets):
         must.append({"id": needs["attribute"][0], "value": {"min": needs["attribute"][1]}})
     if needs["move"] >= 1:
         must.append({"id": MOVE, "value": {"min": int(needs["move"])}})
+    return must
+
+
+def queries(name, weighted, needs, level, budgets):
+    """Searches in shapes the site accepts without a login (it refuses weighted ones as too complex)."""
+    if name == "bow":  # the site can filter on the bow's own DPS
+        import find_bows
+        return find_bows.queries(level, budgets)
+    must = required(name, needs)
     if name == "jewel":
         return jewel_queries(weighted, level, budgets)
     # single resistances are covered by the total above, movement speed by its own minimum
@@ -308,7 +364,7 @@ def steps(rows):
 
 
 def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options=None):
-    """Listings for the slot: saved ones if they answer the same question and are recent, or a new search."""
+    """(listings, link to the weighted search) for the slot: saved ones if they answer the same question and are recent, or a new search."""
     raw = os.path.join(ROOT, "data", "upgrades_%s.json" % name)
     options = {k: v for k, v in (options or {}).items() if v}
     saved = market._load(raw)
@@ -319,7 +375,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
         raise ValueError("no saved listings for " + name)
     if replay or (same and age < REUSE_MINUTES and not fresh):
         lines.append("Saved listings%s, no new search" % (" from %d min ago" % age if saved.get("time") else ""))
-        return saved["listings"]
+        return saved["listings"], saved.get("weighted")
     weighted, needs = ([], None) if name == "bow" else weights(engine, xml, market, name)
     if weighted:
         lines.append("Worth most here (score for a usual roll): " + ", ".join(
@@ -335,14 +391,17 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                 print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
     failed = []
-    asked = restrict(queries(name, weighted, needs, level, budgets), options, market, SLOTS[name][0])
+    full = full_weights(engine, xml, name)
+    asked = queries(name, weighted, needs, level, budgets) + overlooked(name, full, weighted, needs, level, budgets[-1])
+    asked = restrict(asked, options, market, SLOTS[name][0])
+    link = full and query_link(market, weighted_query(name, full, needs, level, budgets[-1]), {"statgroup.0": "desc"})
     listings = search(market, asked, Log, failed, most=10)
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
     # an unfinished search is kept for --replay but not reused as if it were complete
     market._save(raw, {"time": 0 if failed else time.time(), "level": level, "budgets": budgets,
-                       "league": market.league, "options": options, "listings": listings})
-    return listings
+                       "league": market.league, "options": options, "weighted": link or None, "listings": listings})
+    return listings, link or None
 
 
 def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
@@ -355,7 +414,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
     budgets = sorted(budgets or config.BUDGETS)
     level = level or int(ET.fromstring(xml).find("Build").get("level"))
     lines = []
-    listings = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
+    listings, weighted = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
     owners, texts, checked = [], [], 0
     for entry in listings.values():
         price = entry["listing"].get("price")
@@ -425,7 +484,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                                                                             "desecratedMods") for m in mods(item, f)]})
     lines.append("\nPoB numbers against a Pinnacle boss with %s off; use them to compare, not as real damage." % (
         config.DISABLED or "nothing"))
-    lines.append("Page with short links: " + report.update(name, config.BUILD, rows, config.SKILLS))
+    lines.append("Page with short links: " + report.update(name, config.BUILD, rows, config.SKILLS, weighted))
     return "\n".join(lines), best
 
 

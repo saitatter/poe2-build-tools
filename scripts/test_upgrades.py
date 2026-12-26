@@ -66,6 +66,15 @@ check("jewels need three useful modifiers of any size", jewels[0][1]["stats"][1]
       and jewels[0][1]["stats"][1]["filters"] == [{"id": i} for i in ("explicit.speed", "explicit.proj", "explicit.crit")])
 check("jewels take five searches", len(jewels) == 5)
 
+full = [("+2 to Level of all Projectile Skills", "explicit.level", 5.2, 10.4)] + [
+    ("m%d" % n, "explicit.m%d" % n, 0.1, 1.0) for n in range(60)]
+query = fu.weighted_query("gloves", full, needs, 81, 150)
+check("the weighted search stays within the site's limit", 54 + 4 * sum(len(g["filters"]) for g in query["stats"]) + 14 <= 200)
+check("it still asks for the resistances needed", query["stats"][1]["filters"] == fu.required("gloves", needs))
+missed = fu.overlooked("gloves", full, [SPEED], needs, 81, 150)
+check("a strong modifier missing from the common list gets its own search", missed[0][2] == {"stat.explicit.level": "desc"})
+check("a weak one does not", fu.overlooked("gloves", full[1:], [SPEED], needs, 81, 150) == [])
+
 
 def row(price, score, damage, slot="Jewel 1", index=1):
     return (price, -score, index, slot, [damage], 0, {}, [])

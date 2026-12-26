@@ -7,9 +7,12 @@
 - `check_set` equips several items together and reports the total change and what breaks.
 - `find_upgrades` can be limited to a base, required modifiers, energy shield or evasion, waits for rate limits on
   the command line and writes an HTML page with short links.
+- `find_upgrades` also weighs every modifier PoB knows for the slot, searches for a strong one missing from the common
+  list, and the HTML page links to a search by total value (needs a trade site login in the browser).
 - `passive_value`, `campaign_rewards`, `search_item` and `prices` tools.
 
 ### Fixes
+- Requests sent by several programs in the same clock tick are all counted against the rate limit.
 - Jewel searches ask for three useful modifiers of any size, and each socket has its own results.
 - A listing with clearly more damage is no longer hidden behind a cheaper one with a similar total score.
 

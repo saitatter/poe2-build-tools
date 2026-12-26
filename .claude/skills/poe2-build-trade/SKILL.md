@@ -73,6 +73,8 @@ requirements, passive values, crafting and trials. Add dated facts with their so
   Each listing is measured alone; two good items can break a resistance together.
 - For a wanted base, modifier or hybrid armour use the options `base`, `require`, `min_es`, `min_ev`; do not write one-off scripts.
   `data/upgrades_report.html` lists the results with short links: give the user its path when links are too long to click.
+- The site refuses weighted searches without a login (3 modifiers are already too many), so the scripts search by
+  single modifiers. The report page links to the weighted search for the user to open in a logged-in browser.
 - Command line searches wait for rate limits by themselves (`--no-wait` stops instead); the MCP tool stops and says how long.
 - Named items (trial keys, uniques, a base): `search_item`. Currency, essences, omens: `prices`.
 - First choice: `find_upgrades` (MCP) or `python scripts/find_upgrades.py SLOT... [--budgets 20,150,1000] [--replay] [--fresh]`. PoB measures
