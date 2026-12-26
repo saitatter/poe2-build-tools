@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pob": {
+      "command": "python",
+      "args": ["scripts/pob_mcp.py"]
+    }
+  }
+}

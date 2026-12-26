@@ -1,0 +1,226 @@
+"""Path of Building (PoE2)'s calculation engine, headless and reusable.
+
+The installed PoB and its lua51.dll are loaded once; each run() reloads the build from XML, so calls do not
+affect each other. Nothing is written to the PoB or user folders (settings go to a temporary folder) and no
+update check or network call is made (except by pob_sync.lua,
+which downloads the character on request). The process changes its working directory to the PoB folder.
+"""
+import base64, ctypes, os, tempfile, zlib
+
+# POB_DIR can point to another copy of PoB (e.g. a temporary copy with a pending update applied)
+INSTALL = os.environ.get("POB_DIR") or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community (PoE2)")
+
+BOOTSTRAP = r'''
+arg = {}
+print = function() end
+io.write = function() end
+local callbacks, mainObject = {}, nil
+function SetCallback(n, f) callbacks[n] = f end
+function GetCallback(n) return callbacks[n] end
+function SetMainObject(o) mainObject = o end
+local function runCallback(n, ...)
+  if callbacks[n] then return callbacks[n](...) end
+  if mainObject and mainObject[n] then return mainObject[n](mainObject, ...) end
+end
+local image = {}; image.__index = image
+function NewImageHandle() return setmetatable({}, image) end
+function image:Load() self.valid = true end
+function image:Unload() self.valid = false end
+function image:IsValid() return self.valid end
+function image:SetLoadingPriority() end
+function image:ImageSize() return 1, 1 end
+local noop = function() end
+for _, n in ipairs({"RenderInit","SetClearColor","SetDrawColor","SetDrawLayer","SetViewport","DrawImage",
+  "DrawImageQuad","DrawString","SetWindowTitle","SetCursorPos","ShowCursor","Copy","Paste","MakeDir",
+  "RemoveDir","SetWorkDir","LaunchSubScript","AbortSubScript","ConPrintf","ConPrintTable","ConExecute",
+  "ConClear","SpawnProcess","OpenURL","SetProfiling","Restart","Exit","TakeScreenshot","NewFileSearch"}) do
+  _G[n] = noop
+end
+function GetScreenSize() return 1920, 1080 end
+function GetVirtualScreenSize() return 1920, 1080 end
+function GetScreenScale() return 1 end
+function GetDrawColor() return 1, 1, 1, 1 end
+function DrawStringWidth() return 1 end
+function DrawStringCursorIndex() return 0 end
+function StripEscapes(t) return (t:gsub("%^%d", ""):gsub("%^x%x%x%x%x%x%x", "")) end
+function GetAsyncCount() return 0 end
+function GetCursorPos() return 0, 0 end
+function IsKeyDown() return false end
+function Deflate() return "" end
+function Inflate() return "" end
+function GetTime() return 0 end
+function GetScriptPath() return "." end
+function GetRuntimePath() return "" end
+function GetUserPath() return SCRATCH end
+function GetWorkDir() return "" end
+function IsSubScriptRunning() return false end
+local function path(n) if not n:match("%.lua$") then n = n .. ".lua" end return n end
+function LoadModule(n, ...) return assert(loadfile(path(n)))(...) end
+function PCall(f, ...)
+  local r = { pcall(f, ...) }
+  if r[1] then return nil, unpack(r, 2) end
+  return r[2]
+end
+function PLoadModule(n, ...)
+  local f, err = loadfile(path(n))
+  if not f then return err end
+  return PCall(f, ...)
+end
+local realRequire = require
+REAL_REQUIRE = require  -- pob_sync.lua needs lcurl for PoB's own download code
+function require(n) if n == "lcurl.safe" then return nil end return realRequire(n) end
+package.path = "lua/?.lua;lua/?/init.lua;" .. package.path
+package.cpath = "./?.dll;" .. package.cpath
+
+local errors = {}
+APP_NAME = "Path of Building (PoE2)"
+launch = { devMode = false, installedMode = true, versionNumber = "headless", versionBranch = "master",
+  versionPlatform = "win32", lastUpdateCheck = 0, subScripts = {}, startTime = 0 }
+function launch:ShowErrMsg(fmt, ...) errors[#errors + 1] = string.format(fmt, ...) end
+function launch:DownloadPage() end
+function launch:CheckForUpdate() end
+function launch:OnFrame() local e = PCall(self.main.OnFrame, self.main) if e then errors[#errors + 1] = e end end
+SetMainObject(launch)
+
+local err
+err, launch.main = PLoadModule("Modules/Main")
+assert(not err and launch.main, err)
+err = PCall(launch.main.Init, launch.main)
+assert(not err, err)
+runCallback("OnFrame")
+
+local lines = {}
+function out(...)
+  local t = {}
+  for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
+  lines[#lines + 1] = table.concat(t, " ")
+end
+function recalc() build.buildFlag = false; build.calcsTab:BuildOutput(); return build.calcsTab.mainOutput end
+
+-- shared by the tool scripts: ARGS.loadout (tree/skill/item set title), ARGS.off (skills to disable,
+-- comma separated), ARGS.skill (main skill), ARGS.boss (None, Boss, Pinnacle)
+function prepare()
+  if ARGS.loadout then
+    local found
+    for i, spec in ipairs(build.treeTab.specList) do
+      if spec.title == ARGS.loadout then
+        build.treeTab:SetActiveSpec(i)
+        build.itemsTab:SetActiveItemSet(build.itemsTab.itemSetOrderList[i])
+        build.skillsTab:SetActiveSkillSet(build.skillsTab.skillSetOrderList[i])
+        found = true
+      end
+    end
+    assert(found, "loadout not found: " .. ARGS.loadout)
+  end
+  if ARGS.boss then
+    build.configTab.input.enemyIsBoss = ARGS.boss
+    build.configTab:BuildModList()
+  end
+  local off = {}
+  for name in (ARGS.off or ""):gmatch("[^,]+") do off[name] = true end
+  local group, index
+  for i, g in ipairs(build.skillsTab.socketGroupList) do
+    local first = g.gemList[1]
+    if first and off[first.nameSpec] then g.enabled = false end
+    if first and first.nameSpec == ARGS.skill then group, index = g, i end
+  end
+  if ARGS.skill then
+    assert(group, "skill not found in this build: " .. ARGS.skill)
+    build.mainSocketGroup = index
+  end
+  index = index or build.mainSocketGroup
+  return group or build.skillsTab.socketGroupList[index], index
+end
+
+-- equipment slots plus the jewel sockets allocated on the tree
+function itemSlots()
+  local names = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+  local sockets = {}
+  for id in pairs(build.itemsTab.sockets) do if build.spec.allocNodes[id] then sockets[#sockets + 1] = id end end
+  table.sort(sockets)
+  for _, id in ipairs(sockets) do names[#names + 1] = build.itemsTab.sockets[id].slotName end
+  return names
+end
+
+function __run()
+  lines, errors = {}, {}
+  launch.main:SetMode("BUILD", false, "headless", BUILD_XML)
+  runCallback("OnFrame")
+  runCallback("OnFrame")
+  assert(#errors == 0, table.concat(errors, "\n"))
+  build = launch.main.modes["BUILD"]
+  assert(build and build.calcsTab and build.calcsTab.mainOutput, "build did not load")
+  assert(loadfile(SCRIPT))()
+  assert(#errors == 0, table.concat(errors, "\n"))
+  return table.concat(lines, "\n")
+end
+'''
+
+
+class PobError(Exception):
+    pass
+
+
+def load_build(path):
+    """XML bytes from a PoB .xml file or a text file holding a PoB build code."""
+    data = open(path, "rb").read().strip()
+    if data.startswith(b"<"):
+        return data
+    data = data.replace(b"-", b"+").replace(b"_", b"/")
+    return zlib.decompress(base64.b64decode(data + b"=" * (-len(data) % 4)))
+
+
+class Engine:
+    GLOBALS = -10002
+
+    def __init__(self, install=INSTALL):
+        if not os.path.isfile(os.path.join(install, "lua51.dll")):
+            raise PobError("Path of Building not found in " + install)
+        os.environ["PATH"] = install + os.pathsep + os.environ["PATH"]
+        os.chdir(install)
+        lua = self.lua = ctypes.CDLL(os.path.join(install, "lua51.dll"))
+        lua.luaL_newstate.restype = ctypes.c_void_p
+        self.state = ctypes.c_void_p(lua.luaL_newstate())
+        lua.luaL_openlibs(self.state)
+        lua.lua_pushlstring.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lua.lua_setfield.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p]
+        lua.lua_createtable.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lua.lua_tolstring.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_size_t)]
+        lua.lua_tolstring.restype = ctypes.c_void_p
+        lua.lua_settop.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lua.luaL_loadbuffer.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
+        lua.lua_pcall.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        self._set("SCRATCH", tempfile.mkdtemp(prefix="pob_headless_").replace("\\", "/"))
+        self._exec(BOOTSTRAP)
+
+    def _push(self, value):
+        raw = value if isinstance(value, bytes) else str(value).encode("utf-8")
+        self.lua.lua_pushlstring(self.state, raw, len(raw))
+
+    def _set(self, name, value):
+        self._push(value)
+        self.lua.lua_setfield(self.state, self.GLOBALS, name.encode())
+
+    def _exec(self, code):
+        lua, state = self.lua, self.state
+        code = code.encode("utf-8")
+        failed = lua.luaL_loadbuffer(state, code, len(code), b"=pob") or lua.lua_pcall(state, 0, 1, 0)
+        size = ctypes.c_size_t()
+        pointer = lua.lua_tolstring(state, -1, ctypes.byref(size))
+        text = ctypes.string_at(pointer, size.value).decode("utf-8", "replace") if pointer else ""
+        lua.lua_settop(state, 0)
+        if failed:
+            raise PobError(text)
+        return text
+
+    def run(self, script, xml, args=None):
+        """Load the build XML, run a Lua script file against it, return what it passed to out()."""
+        args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+        self._set("BUILD_XML", xml)
+        self._set("SCRIPT", os.path.abspath(script).replace("\\", "/") if os.path.isabs(script) else script)
+        self.lua.lua_createtable(self.state, 0, len(args))
+        for key, value in args.items():
+            self._push(value)
+            self.lua.lua_setfield(self.state, -2, key.encode("utf-8"))
+        self.lua.lua_setfield(self.state, self.GLOBALS, b"ARGS")
+        return self._exec("return __run()")

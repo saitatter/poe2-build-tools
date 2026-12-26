@@ -1,0 +1,82 @@
+"""Offline tests of the request pacing in market.py; nothing is sent. Usage: python test_market.py"""
+import os, subprocess, sys, tempfile, time
+
+import market
+from market import Market, MarketError
+
+if len(sys.argv) > 1:  # a helper process that books requests at the same time as others
+    market.RATE, market.GAP = sys.argv[1], {}
+    market.TOTAL = 100000
+    worker = Market()
+    worker.rules = {"search": [(100000, 60)]}
+    for _ in range(100):
+        worker._pace("search")
+    sys.exit()
+
+folder = tempfile.mkdtemp()
+for name in ("RATE", "CACHE", "SITE", "LOG"):
+    setattr(market, name, os.path.join(folder, name))
+failures = []
+
+
+def check(label, condition):
+    print(("PASS " if condition else "FAIL ") + label)
+    if not condition:
+        failures.append(label)
+
+
+def refused(call):
+    try:
+        call()
+    except MarketError:
+        return True
+    return False
+
+
+def headers(state):
+    return {"X-Rate-Limit-Ip": "5:10:60,30:300:1800", "X-Rate-Limit-Ip-State": state}
+
+
+first, second = Market(), Market()
+check("the first search does not wait", first._wait("search") == 0)
+first._pace("search")
+second._reload_rate()
+check("another program keeps the 12 s gap", 11 < second._wait("search") <= 12)
+check("downloads have their own shorter gap", second._wait("fetch") == 0)
+
+first._note(headers("1:10:0,29:300:0"), "search")
+third = Market()
+check("a nearly full limit used by the browser is waited out", third._wait("search") > 200)
+check("a penalty in the reply stops us", refused(lambda: first._note(headers("1:10:0,31:300:600"), "search")))
+check("every program sees the refusal", refused(lambda: Market()._pace("fetch")))
+refused(lambda: second._block(5, "search"))
+check("a short refusal does not shorten a long one", Market().blocked > time.time() + 500)
+check("refusals are logged", len(open(market.LOG).readlines()) == 2)
+
+calm = Market()
+calm.blocked, now = 0, time.time()
+calm.history = {"search": [now - 200 + n for n in range(7)], "fetch": [now - 100 + n for n in range(7)]}
+calm.rules = calm.others = {}
+check("14 requests of all kinds in 5 minutes are fine", calm._wait("data") == 0)
+calm.history["exchange"] = [now - 50]
+check("the 15th fills the shared limit", 95 < calm._wait("data") < 101)
+calm.history = {"search": [now - 200 + n for n in range(8)]}
+check("8 are fine in calm times", calm._wait("data") == 0)
+calm.blocked = now - 60
+check("but not soon after a refusal", 90 < calm._wait("data") < 101)
+
+loads = []
+for _ in range(2):
+    Market()._cached("x", 1, lambda: loads.append(1) or {"a": 1})
+check("slow data is downloaded once", len(loads) == 1)
+first._uniques = {"name|base": [7.0, 12]}
+item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
+check("uniques are priced without the trade site", first.gear(item)["typical"] == 7.0)
+
+shared = os.path.join(folder, "shared")
+started = [subprocess.Popen([sys.executable, os.path.abspath(__file__), shared]) for _ in range(3)]
+codes = [p.wait() for p in started]
+check("three programs at once lose nothing", codes == [0, 0, 0] and len(Market._load(shared)["history"]["search"]) == 300)
+check("no lock or temporary file is left", not [n for n in os.listdir(folder) if n.endswith((".lock", ".tmp"))])
+print("%d failure(s)" % len(failures))
+sys.exit(1 if failures else 0)

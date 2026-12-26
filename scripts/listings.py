@@ -1,0 +1,77 @@
+"""Trade site listings: run searches, download the results, turn a listing into text Path of Building can read."""
+import json, re, sys, urllib.parse
+
+from market import MarketError, TRADE
+
+
+def search(market, queries, log=sys.stderr, failed=None, most=20):
+    """queries: (label, query, sort); the first "most" results of each are downloaded, 10 per request. Returns {listing id: entry}; entry["search"] is the search it came from.
+
+    Labels of searches that did not finish are added to the list "failed". After a refusal nothing more is sent."""
+    found = {}
+    url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(market.league))
+    for label, query, sort in queries:
+        try:
+            result = market._get(url, {"query": query, "sort": sort}, policy="search")
+            ids = [i for i in result["result"][:most] if i not in found]
+            for start in range(0, len(ids), 10):
+                data = market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(ids[start:start + 10]), result["id"]),
+                                   policy="fetch")
+                for entry in data["result"]:
+                    if entry:
+                        entry["search"] = result["id"]
+                        found[entry["id"]] = entry
+            print("%-28s %s matches" % (label, result.get("total")), file=log, flush=True)
+        except MarketError as error:
+            print("%s: %s" % (label, error), file=log, flush=True)
+            if failed is not None:
+                failed.append(label)
+            if "rate limit" in str(error) or "too many" in str(error):
+                break
+    return found
+
+
+def link(market, search_id):
+    return "https://www.pathofexile.com/trade2/search/poe2/%s/%s" % (urllib.parse.quote(market.league), search_id)
+
+
+def item_link(market, entry):
+    """A page that shows only this listing. The query travels in the address, so making it costs no request."""
+    item = entry["item"]
+    query = {"status": {"option": "securable"}, "type": item.get("baseType") or item["typeLine"],
+             "stats": [{"type": "and", "filters": []}],
+             "filters": {"trade_filters": {"filters": {"account": {"input": entry["listing"]["account"]["name"]}}}}}
+    if item.get("name"):  # "name" only accepts uniques; rare names are free text
+        query["name" if item.get("rarity") == "Unique" else "term"] = item["name"]
+    text = json.dumps({"query": query, "sort": {"price": "asc"}}, separators=(",", ":"))
+    return "https://www.pathofexile.com/trade2/search/poe2/%s?q=%s" % (
+        urllib.parse.quote(market.league), urllib.parse.quote(text))
+
+
+def clean(text):
+    """Trade markup "[Physical|Physical] Damage" -> "Physical Damage"."""
+    return re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", text)
+
+
+def mods(item, field):
+    return [clean(m if isinstance(m, str) else m.get("description", "")) for m in item.get(field, [])]
+
+
+def pob_text(item):
+    quality = 0
+    for prop in item.get("properties", []):
+        if "Quality" in clean(prop["name"]) and prop.get("values"):
+            quality = int(re.sub(r"\D", "", prop["values"][0][0]) or 0)
+    rarity = item.get("rarity", "Rare")
+    lines = ["Rarity: " + rarity, item.get("name") or item["typeLine"], item.get("baseType") or item["typeLine"],
+             "Quality: %d" % quality, "Item Level: %s" % item.get("ilvl", 80)]
+    implicits = (["{enchant}" + m for m in mods(item, "enchantMods")] +
+                 ["{enchant}{rune}" + m for m in mods(item, "runeMods")] + mods(item, "implicitMods"))
+    lines.append("Implicits: %d" % len(implicits))
+    lines += implicits
+    for field, tag in (("fracturedMods", "{fractured}"), ("explicitMods", ""), ("craftedMods", "{crafted}"),
+                       ("desecratedMods", "{desecrated}")):
+        lines += [tag + m for m in mods(item, field)]
+    if item.get("corrupted"):
+        lines.append("Corrupted")
+    return "\n".join(lines)

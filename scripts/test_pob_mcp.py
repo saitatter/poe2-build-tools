@@ -1,0 +1,105 @@
+"""Talk to pob_mcp.py the way an MCP client does and check its answers. Usage: python test_pob_mcp.py [--slow]"""
+import json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import config
+server = subprocess.Popen([sys.executable, os.path.join(HERE, "pob_mcp.py")], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+counter = 0
+failures = []
+
+
+def call(method, params=None):
+    global counter
+    counter += 1
+    server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": counter, "method": method, "params": params or {}}).encode() + b"\n")
+    server.stdin.flush()
+    reply = json.loads(server.stdout.readline())
+    assert reply["id"] == counter, reply
+    return reply
+
+
+def tool(name, arguments, show=True):
+    start = time.time()
+    result = call("tools/call", {"name": name, "arguments": arguments})["result"]
+    text = result["content"][0]["text"]
+    print("\n##### %s %s -> %.1fs%s" % (name, {k: v for k, v in arguments.items() if k != "item"},
+                                        time.time() - start, " ERROR" if result["isError"] else ""))
+    if show:
+        print(text)
+    return text, result["isError"]
+
+
+def check(label, condition):
+    print(("PASS " if condition else "FAIL ") + label)
+    if not condition:
+        failures.append(label)
+
+
+check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
+server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+check("eight tools", len(call("tools/list")["result"]["tools"]) == 8)
+check("unknown method", call("nope")["error"]["code"] == -32601)
+
+text, error = tool("list_builds", {})
+check("builds listed", config.BUILD in text and not error)
+
+first, error = tool("stats", {})
+check("character stats are reported", re.search(r"Life \d{3,}", first) and "Spirit " in first and not error)
+other, error = tool("stats", {"build": config.GUIDE_BUILD, "loadout": "Hybrid"}, show=False)
+check("another build and loadout", "loadout Hybrid" in other and not error)
+again, error = tool("stats", {}, show=False)
+check("same answer after loading another build", again == first)
+
+# the equipped bow against itself must change nothing; a bow with no mods must lose damage
+gear = open(os.path.join(HERE, "..", "data", "current_gear.txt"), encoding="utf-8-sig").read()
+parts = re.split(r"^===== (\w+) =====$", gear, flags=re.M)
+items = {k: v.strip() for k, v in zip(parts[1::2], parts[2::2])}
+text, error = tool("compare_item", {"item": items["ring1"]})
+check("ring is tried in both ring slots", "in Ring 1" in text and "in Ring 2" in text and not error)
+text, error = tool("compare_item", {"item": "Rarity: Normal\nCrude Bow"})
+check("a plain bow lowers DPS", not error and re.search(r"DPS .*\(-\d", text) is not None)
+text, error = tool("compare_item", {"item": "not an item"})
+check("bad item text is reported", error)
+again, _ = tool("stats", {}, show=False)
+check("item comparisons leave the build unchanged", again == first)
+
+text, error = tool("stats", {"build": "does not exist"}, show=False)
+check("missing build is reported", error)
+text, error = tool("rebuild_guide", {}, show=False)
+check("rebuild refuses to overwrite by default", error and "exists" in text)
+name = "zz mcp test"
+target = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds", name + ".xml")
+if not os.path.exists(target):
+    text, error = tool("rebuild_guide", {"name": name})
+    check("guide rebuilt with no missing nodes", not error and os.path.exists(target) and len(re.findall(r" 0 missing", text)) == 4)
+    if os.path.exists(target):
+        os.remove(target)  # our own test output
+
+report = os.path.join(HERE, "..", "data", "triage_report.md")
+before = open(report, "rb").read() if os.path.exists(report) else None
+text, error = tool("triage_items", {"items": items["ring1"] + "\n=====\nRarity: Normal\nCrude Bow", "prices": False})
+check("triage without network", not error and "Triaj iteme (2)" in text)
+check("items passed as text leave the saved report alone",
+      (open(report, "rb").read() if os.path.exists(report) else None) == before)
+text, error = tool("find_upgrades", {"slot": "nose"})
+check("unknown slot is reported", error and "unknown slot" in text)
+text, error = tool("compare_item", {"item": "Rarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n"
+                                            "15% increased Attack Damage"})
+check("jewels are compared in the tree sockets", not error and "== in Jewel" in text)
+server.stdin.write(b"not json\n")
+server.stdin.flush()
+check("bad input does not stop the server", json.loads(server.stdout.readline())["error"]["code"] == -32700)
+check("still answering", call("ping")["result"] == {})
+
+if "--slow" in sys.argv:
+    text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
+    check("supports search", "BEST 5 sockets" in text and not error)
+    again, _ = tool("stats", {}, show=False)
+    check("support search leaves the build unchanged", again == first)
+
+server.stdin.close()
+server.wait(timeout=30)
+print("\n%d failure(s)" % len(failures))
+sys.exit(1 if failures else 0)
