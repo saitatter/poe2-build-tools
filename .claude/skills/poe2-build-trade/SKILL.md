@@ -60,10 +60,12 @@ requirements, passive values, crafting and trials. Add dated facts with their so
 ## Known limits of the converter
 - Gem levels are assumed (18), quality 0, so guide variants can show requirement warnings. Items are the user's, not the guide's, so guide-variant DPS and spirit are not Maxroll's.
 - For the real tree, gear and skills run `python scripts/pob_sync.py` (MCP `import_character`) before any advice: no GUI,
-  PoB's own download and import code, old build backed up. Never print, copy or use PoB's token anywhere else.
+  PoB's own download and import code, old build backed up. Never print or copy PoB's token. Only PoB's own code may send it (`pob_login.lua`), for the import and,
+  if the user turned on `trade_login`, for trade searches.
   If it says the login expired, the user authorizes in PoB (Import/Export tab); do not log in for them.
 
 ## Upgrade search
+- PoB's numbers ignore mana sustain: say so when an upgrade loses mana leech, mana regeneration or maximum mana.
 - Report results AS THEY ARE FOUND, never only at the end (user's request, 2026-12-26). Send item, price, gain and link
   as soon as a slot is done. With MCP: one `find_upgrades` call per slot, write the result before the next call.
   With the script and several slots: run it in the background with `python -u` to a log file, and `Monitor` that file
@@ -73,8 +75,9 @@ requirements, passive values, crafting and trials. Add dated facts with their so
   Each listing is measured alone; two good items can break a resistance together.
 - For a wanted base, modifier or hybrid armour use the options `base`, `require`, `min_es`, `min_ev`; do not write one-off scripts.
   `data/upgrades_report.html` lists the results with short links: give the user its path when links are too long to click.
-- The site refuses weighted searches without a login (3 modifiers are already too many), so the scripts search by
-  single modifiers. The report page links to the weighted search for the user to open in a logged-in browser.
+- With `trade_login` in `config.json` (off by default, the user's decision: a refusal may count against the account)
+  `find_upgrades` makes one search by total value through PoB's login. Without it the site refuses weighted searches
+  (3 modifiers are already too many), so the scripts search by single modifiers. The report page links to the weighted search for the user to open in a logged-in browser.
 - Command line searches wait for rate limits by themselves (`--no-wait` stops instead); the MCP tool stops and says how long.
 - Named items (trial keys, uniques, a base): `search_item`. Currency, essences, omens: `prices`.
 - First choice: `find_upgrades` (MCP) or `python scripts/find_upgrades.py SLOT... [--budgets 20,150,1000] [--replay] [--fresh]`. PoB measures

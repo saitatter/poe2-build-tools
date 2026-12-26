@@ -142,7 +142,8 @@ def find_upgrades(arguments):
     budgets = [b for b in config.BUDGETS if b < float(budget)] + [int(float(budget))] if budget else None
     xml = pob_engine.load_build(build_path(arguments.get("build")))
     return finder.find(engine(), xml, arguments.get("slot"), budgets, arguments.get("level"),
-                       fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS})
+                       fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS},
+                       login=bool(arguments.get("login", config.TRADE_LOGIN)))
 
 
 def check_set(arguments):
@@ -236,6 +237,8 @@ TOOLS = {
                               "level": {"type": "integer", "description": "Highest required level, default the "
                                         "character's"},
                               "fresh": {"type": "boolean", "description": "true = search again even if recent"},
+                              "login": {"type": "boolean", "description": "true = search with the login made in PoB (one "
+                                        "search by total value); default: trade_login in config.json"},
                               "base": text_property("Only this base type, e.g. Kamasan Tiara"),
                               "require": {"type": "array", "items": {"type": "string"}, "description": "Modifiers the "
                                           "item must have, as written on an item; the number is the least accepted"},

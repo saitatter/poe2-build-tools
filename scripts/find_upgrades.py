@@ -1,6 +1,6 @@
 """Find upgrades for one or more equipment slots on the official trade site and rank them with Path of Building.
 
-Usage: python find_upgrades.py SLOT... [--budgets 20,150,1000] [--build NAME] [--level N] [--replay] [--fresh] [--no-wait]
+Usage: python find_upgrades.py SLOT... [--budgets 20,150,1000] [--build NAME] [--level N] [--replay] [--fresh] [--no-wait] [--login | --no-login]
        [--base "Kamasan Tiara"] [--require "3% increased Attack Speed"]... [--min-es N] [--min-ev N]
 SLOT: helmet, body, gloves, boots, amulet, ring, belt, quiver, bow, jewel. Several slots end with a summary of
 where the exalted do most; two take about 5 minutes because requests are paced.
@@ -9,7 +9,8 @@ every listing found is equipped in PoB. An upgrade must keep resistances, attrib
 enough charm slots; empty armour sockets are also tried with a Greater resistance rune. Listings under 30 minutes
 old are reused instead of searching again.
 --require takes a modifier as written on an item; its number is the least accepted. After a rate limit the search
-waits and goes on by itself, unless --no-wait. data/upgrades_report.html lists the results with short links.
+waits and goes on by itself, unless --no-wait. --login sends the searches with the login made in PoB (default:
+"trade_login" in config.json): the site then accepts one search by total value instead of several by single modifiers. data/upgrades_report.html lists the results with short links.
 Read-only: it only searches; buying is up to the player. Raw listings are kept in data/upgrades_SLOT.json.
 """
 import argparse, copy, os, re, sys, tempfile, time
@@ -160,9 +161,11 @@ def weights(engine, xml, market, name):
 
 
 def full_weights(engine, xml, name):
-    """Like the list from weights(), for every modifier PoB knows for this slot; [] if PoB lacks its table."""
+    """(list like the one from weights(), for every modifier PoB knows for this slot; score of the worn item).
+
+    The list is empty if PoB lacks its table."""
     if not os.path.exists(os.path.join(pob_engine.INSTALL, "Data", "QueryMods.lua")):
-        return []
+        return [], 0
     known = [line.split("\t") for line in engine.run(os.path.join(HERE, "pob_mods.lua"), xml, {
         "category": POB_CATEGORIES[name]}).splitlines()]
     _, slots, default = SLOTS[name]
@@ -176,15 +179,16 @@ def full_weights(engine, xml, name):
             score = gains(results[index, slot], results[1, slot])[2] + 15 * text.endswith("Movement Speed")
             if score > 0.05:
                 found.append((text, stat, score / float(value), score))
-    return sorted(found, key=lambda w: -w[3])
+    return sorted(found, key=lambda w: -w[3]), gains(results[0, slot], results[1, slot])[2] if (1, slot) in results else 0
 
 
-def weighted_query(name, full, needs, level, budget):
-    """One search for the highest total value, the way PoB's own trade search does it."""
+def weighted_query(name, full, worn, needs, level, budget):
+    """One search for the highest total value, the way PoB's own trade search does it. The sum of single modifiers is
+    lower than what they do together, so half of the worn item's value is asked for."""
     must = required(name, needs) if needs else []
     chosen = full[:WEIGHTED_MODS - len(must)]
     return {"status": {"option": "securable"},
-            "stats": [{"type": "weight", "value": {"min": round(sum(w[3] for w in chosen[:3]) / 2, 2)},
+            "stats": [{"type": "weight", "value": {"min": round(max(0, worn) / 2, 2)},
                        "filters": [{"id": w[1], "value": {"weight": round(w[2], 4)}} for w in chosen]},
                       {"type": "and", "filters": must}],
             "filters": {"type_filters": {"filters": {"category": {"option": CATEGORIES[SLOTS[name][0]]}}},
@@ -198,7 +202,7 @@ def overlooked(name, full, weighted, needs, level, budget):
     new = next((w for w in full if w[1] not in common), None)
     if not new or not weighted or new[3] < weighted[0][3] * 0.7:
         return []
-    query = weighted_query(name, full, needs, level, budget)
+    query = weighted_query(name, full, 0, needs, level, budget)
     query["stats"] = [{"type": "and", "filters": query["stats"][1]["filters"] + [{"id": new[1]}]}]
     return [("best " + new[0], query, {"stat." + new[1]: "desc"})]
 
@@ -284,8 +288,10 @@ def jewel_queries(weighted, level, budgets):
     return found
 
 
-def restrict(found, options, market, item_class):
-    """Narrow the searches to what the user asked for: a base, modifiers, energy shield or evasion on the item."""
+def restrict(found, options, market, item_class, wide=True):
+    """Narrow the searches to what the user asked for: a base, modifiers, energy shield or evasion on the item.
+
+    wide adds searches for just that, without other good modifiers."""
     options = {k: v for k, v in (options or {}).items() if v}
     if not options:
         return found
@@ -299,7 +305,10 @@ def restrict(found, options, market, item_class):
 
     def narrow(query):
         query = copy.deepcopy(query)
-        query["stats"][0]["filters"] += required
+        next(g for g in query["stats"] if g["type"] == "and")["filters"] += required
+        for group in query["stats"]:
+            if group["type"] == "weight":  # every filter costs part of what the site allows
+                del group["filters"][WEIGHTED_MODS - len(query["stats"][1]["filters"]) - len(armour) - bool(options.get("base")):]
         if options.get("base"):
             query["type"] = options["base"]
             limits = query["filters"].get("req_filters", {}).get("filters", {})
@@ -310,15 +319,17 @@ def restrict(found, options, market, item_class):
         return query
 
     narrowed = [(label, narrow(query), sort) for label, query, sort in found]
+    if not wide:
+        return narrowed
     # what was asked for may never come with three other good modifiers (hybrid armour has modifiers of its own)
     plain = copy.deepcopy(narrowed[-1][1])
     plain["stats"] = plain["stats"][:1]
     plain["filters"]["trade_filters"] = {"filters": {"price": {"max": max(
         q["filters"]["trade_filters"]["filters"]["price"]["max"] for _, q, _ in narrowed)}}}
-    wide = [("cheapest with what you asked for", plain, {"price": "asc"})]
-    wide += [("most " + label, plain, {key: "desc"}) for key, label in (("es", "energy shield"), ("ev", "evasion"))
-             if key in armour]
-    return wide + ([] if armour else narrowed)
+    alone = [("cheapest with what you asked for", plain, {"price": "asc"})]
+    alone += [("most " + label, plain, {key: "desc"}) for key, label in (("es", "energy shield"), ("ev", "evasion"))
+              if key in armour]
+    return alone + ([] if armour else narrowed)
 
 
 def with_rune(item, rune):
@@ -391,11 +402,20 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                 print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
     failed = []
-    full = full_weights(engine, xml, name)
+    full, worn = full_weights(engine, xml, name)
+    link = full and query_link(market, weighted_query(name, full, worn, needs, level, budgets[-1]), {"statgroup.0": "desc"})
+    listings = {}
+    if market.login and full:
+        asked = [("highest total value up to %d ex" % b, weighted_query(name, full, worn, needs, level, b), {"statgroup.0": "desc"})
+                 for b in sorted({budgets[0], budgets[-1]})]
+        listings = search(market, restrict(asked, options, market, SLOTS[name][0], wide=False), Log, failed, most=20)
+        if not listings:
+            lines.append("Nothing found with the login, searching without it")
+            market.login, failed = None, []
     asked = queries(name, weighted, needs, level, budgets) + overlooked(name, full, weighted, needs, level, budgets[-1])
     asked = restrict(asked, options, market, SLOTS[name][0])
-    link = full and query_link(market, weighted_query(name, full, needs, level, budgets[-1]), {"statgroup.0": "desc"})
-    listings = search(market, asked, Log, failed, most=10)
+    if not listings:
+        listings = search(market, asked, Log, failed, most=10)
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
     # an unfinished search is kept for --replay but not reused as if it were complete
@@ -488,8 +508,11 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
     return "\n".join(lines), best
 
 
-def find(*args, **kwargs):
-    return rank(*args, **kwargs)[0]
+def find(engine, xml, *args, login=False, **kwargs):
+    from trade_login import Login
+    market = Market()
+    market.login = Login(engine, xml) if login else None
+    return rank(engine, xml, *args, market=market, **kwargs)[0]
 
 
 def main():
@@ -500,6 +523,8 @@ def main():
     parser.add_argument("--level", type=int, help="highest required level, default the character's level")
     parser.add_argument("--replay", action="store_true", help="rank the listings saved last time")
     parser.add_argument("--fresh", action="store_true", help="search again even if the saved listings are recent")
+    parser.add_argument("--login", action="store_true", default=config.TRADE_LOGIN, help="search with the login made in PoB")
+    parser.add_argument("--no-login", dest="login", action="store_false")
     parser.add_argument("--no-wait", action="store_true", help="stop at a rate limit instead of waiting for it")
     parser.add_argument("--base", help="only this base type")
     parser.add_argument("--require", action="append", metavar="MOD", help="a modifier the item must have, with its least value")
@@ -514,6 +539,9 @@ def main():
         budgets = [int(b) for b in args.budgets.split(",")] if args.budgets else None
         engine, market = Engine(), Market()
         market.patience = 0 if args.no_wait else PATIENCE
+        if args.login:
+            from trade_login import Login
+            market.login = Login(engine, xml)
         for name in args.slots:
             text, found = rank(engine, xml, name, budgets, args.level, args.replay, args.fresh, market,
                                {k: getattr(args, k) for k in OPTIONS})

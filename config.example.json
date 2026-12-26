@@ -7,5 +7,6 @@
   "skills": ["Lightning Arrow", "Bow Shot"],
   "disabled_skills": "Barrage",
   "budgets": [20, 150, 1000],
-  "ehp_weight": 0.5
+  "ehp_weight": 0.5,
+  "trade_login": false
 }

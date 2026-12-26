@@ -4,7 +4,7 @@ Cheap currency is the exception: the site's exchange listings cannot express fra
 offers (a Regal Orb shows ~10 exalted instead of ~1), because that trading happens in the in-game Currency
 Exchange. For those, poe.ninja's digest of the in-game exchange is used, and the price says which source it is.
 
-Anonymous requests only (no account, cookie or token). Searching never buys or messages anyone.
+Anonymous requests, unless "login" is set (see trade_login.py): then PoB's own code sends searches with its login. Searching never buys or messages anyone.
 The trade site limits requests per IP (shared with your browser), so requests are paced at half of the limits
 it announces (remembered between runs in data/rate_state.json), and after a refusal nothing is sent until the
 wait it asked for is over. On top of that all kinds of requests together are kept to 15 in 5 minutes: on
@@ -69,6 +69,7 @@ class Market:
         self.blocked = state.get("blocked", 0)   # no trade requests before this time
         self.others = state.get("others", {})    # policy -> {window: [time, hits that were not ours]}
         self.patience = 0   # seconds listings.search may spend waiting for a rate limit to end
+        self.login = None   # trade_login.Login: sends searches and downloads with the PoB login
         self._locks = 0
         self._uniques = None
         self._ninja = self._stats = self._ids = None
@@ -150,17 +151,22 @@ class Market:
 
     def _note(self, headers, policy):
         """Learn the limits and how much of them the browser or other programs on this IP have used."""
-        if not policy or not headers.get("X-Rate-Limit-Ip"):
+        # with a login the account has limits of its own next to those of the IP; all of them count
+        kinds = [k.strip() for k in (headers.get("X-Rate-Limit-Rules") or "Ip").split(",")]
+        kinds = [k for k in kinds if headers.get("X-Rate-Limit-" + k)]
+        if not policy or not kinds:
             return
-        self.rules[policy] = [tuple(map(int, r.split(":")[:2])) for r in headers["X-Rate-Limit-Ip"].split(",")]
-        now, active = time.time(), 0
-        for state in headers.get("X-Rate-Limit-Ip-State", "").split(","):
+        self.rules[policy] = [tuple(map(int, r.split(":")[:2])) for k in kinds
+                              for r in headers.get("X-Rate-Limit-" + k).split(",")]
+        now, active, seen = time.time(), 0, {}
+        for state in ",".join(headers.get("X-Rate-Limit-%s-State" % k) or "" for k in kinds).split(","):
             parts = state.split(":")
             if len(parts) == 3 and all(p.isdigit() for p in parts):
                 hits, window, penalty = map(int, parts)
                 ours = sum(1 for t in self.history.get(policy, []) if t > now - window)
-                self.others.setdefault(policy, {})[str(window)] = [now, max(0, hits - ours)]
+                seen[str(window)] = [now, max(0, hits - ours, seen.get(str(window), [0, 0])[1])]
                 active = max(active, penalty)
+        self.others.setdefault(policy, {}).update(seen)
         if active:
             self._block(active, policy)
         with self._lock():
@@ -197,6 +203,14 @@ class Market:
     def _get(self, url, body=None, policy=None):
         if policy:
             self._pace(policy)
+        if self.login and policy in ("search", "fetch"):
+            status, headers, data = self.login.send(url, json.dumps(body) if body else None)
+            if status == 429:
+                self._block(headers.get("Retry-After") or 60, policy)
+            self._note(headers, policy)
+            if status != 200:
+                raise MarketError("HTTP %d from %s: %s" % (status, url.split("?")[0], data[:200]))
+            return json.loads(data)
         request = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers={
             "User-Agent": "poe2-price-helper", "Accept": "application/json", "Content-Type": "application/json"})
         try:

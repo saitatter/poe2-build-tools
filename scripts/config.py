@@ -18,4 +18,5 @@ GUIDE_BUILD = _values["guide_build"]
 SKILLS = _values["skills"]                # damage is averaged over these
 DISABLED = _values["disabled_skills"]     # comma separated; PoB counts Barrage as if it were always active
 BUDGETS = _values["budgets"]              # exalted
+TRADE_LOGIN = _values.get("trade_login", False)  # true: trade searches use the login made in PoB
 EHP_WEIGHT = _values["ehp_weight"]        # 0.5: 2% effective hit pool is worth 1% damage

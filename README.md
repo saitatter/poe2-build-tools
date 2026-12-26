@@ -14,7 +14,8 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 1. Copy `config.example.json` to `config.json` and set your league, character, build, skills and budgets (exalted).
 2. In PoB, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name you put in `config.json`.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
-4. Optional: to compare with a Maxroll guide, export its `.build` files into `builds/` and set `planner`.
+4. Optional: set `"trade_login": true` in `config.json` to search the trade site with the login made in PoB (see below).
+5. Optional: to compare with a Maxroll guide, export its `.build` files into `builds/` and set `planner`.
 
 ## MCP tools
 | Tool | What it does |
@@ -54,6 +55,13 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 - `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
 - `scripts/find_bows.py`, `find_rings.py`, `find_flasks.py` - more specific searches
 - `scripts/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
+
+## Searching with your login
+Without a login the trade site refuses searches by total value, so `find_upgrades` makes several searches by single
+modifiers. With `trade_login` (or `--login`) it makes one per price limit, the way PoB does, and the site allows more
+requests. PoB's own code sends them with the token in PoB's settings; the token is not printed or stored elsewhere.
+The searches are then made as your account, so a rate limit or restriction may apply to the account, not only your IP.
+If the login does not work, the search goes on without it.
 
 ## Limits
 - The trade site limits requests; the tools pace themselves, so a full search takes minutes.

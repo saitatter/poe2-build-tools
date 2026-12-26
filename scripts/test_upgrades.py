@@ -68,9 +68,14 @@ check("jewels take five searches", len(jewels) == 5)
 
 full = [("+2 to Level of all Projectile Skills", "explicit.level", 5.2, 10.4)] + [
     ("m%d" % n, "explicit.m%d" % n, 0.1, 1.0) for n in range(60)]
-query = fu.weighted_query("gloves", full, needs, 81, 150)
+query = fu.weighted_query("gloves", full, 30.0, needs, 81, 150)
 check("the weighted search stays within the site's limit", 54 + 4 * sum(len(g["filters"]) for g in query["stats"]) + 14 <= 200)
 check("it still asks for the resistances needed", query["stats"][1]["filters"] == fu.required("gloves", needs))
+check("half of the worn item's value is the least", query["stats"][0]["value"] == {"min": 15.0})
+_, cut, _ = fu.restrict([("w", query, {})], {"base": "Fine Bracers", "require": ["3% increased Attack Speed"], "min_es": 5},
+                        FakeMarket(), "Gloves", wide=False)[0]
+check("options make room among the weights", cut["stats"][1]["filters"][-1]["value"] == {"min": 3.0}
+      and sum(len(g["filters"]) for g in cut["stats"]) + 2 <= fu.WEIGHTED_MODS)
 missed = fu.overlooked("gloves", full, [SPEED], needs, 81, 150)
 check("a strong modifier missing from the common list gets its own search", missed[0][2] == {"stat.explicit.level": "desc"})
 check("a weak one does not", fu.overlooked("gloves", full[1:], [SPEED], needs, 81, 150) == [])
