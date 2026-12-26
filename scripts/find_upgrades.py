@@ -133,6 +133,7 @@ def weights(engine, xml, market, name):
     results, _ = measure(engine, xml, [blank] + [blank + "\n" + m for m in MODS[name]], slots)
     if (1, slot) not in results:
         raise ValueError("PoB cannot equip a %s in %s" % (base, slot))
+    slot = least_needed(results, worn)
     old, empty = results[0, slot], results[1, slot]
     needs = {"res": sum(max(0, old[r] - empty[r]) for r in ("fire", "cold", "lightning")),
              "spirit": max(0, min(0, old["spirit"]) - empty["spirit"]), "base": base, "have": {a: int(old[a]) for a in ("str", "dex", "int")},
@@ -158,6 +159,14 @@ def weights(engine, xml, market, name):
         if score > 0.05 and ids:
             found.append((mod, ids[0][0], score / ids[0][1], score))
     return sorted(found, key=lambda w: -w[3]), needs
+
+
+def least_needed(results, worn):
+    """The slot whose item gives the least resistance: of two rings, the one that is easier to replace. Asking for what
+    the other one gives would hide good replacements; PoB checks every listing in both slots anyway."""
+    def given(slot):
+        return sum(max(0, results[0, slot][r] - results[1, slot][r]) for r in ("fire", "cold", "lightning"))
+    return min((s for s in sorted(worn) if (1, s) in results), key=given)
 
 
 def full_weights(engine, xml, name):
@@ -408,6 +417,8 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     if market.login and full:
         asked = [("highest total value up to %d ex" % b, weighted_query(name, full, worn, needs, level, b), {"statgroup.0": "desc"})
                  for b in sorted({budgets[0], budgets[-1]})]
+        if name == "bow":  # its modifiers multiply each other, which a sum misses; the site knows the bow's own DPS
+            asked = asked[-1:] + [q for q in queries(name, weighted, needs, level, budgets) if q[2] == {"dps": "desc"}]
         listings = search(market, restrict(asked, options, market, SLOTS[name][0], wide=False), Log, failed, most=20)
         if not listings:
             lines.append("Nothing found with the login, searching without it")

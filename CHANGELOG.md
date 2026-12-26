@@ -14,6 +14,8 @@
 - `passive_value`, `campaign_rewards`, `search_item` and `prices` tools.
 
 ### Fixes
+- Ring searches ask for the resistance of the ring that is easier to replace, not of the first one.
+- Bow searches with a login also use the site's own bow DPS.
 - Requests sent by several programs in the same clock tick are all counted against the rate limit.
 - Jewel searches ask for three useful modifiers of any size, and each socket has its own results.
 - A listing with clearly more damage is no longer hidden behind a cheaper one with a similar total score.

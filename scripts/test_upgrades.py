@@ -61,6 +61,11 @@ check("an unknown modifier is reported", "nonsense" in error_of(
 check("energy shield on a ring is refused", "armour" in error_of(
     lambda: fu.rank(None, b"", "ring", options={"min_es": 5})))
 
+res = lambda fire, cold: {"fire": fire, "cold": cold, "lightning": 75}
+check("of two rings the one giving less resistance sets the minimum", fu.least_needed(
+    {(0, "Ring 1"): res(75, 75), (1, "Ring 1"): res(40, 75), (0, "Ring 2"): res(75, 75), (1, "Ring 2"): res(75, 70)},
+    {"Ring 1": 0, "Ring 2": 0}) == "Ring 2")
+
 jewels = fu.queries("jewel", [SPEED, PROJ, CRIT, ("x", "explicit.weak", 0.1, 0.2)], needs, 81, [20, 150, 1000])
 check("jewels need three useful modifiers of any size", jewels[0][1]["stats"][1]["value"] == {"min": 3}
       and jewels[0][1]["stats"][1]["filters"] == [{"id": i} for i in ("explicit.speed", "explicit.proj", "explicit.crit")])
