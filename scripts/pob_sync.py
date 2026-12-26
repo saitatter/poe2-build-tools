@@ -7,7 +7,7 @@ Passive tree, jewels, items and skills are replaced; the old file is backed up t
 own code does the download with the login made in its Import tab (renew it there about once a week). The token is
 never printed or copied out of PoB's settings file.
 """
-import argparse, os, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, os, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 import config
@@ -52,20 +52,28 @@ def diff(old, new):
     return "\n".join(lines)
 
 
+@contextlib.contextmanager
+def login():
+    """Arguments for scripts that use pob_login.lua; keeps a renewed login, because the old one stops working."""
+    settings = os.path.join(USER, "Settings.xml")
+    renewed = settings + ".new"
+    try:
+        yield {"settings": settings.replace("\\", "/"), "newsettings": renewed.replace("\\", "/"),
+               "norefresh": "1" if pob_is_open() else "0"}
+    finally:
+        if os.path.exists(renewed):
+            os.replace(renewed, settings)
+
+
 def sync(name, character):
     path = os.path.join(USER, "Builds", name + ".xml")
-    settings = os.path.join(USER, "Settings.xml")
     if not os.path.isfile(path):
         raise PobError("no such build: " + path)
     folder = tempfile.mkdtemp(prefix="pob_sync_")
-    updated, renewed = os.path.join(folder, "build.xml"), settings + ".new"
-    try:
-        text = Engine().run(os.path.join(HERE, "pob_sync.lua"), load_build(path), {
-            "character": character, "settings": settings.replace("\\", "/"), "newsettings": renewed.replace("\\", "/"),
-            "out": updated.replace("\\", "/"), "norefresh": "1" if pob_is_open() else "0"})
-    finally:
-        if os.path.exists(renewed):  # even after a failure: the old login no longer works once renewed
-            os.replace(renewed, settings)
+    updated = os.path.join(folder, "build.xml")
+    with login() as args:
+        text = Engine().run(os.path.join(HERE, "pob_sync.lua"), load_build(path),
+                            dict(args, character=character, out=updated.replace("\\", "/")))
     summary(updated)  # refuse to replace the build with something unreadable
     backup = os.path.join(ROOT, "data", "backup", "%s %s.xml" % (name, time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(os.path.dirname(backup), exist_ok=True)

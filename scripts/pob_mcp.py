@@ -1,7 +1,7 @@
 """MCP server (stdio) over the headless Path of Building (PoE2) engine.
 
 Tools: list_builds, stats, best_supports, compare_item, rebuild_guide, triage_items, find_upgrades,
-import_character. No third-party packages.
+import_character, check_set, passive_value, campaign_rewards, search_item, prices. No third-party packages.
 rebuild_guide writes a build (in PoB's Builds folder, never over a file unless overwrite=true, and then after a
 backup); triage_items writes its report (not for items passed as text) and a price cache in data/. Network: rebuild_guide reads the public
 Maxroll planner data, triage_items reads the trade site (and poe.ninja for cheap currency), anonymously.
@@ -142,7 +142,41 @@ def find_upgrades(arguments):
     budgets = [b for b in config.BUDGETS if b < float(budget)] + [int(float(budget))] if budget else None
     xml = pob_engine.load_build(build_path(arguments.get("build")))
     return finder.find(engine(), xml, arguments.get("slot"), budgets, arguments.get("level"),
-                       fresh=bool(arguments.get("fresh")))
+                       fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS},
+                       login=bool(arguments.get("login", config.TRADE_LOGIN)))
+
+
+def check_set(arguments):
+    import check_set as checker
+    from market import Market
+    xml = pob_engine.load_build(build_path(arguments.get("build")))
+    return checker.check(engine(), xml, arguments.get("items") or [], Market())
+
+
+def passive_value(arguments):
+    import passives
+    guide = arguments.get("guide_build") or config.GUIDE_BUILD
+    return passives.value(engine(), pob_engine.load_build(build_path(arguments.get("build"))),
+                          pob_engine.load_build(build_path(guide)), arguments.get("loadout"),
+                          arguments.get("conditions") or "", arguments.get("skill"))
+
+
+def campaign_rewards(arguments):
+    import passives
+    return passives.campaign(engine(), pob_engine.load_build(build_path(arguments.get("build"))))
+
+
+def search_item(arguments):
+    import search_item as finder
+    from market import Market
+    return finder.find(Market(), arguments["name"], bool(arguments.get("unique")), arguments.get("min_ilvl"),
+                       arguments.get("max_price"), arguments.get("require") or [])
+
+
+def prices(arguments):
+    import search_item as finder
+    from market import Market
+    return finder.prices(Market(), arguments["names"])
 
 
 def import_character(arguments):
@@ -203,7 +237,38 @@ TOOLS = {
                               "level": {"type": "integer", "description": "Highest required level, default the "
                                         "character's"},
                               "fresh": {"type": "boolean", "description": "true = search again even if recent"},
+                              "login": {"type": "boolean", "description": "true = search with the login made in PoB (one "
+                                        "search by total value); default: trade_login in config.json"},
+                              "base": text_property("Only this base type, e.g. Kamasan Tiara"),
+                              "require": {"type": "array", "items": {"type": "string"}, "description": "Modifiers the "
+                                          "item must have, as written on an item; the number is the least accepted"},
+                              "min_es": {"type": "integer", "description": "Least energy shield on the item (armour)"},
+                              "min_ev": {"type": "integer", "description": "Least evasion on the item (armour)"},
                               "build": COMMON["build"]}, ["slot"])),
+    "check_set": (check_set, "Equip several items TOGETHER and report the total change and what breaks. Use before "
+                  "recommending more than one purchase: find_upgrades measures every listing alone.",
+                  schema({"items": {"type": "array", "items": {"type": "string"}, "description": "Each one: the name of a "
+                                    "listing found by find_upgrades, optionally '+ Greater Storm Rune' for its empty sockets "
+                                    "and '@ Ring 2' for the slot; or item text, optionally after a line 'slot: Ring 2'"},
+                          "build": COMMON["build"]}, ["items"])),
+    "passive_value": (passive_value, "What passives are worth per point: the weakest allocated ones and the best "
+                      "guide passives not taken yet.",
+                      schema({"build": COMMON["build"], "skill": SKILL,
+                              "guide_build": text_property("Build holding the guide's trees, default " + config.GUIDE_BUILD),
+                              "loadout": text_property("Guide loadout to compare with, e.g. Hybrid Endgame"),
+                              "conditions": text_property("PoB config flags to switch on, comma separated, e.g. "
+                                                          "conditionEnemyShocked")})),
+    "campaign_rewards": (campaign_rewards, "Permanent campaign rewards (spirit, resistances, life...) that the build does "
+                         "not have.", schema({"build": COMMON["build"]})),
+    "search_item": (search_item, "Cheapest listings of a named base or unique: trial keys, jewels, uniques. Read-only.",
+                    schema({"name": text_property("Base type (e.g. Inscribed Ultimatum) or unique name"),
+                            "unique": {"type": "boolean", "description": "true = name is a unique item"},
+                            "min_ilvl": {"type": "integer", "description": "Least item level"},
+                            "max_price": {"type": "number", "description": "Highest price in exalted"},
+                            "require": {"type": "array", "items": {"type": "string"},
+                                        "description": "Required modifiers; the number is the least accepted"}}, ["name"])),
+    "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
+               schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
     "rebuild_guide": (rebuild_guide, "Rebuild the Maxroll guide loadouts as a PoB build and check every tree node.",
                       schema({"planner": text_property("Maxroll planner id"),
                               "name": text_property("Build file name, default " + config.GUIDE_BUILD),

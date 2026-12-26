@@ -12,21 +12,8 @@ local file = assert(io.open(ARGS.items, "rb"))
 local all = file:read("*a")
 file:close()
 
-local charms = 0
-for n = 1, 3 do
-  local slot = build.itemsTab.slots["Charm " .. n]
-  if slot and slot.selItemId ~= 0 then charms = charms + 1 end
-end
-
 local function measure(index, name)
-  build.buildFlag = true
-  local o = recalc()
-  local short = 0
-  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end
-  out(string.format("item\t%d\t%s\t%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d", index, name, o.CombinedDPS or 0,
-    o.TotalEHP or 0, o.FireResist or 0, o.ColdResist or 0, o.LightningResist or 0, o.ChaosResist or 0, short,
-    o.SpiritUnreserved or 0, o.Life or 0, (o.EffectiveMovementSpeedMod or 1) * 100, o.CharmLimit or 0, charms,
-    o.Str or 0, o.Dex or 0, o.Int or 0))
+  out(string.format("item\t%d\t%s\t%s", index, name, buildNumbers()))
 end
 
 for _, name in ipairs(names) do

@@ -65,6 +65,39 @@ check("8 are fine in calm times", calm._wait("data") == 0)
 calm.blocked = now - 60
 check("but not soon after a refusal", 90 < calm._wait("data") < 101)
 
+tick = Market()
+tick.blocked, tick.rules, tick.others, tick.history = 0, {"search": [(1000, 10)]}, {}, {}
+clock, market.GAP, market.TOTAL, market.time.time = time.time, {}, 1000, lambda: now + 1000
+for _ in range(3):
+    tick._pace("search")
+tick._reload_rate()
+market.time.time, market.TOTAL = clock, 15
+check("requests in the same clock tick are all counted", sum(t >= now + 1000 for t in tick.history["search"]) == 3)
+
+both = {"X-Rate-Limit-Rules": "Account,Ip", "X-Rate-Limit-Account": "3:5:60", "X-Rate-Limit-Account-State": "2:5:0",
+        "X-Rate-Limit-Ip": "5:10:60", "X-Rate-Limit-Ip-State": "1:10:0"}
+
+
+class FakeLogin:
+    sent, status = 0, 200
+
+    def send(self, url, body):
+        self.sent += 1
+        return self.status, dict(both, **{"Retry-After": "700"}), b'{"ok": 1}'
+
+
+logged = Market()
+logged.blocked, logged.history, logged.others = 0, {}, {}
+os.remove(market.RATE)
+logged.login = FakeLogin()
+check("a login sends the search", logged._get("https://x/search", {"a": 1}, policy="search") == {"ok": 1})
+check("the account's limits count next to the IP's", logged.rules["search"] == [(3, 5), (5, 10)]
+      and logged.others["search"]["5"][1] == 1)
+logged.login.status = 429
+logged.history = {}
+check("a refusal of the account blocks everything", refused(lambda: logged._get("https://x/fetch", policy="fetch"))
+      and logged.blocked > time.time() + 600)
+
 loads = []
 for _ in range(2):
     Market()._cached("x", 1, lambda: loads.append(1) or {"a": 1})

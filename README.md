@@ -14,7 +14,8 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 1. Copy `config.example.json` to `config.json` and set your league, character, build, skills and budgets (exalted).
 2. In PoB, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name you put in `config.json`.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
-4. Optional: to compare with a Maxroll guide, export its `.build` files into `builds/` and set `planner`.
+4. Optional: set `"trade_login": true` in `config.json` to search the trade site with the login made in PoB (see below).
+5. Optional: to compare with a Maxroll guide, export its `.build` files into `builds/` and set `planner`.
 
 ## MCP tools
 | Tool | What it does |
@@ -23,23 +24,50 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `import_character` | refresh the build from your live character (old file is backed up) |
 | `find_upgrades` | search the trade site for one slot and rank listings in PoB, with links |
 | `compare_item` | what changes if you equip an item |
+| `check_set` | equip several items together: total change and what breaks |
+| `passive_value` | weakest allocated passives and best guide passives, per point |
+| `campaign_rewards` | permanent campaign rewards the build does not have |
+| `search_item` | cheapest listings of a named base or unique, e.g. trial keys |
+| `prices` | currency, essence and omen prices from poe.ninja |
 | `best_supports` | best support gems for a skill |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
 | `rebuild_guide` | rebuild the guide build from the Maxroll planner |
 | `list_builds` | builds saved in PoB |
 
+## What to ask
+| Question | Tools used |
+|---|---|
+| "Find me better gear, I have 100 exalted" | `import_character`, `find_upgrades` per slot, `check_set` |
+| "Can I buy both of these?" | `check_set` |
+| "Find a helmet with evasion and energy shield" | `find_upgrades` with `min_es`, `min_ev` |
+| "Which passives should I take next?" | `passive_value` |
+| "Did I miss anything in the campaign?" | `campaign_rewards` |
+| "How much is a Djinn Barya?" | `search_item` |
+| "What would crafting this cost?" | `prices` |
+
 ## Command line
-- `python scripts/find_upgrades.py boots gloves` - upgrades for one or more slots
+- `python scripts/find_upgrades.py boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
+  `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
+- `python scripts/check_set.py "Item Name" "Other Name @ Ring 2"` - several found listings worn together
+- `python scripts/passives.py --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
+- `python scripts/search_item.py "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
 - `python scripts/pob_sync.py` - import your character into PoB without opening it
 - `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
 - `scripts/find_bows.py`, `find_rings.py`, `find_flasks.py` - more specific searches
 - `scripts/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
 
+## Searching with your login
+Without a login the trade site refuses searches by total value, so `find_upgrades` makes several searches by single
+modifiers. With `trade_login` (or `--login`) it makes one per price limit, the way PoB does, and the site allows more
+requests. PoB's own code sends them with the token in PoB's settings; the token is not printed or stored elsewhere.
+The searches are then made as your account, so a rate limit or restriction may apply to the account, not only your IP.
+If the login does not work, the search goes on without it.
+
 ## Limits
 - The trade site limits requests; the tools pace themselves, so a full search takes minutes.
 - PoB numbers are for comparing items, not exact in-game damage.
-- Each listing is measured alone: check the whole set before buying several items.
-- Tests: `python scripts/test_market.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
+- `find_upgrades` measures each listing alone: use `check_set` before buying several items.
+- Tests: `python scripts/test_market.py` and `test_upgrades.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

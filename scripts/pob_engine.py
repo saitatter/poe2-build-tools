@@ -142,6 +142,21 @@ function itemSlots()
   return names
 end
 
+-- the numbers every item comparison uses, tab separated (order: FIELDS in find_upgrades.py)
+function buildNumbers()
+  build.buildFlag = true
+  local o, short, charms = recalc(), 0, 0
+  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end
+  for n = 1, 3 do
+    local slot = build.itemsTab.slots["Charm " .. n]
+    if slot and slot.selItemId ~= 0 then charms = charms + 1 end
+  end
+  return string.format("%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f", o.CombinedDPS or 0,
+    o.TotalEHP or 0, o.FireResist or 0, o.ColdResist or 0, o.LightningResist or 0, o.ChaosResist or 0, short,
+    o.SpiritUnreserved or 0, o.Life or 0, (o.EffectiveMovementSpeedMod or 1) * 100, o.CharmLimit or 0, charms,
+    o.Str or 0, o.Dex or 0, o.Int or 0, o.Mana or 0, o.EnergyShield or 0)
+end
+
 function __run()
   lines, errors = {}, {}
   launch.main:SetMode("BUILD", false, "headless", BUILD_XML)
