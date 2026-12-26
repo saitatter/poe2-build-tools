@@ -221,8 +221,10 @@ class Market:
                     left = self.blocked - time.time()
                     raise RateLimited("trade site rate limit still active: wait %d min" % (left / 60 + 1), left)
                 wait = self._wait(policy)
-                if not wait:
-                    self.history[policy].append(time.time())
+                if wait < 0.001:
+                    # two requests in one clock tick would merge into one in _reload_rate
+                    last = max(self.history[policy], default=0)
+                    self.history[policy].append(max(time.time(), last + 1e-6))
                     self._save_rate()
                     return
             if wait > 330:

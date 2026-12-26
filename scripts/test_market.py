@@ -65,6 +65,15 @@ check("8 are fine in calm times", calm._wait("data") == 0)
 calm.blocked = now - 60
 check("but not soon after a refusal", 90 < calm._wait("data") < 101)
 
+tick = Market()
+tick.blocked, tick.rules, tick.others, tick.history = 0, {"search": [(1000, 10)]}, {}, {}
+clock, market.GAP, market.TOTAL, market.time.time = time.time, {}, 1000, lambda: now + 1000
+for _ in range(3):
+    tick._pace("search")
+tick._reload_rate()
+market.time.time, market.TOTAL = clock, 15
+check("requests in the same clock tick are all counted", sum(t >= now + 1000 for t in tick.history["search"]) == 3)
+
 loads = []
 for _ in range(2):
     Market()._cached("x", 1, lambda: loads.append(1) or {"a": 1})
