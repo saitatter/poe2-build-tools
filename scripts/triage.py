@@ -20,7 +20,7 @@ MIN_BASE_ILVL = 75
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
 WEAPONS_MARTIAL = {"Bows", "Crossbows", "Quarterstaves", "Spears", "One Hand Maces", "Two Hand Maces", "Talismans"}
 WEAPONS_CASTER = {"Wands", "Staves", "Sceptres"}
-ORDER = ["ECHIPEAZA", "VINDE", "DE VERIFICAT", "BAZA", "SALVAGE", "DISENCHANT", "PASTREAZA"]
+ORDER = ["EQUIP", "SELL", "CHECK", "BASE", "SALVAGE", "DISENCHANT", "KEEP"]
 
 
 def default_items():
@@ -61,39 +61,39 @@ def breakdown(market, item):
     salvage = []
     if item["sockets"]:
         worth = market and market.ninja().get("artificer's orb", 0) / 10
-        salvage.append("Artificer's Shard" + (" (~%.2g ex bucata)" % worth if worth else ""))
+        salvage.append("Artificer's Shard" + (" (~%.2g ex each)" % worth if worth else ""))
     if item["quality"]:
         orb = ("Blacksmith's Whetstone" if item["class"] in WEAPONS_MARTIAL else
                "Arcanist's Etcher" if item["class"] in WEAPONS_CASTER else "Armourer's Scrap")
         salvage.append(orb)
     if salvage:
-        return "SALVAGE", "la Salvage Bench: " + ", ".join(salvage)
+        return "SALVAGE", "at the Salvage Bench: " + ", ".join(salvage)
     if item["rarity"] in ("Magic", "Rare"):
         shard = "Transmutation" if item["rarity"] == "Magic" else "Regal"
-        return "DISENCHANT", "la vendorul caster: %s Shard" % shard
+        return "DISENCHANT", "at the caster vendor: %s Shard" % shard
     return None
 
 
 def judge(market, item, upgrade, min_sell, price_it):
     notes = []
     if upgrade:
-        gain = "%s in loc de %s: DPS %+.0f%%, EHP %+.0f%%" % (upgrade["slot"], upgrade["replaced"],
+        gain = "%s instead of %s: DPS %+.0f%%, EHP %+.0f%%" % (upgrade["slot"], upgrade["replaced"],
                                                              upgrade["dps"], upgrade["ehp"])
         better = (upgrade["dps"] >= 2 and upgrade["ehp"] >= -3) or (upgrade["ehp"] >= 5 and upgrade["dps"] >= -1)
         if better and not upgrade["warnings"] and upgrade["level"] <= upgrade["character"]:
-            return "ECHIPEAZA", gain, None
+            return "EQUIP", gain, None
         if upgrade["dps"] >= 5 or upgrade["ehp"] >= 10:
-            notes.append("posibil upgrade (%s%s%s)" % (
+            notes.append("possible upgrade (%s%s%s)" % (
                 gain, "; " + upgrade["warnings"] if upgrade["warnings"] else "",
-                "; cere nivel %d" % upgrade["level"] if upgrade["level"] > upgrade["character"] else ""))
+                "; needs level %d" % upgrade["level"] if upgrade["level"] > upgrade["character"] else ""))
     if item["unidentified"]:
-        return "DE VERIFICAT", "neidentificat: identifica-l intai", None
+        return "CHECK", "unidentified: identify it first", None
 
     stack = market.stackable(item) if price_it is not False and item["class"] not in CATEGORIES else None
     if stack:
         text = "%s%s" % (amount(market, stack["total"]),
                          " (%d x %s)" % (item["stack"], amount(market, stack["each"])) if item["stack"] > 1 else "")
-        return ("VINDE" if stack["total"] >= min_sell else "PASTREAZA"), text + " [%s]" % stack["source"], stack["total"]
+        return ("SELL" if stack["total"] >= min_sell else "KEEP"), text + " [%s]" % stack["source"], stack["total"]
 
     price = None
     if price_it and worth_pricing(item):
@@ -103,27 +103,27 @@ def judge(market, item, upgrade, min_sell, price_it):
     destroy = breakdown(None if price_it is False else market, item)
     # never advise destroying something that could be valuable and has no price
     if price is None and worth_pricing(item):
-        notes.append("fara pret: verifica inainte sa-l distrugi" +
-                     ("; daca e slab, %s" % destroy[1] if destroy else ""))
-        return "DE VERIFICAT", "; ".join(notes), None
+        notes.append("no price: check before destroying it" +
+                     ("; if it is weak, %s" % destroy[1] if destroy else ""))
+        return "CHECK", "; ".join(notes), None
     if price and price.get("typical") is not None:
-        text = "~%s (de la %s; %s listari, %s)" % (amount(market, price["typical"]), amount(market, price["low"]),
+        text = "~%s (from %s; %s listings, %s)" % (amount(market, price["typical"]), amount(market, price["low"]),
                                                   price["matches"], price["how"])
         if price["typical"] >= min_sell:
             if price["matches"] < 4:
-                return "DE VERIFICAT", "putine comparabile: " + "; ".join([text] + notes), price["typical"]
-            return "VINDE", "; ".join([text] + notes), price["typical"]
-        notes.append("pe trade doar " + text)
+                return "CHECK", "few comparable listings: " + "; ".join([text] + notes), price["typical"]
+            return "SELL", "; ".join([text] + notes), price["typical"]
+        notes.append("on trade only " + text)
     elif price:
-        return "DE VERIFICAT", "; ".join(["nicio listare comparabila (%s)" % price["how"]] + notes), None
+        return "CHECK", "; ".join(["no comparable listing (%s)" % price["how"]] + notes), None
 
-    if notes and notes[0].startswith("posibil upgrade"):
-        return "DE VERIFICAT", "; ".join(notes), None
+    if notes and notes[0].startswith("possible upgrade"):
+        return "CHECK", "; ".join(notes), None
     if base:
-        return "BAZA", "; ".join(["ilvl %d, %s" % (item["ilvl"], item["base"])] + notes), None
+        return "BASE", "; ".join(["ilvl %d, %s" % (item["ilvl"], item["base"])] + notes), None
     if destroy:
         return destroy[0], "; ".join([destroy[1]] + notes), None
-    return "PASTREAZA", "; ".join(notes) or "nu am pret sau regula pentru %s" % (item["class"] or "acest item"), None
+    return "KEEP", "; ".join(notes) or "no price or rule for %s" % (item["class"] or "this item"), None
 
 
 def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
@@ -142,15 +142,15 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             verdict, why, value = judge(market, item, found.get(n), min_sell, price_it)
         except MarketError as error:
             problem = str(error)
-            verdict, why, value = "DE VERIFICAT", "fara pret: %s" % error, None
+            verdict, why, value = "CHECK", "no price: %s" % error, None
         searched += bool(price_it and needs_search)
         rows.append((verdict, -(value or 0), item["title"], why))
 
-    lines = ["# Triaj iteme (%d)" % len(rows)]
+    lines = ["# Item triage (%d)" % len(rows)]
     if prices:
         try:
-            lines.append("Liga %s. 1 divine = %.0f exalted. Preturile sunt cele cerute in listari, nu vanzari "
-                         "sigure." % (market.league, market.divine()))
+            lines.append("League %s. 1 divine = %.0f exalted. Prices are what sellers ask, not confirmed "
+                         "sales." % (market.league, market.divine()))
         except MarketError as error:
             problem = str(error)
     for verdict in ORDER:
@@ -158,10 +158,10 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         if group:
             lines.append("\n## %s (%d)" % (verdict, len(group)))
             lines += ["- **%s** - %s" % (title, why) for _, _, title, why in group]
-    lines.append("\nRegulile salvage/disenchant vin dintr-un ghid din dec. 2024: verifica in joc daca s-au schimbat. "
-                 "Uniques nu au regula de distrugere aici.")
+    lines.append("\nThe salvage/disenchant rules come from a Dec 2024 guide: check in game whether they changed. "
+                 "Uniques have no destroy rule here.")
     if problem:
-        lines.append("Preturi oprite: " + problem)
+        lines.append("Prices stopped: " + problem)
     report = "\n".join(lines)
     if save:
         with open(REPORT, "w", encoding="utf-8") as f:

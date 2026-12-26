@@ -341,7 +341,7 @@ class Market:
         if name.startswith("Uncut") and item["level"]:
             name = "%s (Level %d)" % (name, item["level"])
         if name == "Exalted Orb":
-            return {"each": 1.0, "total": float(item["stack"]), "source": "unitate"}
+            return {"each": 1.0, "total": float(item["stack"]), "source": "unit"}
         value, source = self.value(name)
         return None if value is None else {"each": value, "total": value * item["stack"], "source": source}
 

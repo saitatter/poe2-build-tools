@@ -1,0 +1,29 @@
+name: Bug report
+description: Report something that is broken.
+title: 'fix: '
+labels:
+  - bug
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - MCP server
+        - Trade search
+        - Triage
+        - Path of Building import
+        - Skill/docs
+        - Release/CI
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Steps, expected behaviour or proposal

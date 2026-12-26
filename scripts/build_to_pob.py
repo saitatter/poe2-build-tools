@@ -186,7 +186,7 @@ def main():
     missing = []
 
     root = ET.Element("PathOfBuilding2")
-    build = ET.SubElement(root, "Build", level=str(args.level), targetVersion="0_1", className="Ranger",
+    ET.SubElement(root, "Build", level=str(args.level), targetVersion="0_1", className="Ranger",
                           ascendClassName="Deadeye", viewMode="TREE", mainSocketGroup="1")
     tree = ET.SubElement(root, "Tree", activeSpec=str(active))
     skills = ET.SubElement(root, "Skills", activeSkillSet=str(active), defaultGemLevel="normalMaximum",
@@ -195,10 +195,10 @@ def main():
     for i, (slot, raw) in enumerate(gear.items(), 1):
         ET.SubElement(items, "Item", id=str(i)).text = "\n" + raw + "\n"
     item_ids = {slot: i for i, slot in enumerate(gear, 1)}
-    notes = ["Sursa: https://maxroll.gg/poe2/planner/" + (config.PLANNER if os.path.exists(args.planner) else args.planner),
-             "Itemele din fiecare set sunt cele echipate de tine; prioritatile din ghid sunt in notele sloturilor.",
-             "Atribute: alegerile din planner, restul dupa cerinte. Nivelurile gemelor sunt aproximate (18).",
-             "Itemele sunt ale tale, nu cele din ghid, deci DPS-ul nu e cel din Maxroll."]
+    notes = ["Source: https://maxroll.gg/poe2/planner/" + (config.PLANNER if os.path.exists(args.planner) else args.planner),
+             "The items in every set are the ones you wear; the guide's priorities are in the slot notes.",
+             "Attributes: the planner's choices, the rest by requirements. Gem levels are assumed (18).",
+             "These are your items, not the guide's, so the DPS is not Maxroll's."]
 
     for i, path in enumerate(files, 1):
         data, title = json.loads(read(path)), title_of(path)

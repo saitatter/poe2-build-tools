@@ -80,7 +80,7 @@ if not os.path.exists(target):
 report = os.path.join(HERE, "..", "data", "triage_report.md")
 before = open(report, "rb").read() if os.path.exists(report) else None
 text, error = tool("triage_items", {"items": items["ring1"] + "\n=====\nRarity: Normal\nCrude Bow", "prices": False})
-check("triage without network", not error and "Triaj iteme (2)" in text)
+check("triage without network", not error and "Item triage (2)" in text)
 check("items passed as text leave the saved report alone",
       (open(report, "rb").read() if os.path.exists(report) else None) == before)
 text, error = tool("find_upgrades", {"slot": "nose"})

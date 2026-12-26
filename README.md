@@ -4,7 +4,6 @@ Build planning and trade help for Path of Exile 2: an MCP server over your insta
 search on the official trade site ranked by PoB, item triage, and a Claude Code skill that ties them together.
 
 Not affiliated with or endorsed by Grinding Gear Games. The tools only read: they never buy, sell, message or play.
-The interface messages are partly in Romanian.
 
 ## Requirements
 - Windows, Python 3.8+
@@ -32,7 +31,7 @@ The interface messages are partly in Romanian.
 ## Command line
 - `python scripts/find_upgrades.py boots gloves` - upgrades for one or more slots
 - `python scripts/pob_sync.py` - import your character into PoB without opening it
-- `Colecteaza iteme.bat`, then press Ctrl+C on items in game, then `Analizeaza itemele.bat` - triage report in `data/`
+- `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
 - `scripts/find_bows.py`, `find_rings.py`, `find_flasks.py` - more specific searches
 - `scripts/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
 
@@ -41,6 +40,9 @@ The interface messages are partly in Romanian.
 - PoB numbers are for comparing items, not exact in-game damage.
 - Each listing is measured alone: check the whole set before buying several items.
 - Tests: `python scripts/test_market.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
+
+## Contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 [GNU AGPL v3.0](LICENSE)

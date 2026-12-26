@@ -1,9 +1,25 @@
-# Instructions for agents
+# Working rules
 
-The full rules and workflow are in [.claude/skills/poe2-build-trade/SKILL.md](.claude/skills/poe2-build-trade/SKILL.md).
-Claude Code loads it by itself; other agents should read it before doing anything here.
+- Follow the user's instructions over this file. Write code, documentation,
+  changelog entries and commit messages in English.
+- Use conventional commit titles and a body explaining what changed, why and
+  how it was checked. Keep each commit focused on one change.
+- Update `CHANGELOG.md` under `Unreleased` in the same commit, using Features,
+  Fixes, Refactors, Docs or CI & Build. Describe the user-visible effect briefly.
+- Use plain text without emoji in documentation, release notes and messages.
+- Release through the Release workflow on `main`; never bump versions, publish,
+  push, rewrite history or replace tags unless the user requests it.
+- Prefer rebase merges for PRs with several focused commits; squash a PR only
+  when it represents one change.
+- Run `ruff check .` and `python scripts/test_market.py`; run
+  `python scripts/test_pob_mcp.py` when Path of Building behaviour changes.
+  Report checks actually performed and their limits.
+- Never commit `config.json`, `data/`, `builds/`, logs or login tokens.
 
-The rules that matter most:
+## Path of Exile rules
+
+The workflow is in [.claude/skills/poe2-build-trade/SKILL.md](.claude/skills/poe2-build-trade/SKILL.md).
+
 - Never buy, sell, list, whisper or travel for the user. Give links; the user buys.
 - No gameplay automation.
 - Respect the trade site's rate limits; on HTTP 429 stop and wait.

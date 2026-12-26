@@ -9,7 +9,7 @@ enough charm slots; empty armour sockets are also tried with a Greater resistanc
 old are reused instead of searching again.
 Read-only: it only searches; buying is up to the player. Raw listings are kept in data/upgrades_SLOT.json.
 """
-import argparse, json, os, re, sys, tempfile, time
+import argparse, os, re, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 import config

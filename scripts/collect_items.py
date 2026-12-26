@@ -42,8 +42,8 @@ def main():
         os.replace(args.out, args.out + ".old")
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     seen = set(read_items(args.out))
-    print("In joc: tine mouse-ul pe un item si apasa Ctrl+C. Inchide fereastra cand ai terminat.")
-    print("Lista: %s (%d iteme deja)" % (args.out, len(seen)), flush=True)
+    print("In game: hover an item and press Ctrl+C. Close this window when you are done.")
+    print("List: %s (%d items already)" % (args.out, len(seen)), flush=True)
     last = user32.GetClipboardSequenceNumber()
     end = time.time() + args.minutes * 60
     while time.time() < end:

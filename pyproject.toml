@@ -1,0 +1,28 @@
+[project]
+name = "poe2-build-tools"
+version = "0.1.0"
+description = "Path of Exile 2 build planning and trade tools"
+readme = "README.md"
+license = "AGPL-3.0-only"
+requires-python = ">=3.8"
+
+[tool.ruff.lint]
+ignore = ["E401", "E402", "E731", "E741"]
+
+[tool.semantic_release]
+version_toml = ["pyproject.toml:project.version"]
+commit_parser = "conventional"
+commit_message = "chore(release): {version}\n\nRecord the reviewed changelog and package version."
+tag_format = "v{version}"
+allow_zero_version = true
+major_on_zero = true
+
+[tool.semantic_release.changelog]
+mode = "init"
+exclude_commit_patterns = ["^chore\\(release\\):", "^Merge "]
+
+[tool.semantic_release.commit_parser_options]
+minor_tags = ["feat"]
+patch_tags = ["fix", "perf", "refactor", "build", "ci", "chore"]
+parse_squash_commits = true
+ignore_merge_commits = true

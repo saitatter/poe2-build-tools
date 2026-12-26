@@ -32,8 +32,7 @@ Character and account details: read them live from the game or site, do not assu
 6. Verify every tree against the planner node by node before saying it matches. Back up an existing XML before replacing it, and check in PoB that `Save` is greyed out (no unsaved work).
 
 ## Triage (what to sell, keep, break down)
-- Items: the user runs `Colecteaza iteme.bat` and presses Ctrl+C on each item (clipboard is only read). PoE2 has no stash API.
-- Other tabs: `--tab-click x,y` on the tab list; specialised tabs are not 12x12 grids, screenshot first. Keep Ctrl+C rather than OCR (exact text, mod tiers).
+- Items: the user runs `collect-items.bat` and presses Ctrl+C on each item (clipboard is only read). PoE2 has no stash API.
 - `triage_items` (MCP) or `python scripts/triage.py` -> `data/triage_report.md`. Default list: the newer of `stash_items.txt` and `stash_raw.txt`. Items passed as text do not replace the saved report.
 - Jewels are compared in the sockets allocated on the tree; charms and flasks are not evaluated.
 - Prices: official trade site. Cheap currency comes from poe.ninja, because site exchange listings are junk below ~8 ex (user told why; drop it if they ask).
@@ -76,3 +75,4 @@ Character and account details: read them live from the game or site, do not assu
 - Triage: price weapons with a DPS filter; salvage/disenchant rules to verify in game.
 - Price history per slot in `data/` to spot good deals; currency rate from the trade exchange endpoint.
 - Budget solver: choose the best set of items under N exalted with all caps met.
+
