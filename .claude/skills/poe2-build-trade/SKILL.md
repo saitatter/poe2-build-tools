@@ -18,6 +18,8 @@ Character and account details: read them live from the game or site, do not assu
 Read [build-knowledge.md](build-knowledge.md) before searching for gear: what the guide wants and why, base
 requirements, passive values, crafting and trials. Add dated facts with their source; no character details.
 
+Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
+
 ## What to advise first
 1. What costs nothing: `campaign_rewards`, `passive_value`, unspent ascendancy points.
 2. Cheap purchases with a clear gain, checked together with `check_set`.

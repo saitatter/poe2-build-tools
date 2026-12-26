@@ -22,3 +22,4 @@
 
 ### Docs
 - Build knowledge notes for the skill, example questions in the README.
+- Crafting reference for the skill: orbs, essences, omens, desecration, reforging and where to read odds.
