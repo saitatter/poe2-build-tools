@@ -1,18 +1,21 @@
 """Find upgrades for one or more equipment slots on the official trade site and rank them with Path of Building.
 
-Usage: python find_upgrades.py SLOT... [--budgets 20,150,1000] [--build NAME] [--level N] [--replay] [--fresh]
+Usage: python find_upgrades.py SLOT... [--budgets 20,150,1000] [--build NAME] [--level N] [--replay] [--fresh] [--no-wait]
+       [--base "Kamasan Tiara"] [--require "3% increased Attack Speed"]... [--min-es N] [--min-ev N]
 SLOT: helmet, body, gloves, boots, amulet, ring, belt, quiver, bow, jewel. Several slots end with a summary of
 where the exalted do most; two take about 5 minutes because requests are paced.
 PoB first measures what each modifier is worth on this character; the site is then searched for the best of them, and
 every listing found is equipped in PoB. An upgrade must keep resistances, attribute requirements, spirit, movement speed and
 enough charm slots; empty armour sockets are also tried with a Greater resistance rune. Listings under 30 minutes
 old are reused instead of searching again.
+--require takes a modifier as written on an item; its number is the least accepted. After a rate limit the search
+waits and goes on by itself, unless --no-wait. data/upgrades_report.html lists the results with short links.
 Read-only: it only searches; buying is up to the player. Raw listings are kept in data/upgrades_SLOT.json.
 """
-import argparse, os, re, sys, tempfile, time
+import argparse, copy, os, re, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
-import config
+import config, report
 from listings import item_link, mods, pob_text, search
 from market import CATEGORIES, Market, MarketError, ROOT
 
@@ -53,6 +56,8 @@ MODS = {
 MAX_MODS = 5
 CAP = 75
 REUSE_MINUTES = 30
+PATIENCE = 3600  # seconds the command line may wait for rate limits, in total
+OPTIONS = ("base", "require", "min_es", "min_ev")
 ARMOUR_SLOTS = ("helmet", "body", "gloves", "boots")
 RUNES = {"Greater Desert Rune": "+18% to Fire Resistance", "Greater Glacial Rune": "+18% to Cold Resistance",
          "Greater Storm Rune": "+18% to Lightning Resistance"}
@@ -60,7 +65,7 @@ RES = "pseudo.pseudo_total_elemental_resistance"
 SPIRIT = "explicit.stat_3981240776"
 MOVE = "explicit.stat_2250533757"
 FIELDS = ("dps", "ehp", "fire", "cold", "lightning", "chaos", "short", "spirit", "life", "move", "charmslots", "charms",
-          "str", "dex", "int")
+          "str", "dex", "int", "mana", "es")
 
 
 def measure(engine, xml, texts, slots):
@@ -165,6 +170,8 @@ def queries(name, weighted, needs, level, budgets):
         must.append({"id": needs["attribute"][0], "value": {"min": needs["attribute"][1]}})
     if needs["move"] >= 1:
         must.append({"id": MOVE, "value": {"min": int(needs["move"])}})
+    if name == "jewel":
+        return jewel_queries(weighted, level, budgets)
     # single resistances are covered by the total above, movement speed by its own minimum
     useful = [w for w in weighted if w[1] != MOVE and not re.search("(Fire|Cold|Lightning) Resistance", w[0])]
     useful = useful[:MAX_MODS] + [w for w in useful[MAX_MODS:] if w[0].endswith("to maximum Life")]
@@ -200,28 +207,114 @@ def queries(name, weighted, needs, level, budgets):
     return found
 
 
+def jewel_queries(weighted, level, budgets):
+    """Jewels have few modifiers and narrow rolls: ask for three useful ones of any size and let PoB rank them."""
+    useful = [w for w in weighted if w[3] >= 0.8] or weighted
+    if not useful:
+        raise ValueError("PoB sees no value in any known modifier for this slot")
+
+    def query(price, first=()):
+        return {"status": {"option": "securable"},
+                "stats": [{"type": "and", "filters": [{"id": i} for i in first]},
+                          {"type": "count", "value": {"min": min(3, len(useful))}, "filters": [{"id": w[1]} for w in useful]}],
+                "filters": {"type_filters": {"filters": {"category": {"option": CATEGORIES["Jewels"]}}},
+                            "req_filters": {"filters": {"lvl": {"max": level}}},
+                            "trade_filters": {"filters": {"price": {"max": price}}}}}
+
+    top = useful[0]
+    found = [("3 good modifiers up to %d ex" % b, query(b), {"price": "desc"}) for b in budgets]
+    found += [("best %s up to %d ex" % (re.sub(r"^\S*\d\S* ", "", top[0]), b), query(b, [top[1]]), {"stat." + top[1]: "desc"})
+              for b in budgets[:2]]
+    return found
+
+
+def restrict(found, options, market, item_class):
+    """Narrow the searches to what the user asked for: a base, modifiers, energy shield or evasion on the item."""
+    options = {k: v for k, v in (options or {}).items() if v}
+    if not options:
+        return found
+    required = []
+    for mod in options.get("require", []):
+        ids, _ = market.filters({"class": item_class, "mods": [mod]})
+        if not ids:
+            raise ValueError("the trade site has no modifier like: " + mod)
+        required.append({"id": ids[0][0], "value": {} if ids[0][1] is None else {"min": ids[0][1]}})
+    armour = {key: {"min": options[name]} for key, name in (("es", "min_es"), ("ev", "min_ev")) if options.get(name)}
+
+    def narrow(query):
+        query = copy.deepcopy(query)
+        query["stats"][0]["filters"] += required
+        if options.get("base"):
+            query["type"] = options["base"]
+            limits = query["filters"].get("req_filters", {}).get("filters", {})
+            for a in ("str", "dex", "int"):  # PoB reports missing attributes; the site would just show nothing
+                limits.pop(a, None)
+        if armour:
+            query["filters"].setdefault("equipment_filters", {"filters": {}})["filters"].update(armour)
+        return query
+
+    narrowed = [(label, narrow(query), sort) for label, query, sort in found]
+    # what was asked for may never come with three other good modifiers (hybrid armour has modifiers of its own)
+    plain = copy.deepcopy(narrowed[-1][1])
+    plain["stats"] = plain["stats"][:1]
+    plain["filters"]["trade_filters"] = {"filters": {"price": {"max": max(
+        q["filters"]["trade_filters"]["filters"]["price"]["max"] for _, q, _ in narrowed)}}}
+    wide = [("cheapest with what you asked for", plain, {"price": "asc"})]
+    wide += [("most " + label, plain, {key: "desc"}) for key, label in (("es", "energy shield"), ("ev", "evasion"))
+             if key in armour]
+    return wide + ([] if armour else narrowed)
+
+
+def with_rune(item, rune):
+    """(number of runes, PoB text) with every empty socket holding this rune; (0, None) if it has none."""
+    empty = len(item.get("sockets", [])) - len(item.get("socketedItems", []))
+    if empty <= 0 or item.get("corrupted"):
+        return 0, None
+    lines = pob_text(item).split("\n")
+    at = next(n for n, line in enumerate(lines) if line.startswith("Implicits:"))
+    lines[at] = "Implicits: %d" % (int(lines[at].split()[1]) + empty)
+    lines[at + 1:at + 1] = ["{enchant}{rune}" + RUNES[rune]] * empty
+    return empty, "\n".join(lines)
+
+
 def variants(item, name):
     """(runes to add or "", PoB text): empty sockets of armour are also tried with a Greater resistance rune."""
-    text = pob_text(item)
-    yield "", text
-    empty = len(item.get("sockets", [])) - len(item.get("socketedItems", []))
-    if name not in ARMOUR_SLOTS or empty <= 0 or item.get("corrupted"):
-        return
-    lines = text.split("\n")
-    at = next(n for n, line in enumerate(lines) if line.startswith("Implicits:"))
-    for rune, mod in RUNES.items():
-        changed = list(lines)
-        changed[at] = "Implicits: %d" % (int(lines[at].split()[1]) + empty)
-        changed[at + 1:at + 1] = ["{enchant}{rune}" + mod] * empty
-        yield "%d x %s" % (empty, rune), "\n".join(changed)
+    yield "", pob_text(item)
+    for rune in RUNES if name in ARMOUR_SLOTS else ():
+        count, text = with_rune(item, rune)
+        if count:
+            yield "%d x %s" % (count, rune), text
 
 
-def collect(engine, xml, name, budgets, level, replay, fresh, market, lines):
+def steps(rows):
+    """Cheapest first, keeping only items clearly better than every cheaper one, in score or in damage alone.
+
+    Rows start with price, -score, index, slot, damage per skill. Each PoB slot has its own list, and an item
+    shown for one ring or jewel slot is not shown for the other: it can only be worn once.
+    """
+    slots = sorted({r[3] for r in rows}, key=lambda s: min(r[1] for r in rows if r[3] == s))  # biggest gain first
+    found, taken = [], set()
+    for slot in slots:
+        score = damage = -1000
+        kept = []
+        for row in sorted((r for r in rows if r[3] == slot and r[2] not in taken), key=lambda r: r[:3]):
+            if not kept or -row[1] >= score + 2 or (sum(row[4]) / len(row[4]) >= damage + 2 and -row[1] >= score):
+                kept.append(row)
+                score, damage = max(score, -row[1]), max(damage, sum(row[4]) / len(row[4]))
+        kept = kept[-5:] if len(slots) == 1 else kept[-3:]
+        taken |= {r[2] for r in kept}
+        found += kept
+    return found
+
+
+def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options=None):
     """Listings for the slot: saved ones if they answer the same question and are recent, or a new search."""
     raw = os.path.join(ROOT, "data", "upgrades_%s.json" % name)
+    options = {k: v for k, v in (options or {}).items() if v}
     saved = market._load(raw)
     age = (time.time() - saved.get("time", 0)) / 60
     same = saved.get("level") == level and saved.get("budgets") == budgets and saved.get("league") == market.league
+    same = same and saved.get("options", {}) == options
     if replay and not saved.get("listings"):
         raise ValueError("no saved listings for " + name)
     if replay or (same and age < REUSE_MINUTES and not fresh):
@@ -235,27 +328,34 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines):
             needs["res"], needs["spirit"], ", %d %s" % needs["attribute"][1:] if needs["attribute"] else ""))
 
     class Log:
-        write = staticmethod(lambda text: text.strip() and lines.append(text.strip()))
+        @staticmethod
+        def write(text):
+            if text.strip():
+                lines.append(text.strip())
+                print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
     failed = []
-    listings = search(market, queries(name, weighted, needs, level, budgets), Log, failed, most=10)
+    asked = restrict(queries(name, weighted, needs, level, budgets), options, market, SLOTS[name][0])
+    listings = search(market, asked, Log, failed, most=10)
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
     # an unfinished search is kept for --replay but not reused as if it were complete
     market._save(raw, {"time": 0 if failed else time.time(), "level": level, "budgets": budgets,
-                       "league": market.league, "listings": listings})
+                       "league": market.league, "options": options, "listings": listings})
     return listings
 
 
-def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None):
+def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
     """(report, [(price, score, slot, item name)] of the results shown that break nothing)."""
     if name not in SLOTS:
         raise ValueError("unknown slot %s: use one of %s" % (name, ", ".join(SLOTS)))
+    if options and (options.get("min_es") or options.get("min_ev")) and name not in ARMOUR_SLOTS:
+        raise ValueError("energy shield and evasion can only be asked for on armour")
     market = market or Market()
     budgets = sorted(budgets or config.BUDGETS)
     level = level or int(ET.fromstring(xml).find("Build").get("level"))
     lines = []
-    listings = collect(engine, xml, name, budgets, level, replay, fresh, market, lines)
+    listings = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
     owners, texts, checked = [], [], 0
     for entry in listings.values():
         price = entry["listing"].get("price")
@@ -289,20 +389,12 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
     lines.append("%d listings checked for level %d, %d upgrades, %d more that break something" % (
         checked, level, len(whole), len({owners[r[2] - 1][0]["id"] for r in flawed} - whole)))
 
-    def steps(rows):
-        """Cheapest first, keeping only items clearly better than every cheaper one."""
-        best, kept = -1000, []
-        for row in sorted(rows, key=lambda r: r[:3]):
-            if not kept or -row[1] >= best + 2:
-                kept.append(row)
-                best = -row[1]
-        return kept[-5:]
-
     chosen = steps(good)
     best = [(r[0], -r[1], r[3], owners[r[2] - 1][0]["item"].get("name") or "-") for r in chosen]
     if not chosen and flawed:
         lines.append("Nothing keeps resistances, attributes, spirit, speed and charms. Closest, only with other changes:")
         chosen = steps(flawed)[-2:]
+    rows = []
     for price, score, index, slot, dps, ehp, new, broken in chosen:
         entry, _, runes = owners[index - 1]
         old, item, listing = results[0, slot], entry["item"], entry["listing"]
@@ -326,8 +418,14 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                                                        ", corrupted" if item.get("corrupted") else "",
                                                        listing.get("account", {}).get("name")))
         lines.append("    " + item_link(market, entry))
+        rows.append({"slot": slot, "old": worn[slot][0], "name": item.get("name") or item["typeLine"], "base": item["typeLine"],
+                     "price": "%g %s" % (listing["price"]["amount"], listing["price"]["currency"]), "ex": price,
+                     "dps": dps, "ehp": ehp, "runes": runes, "broken": ", ".join(broken),
+                     "link": item_link(market, entry), "mods": [m for f in ("implicitMods", "fracturedMods", "explicitMods",
+                                                                            "desecratedMods") for m in mods(item, f)]})
     lines.append("\nPoB numbers against a Pinnacle boss with %s off; use them to compare, not as real damage." % (
         config.DISABLED or "nothing"))
+    lines.append("Page with short links: " + report.update(name, config.BUILD, rows, config.SKILLS))
     return "\n".join(lines), best
 
 
@@ -343,6 +441,11 @@ def main():
     parser.add_argument("--level", type=int, help="highest required level, default the character's level")
     parser.add_argument("--replay", action="store_true", help="rank the listings saved last time")
     parser.add_argument("--fresh", action="store_true", help="search again even if the saved listings are recent")
+    parser.add_argument("--no-wait", action="store_true", help="stop at a rate limit instead of waiting for it")
+    parser.add_argument("--base", help="only this base type")
+    parser.add_argument("--require", action="append", metavar="MOD", help="a modifier the item must have, with its least value")
+    parser.add_argument("--min-es", type=int, help="least energy shield on the item")
+    parser.add_argument("--min-ev", type=int, help="least evasion on the item")
     args = parser.parse_args()
     from pob_engine import Engine, PobError, load_build
     from pob_mcp import build_path
@@ -351,8 +454,10 @@ def main():
         xml = load_build(build_path(args.build))
         budgets = [int(b) for b in args.budgets.split(",")] if args.budgets else None
         engine, market = Engine(), Market()
+        market.patience = 0 if args.no_wait else PATIENCE
         for name in args.slots:
-            text, found = rank(engine, xml, name, budgets, args.level, args.replay, args.fresh, market)
+            text, found = rank(engine, xml, name, budgets, args.level, args.replay, args.fresh, market,
+                               {k: getattr(args, k) for k in OPTIONS})
             best += found
             sys.stdout.buffer.write(("######## %s\n%s\n\n" % (name, text)).encode("utf-8"))
             sys.stdout.flush()

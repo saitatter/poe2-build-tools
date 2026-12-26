@@ -1,16 +1,19 @@
 """Trade site listings: run searches, download the results, turn a listing into text Path of Building can read."""
-import json, re, sys, urllib.parse
+import json, re, sys, time, urllib.parse
 
-from market import MarketError, TRADE
+from market import MarketError, RateLimited, TRADE
 
 
 def search(market, queries, log=sys.stderr, failed=None, most=20):
     """queries: (label, query, sort); the first "most" results of each are downloaded, 10 per request. Returns {listing id: entry}; entry["search"] is the search it came from.
 
-    Labels of searches that did not finish are added to the list "failed". After a refusal nothing more is sent."""
+    Labels of searches that did not finish are added to the list "failed". After a refusal nothing is sent until the wait
+    is over; if that is longer than market.patience allows, the search stops."""
     found = {}
     url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(market.league))
-    for label, query, sort in queries:
+    waiting = list(queries)
+    while waiting:
+        label, query, sort = waiting[0]
         try:
             result = market._get(url, {"query": query, "sort": sort}, policy="search")
             ids = [i for i in result["result"][:most] if i not in found]
@@ -22,12 +25,21 @@ def search(market, queries, log=sys.stderr, failed=None, most=20):
                         entry["search"] = result["id"]
                         found[entry["id"]] = entry
             print("%-28s %s matches" % (label, result.get("total")), file=log, flush=True)
+        except RateLimited as error:
+            print("%s: %s" % (label, error), file=log, flush=True)
+            if error.wait + 5 > market.patience:
+                if failed is not None:
+                    failed += [q[0] for q in waiting]
+                break
+            print("waiting, then going on with this search", file=log, flush=True)
+            market.patience -= error.wait + 5
+            time.sleep(error.wait + 5)
+            continue
         except MarketError as error:
             print("%s: %s" % (label, error), file=log, flush=True)
             if failed is not None:
                 failed.append(label)
-            if "rate limit" in str(error) or "too many" in str(error):
-                break
+        waiting.pop(0)
     return found
 
 

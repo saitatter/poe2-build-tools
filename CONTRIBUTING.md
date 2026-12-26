@@ -11,6 +11,7 @@ Before opening a PR, run:
 ```powershell
 python -m ruff check .
 python scripts/test_market.py
+python scripts/test_upgrades.py
 ```
 
 `scripts/test_pob_mcp.py` needs Path of Building, your own `config.json`, build

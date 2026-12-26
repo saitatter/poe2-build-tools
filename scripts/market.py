@@ -53,6 +53,13 @@ class MarketError(Exception):
     pass
 
 
+class RateLimited(MarketError):
+    """Nothing may be sent for "wait" more seconds."""
+    def __init__(self, text, wait):
+        super().__init__(text)
+        self.wait = float(wait)
+
+
 class Market:
     def __init__(self, league=config.LEAGUE):
         self.league = league
@@ -61,6 +68,7 @@ class Market:
         self.rules = state.get("rules", {})      # policy -> [(max hits, seconds)]
         self.blocked = state.get("blocked", 0)   # no trade requests before this time
         self.others = state.get("others", {})    # policy -> {window: [time, hits that were not ours]}
+        self.patience = 0   # seconds listings.search may spend waiting for a rate limit to end
         self._locks = 0
         self._uniques = None
         self._ninja = self._stats = self._ids = None
@@ -184,7 +192,7 @@ class Market:
                                     "ours": {p: {w: sum(1 for t in times if t > now - w) for w in (10, 60, 300)}
                                              for p, times in self.history.items()},
                                     "others": self.others.get(policy)}) + "\n")
-        raise MarketError("trade site rate limit (%s): wait %d min" % (policy, float(seconds) / 60 + 1))
+        raise RateLimited("trade site rate limit (%s): wait %d min" % (policy, float(seconds) / 60 + 1), seconds)
 
     def _get(self, url, body=None, policy=None):
         if policy:
@@ -210,15 +218,15 @@ class Market:
             with self._lock():
                 self._reload_rate()
                 if time.time() < self.blocked:
-                    raise MarketError("trade site rate limit still active: wait %d min"
-                                      % ((self.blocked - time.time()) / 60 + 1))
+                    left = self.blocked - time.time()
+                    raise RateLimited("trade site rate limit still active: wait %d min" % (left / 60 + 1), left)
                 wait = self._wait(policy)
                 if not wait:
                     self.history[policy].append(time.time())
                     self._save_rate()
                     return
             if wait > 330:
-                raise MarketError("too many trade searches lately; try again in %d min" % (wait / 60 + 1))
+                raise RateLimited("too many trade searches lately; try again in %d min" % (wait / 60 + 1), wait)
             time.sleep(min(wait, 15) + 0.1)
 
     def _wait(self, policy):
@@ -329,7 +337,7 @@ class Market:
                     raise
                 official = None  # the trade site is refusing requests; the digest still answers
             if official:
-                return official, "market oficial"
+                return official, "trade site"
         return (digest, "poe.ninja") if digest is not None else (None, None)
 
     def divine(self):
