@@ -185,7 +185,8 @@ def craft_odds(arguments):
     goal = arguments.get("goal")
     return crafting.value(engine(), builds.load(arguments.get("build")), Market(), arguments["item"], arguments.get("slot"),
                           5 if goal is None else float(goal), ",".join(arguments.get("runes") or []),
-                          float(arguments.get("spare_attributes") or 0), arguments.get("conditions") or "")
+                          float(arguments.get("spare_attributes") or 0), arguments.get("conditions") or "",
+                          float(arguments.get("worth") or 300))
 
 
 def spirit_options(arguments):
@@ -316,11 +317,14 @@ TOOLS = {
                               "build": COMMON["build"], "conditions": CONDITIONS,
                               "max_price": {"type": "number", "description": "Highest price in exalted"}}, ["slot"])),
     "craft_odds": (craft_odds, "Is a Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
-                   "the worn item with Chaos Orbs and essences, when to stop. Odds are rough (community weights). Takes about a minute.",
+                   "the worn item, plans that combine every orb, omen, essence, bone and reforging material, when to stop. Odds are rough "
+                   "(community weights). Takes about a minute.",
                    schema({"item": text_property("Item text: Ctrl+C from the game, with its item level"),
                            "slot": text_property("Slot to compare with, e.g. Ring 1; default the first that fits"),
                            "goal": {"type": "number", "description": "Score (damage % + weighted EHP %) to reach over the worn "
                                     "item, default 5"},
+                           "worth": {"type": "number", "description": "What reaching the goal is worth in exalted; limits the plans, "
+                                     "default 300"},
                            "runes": {"type": "array", "items": {"type": "string"}, "description": "Augments to put in the "
                                      "sockets of both items, for a fair comparison"},
                            "spare_attributes": {"type": "number", "description": "Missing attribute points that can be fixed "

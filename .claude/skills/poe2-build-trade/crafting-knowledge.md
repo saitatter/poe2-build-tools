@@ -74,6 +74,12 @@ Homogenising (Exaltation, Coronation), Greater Annulment, the Alchemy side omens
 - A bone adds one hidden modifier to a Rare with room; at the Well of Souls pick 1 of 3.
 - Jawbone: weapon, quiver. Rib: armour. Collarbone: amulet, ring, belt. Preserved Cranium: jewel.
 - Gnawed: item level 64 at most. Preserved: no limit. Ancient: modifier level 40+.
+- On a full item the bone removes a random modifier (poe2wiki, via search, 2026-12-27); with a Necromancy omen one of that side
+  (one player report on Steam, not official).
+- The three options hold 1, 2 or 3 desecrated-only modifiers in 80%, 15%, 5% of the cases (used by the emulator of
+  craftofexile.com), the others are ordinary ones. An item holds one desecrated modifier and, as `craft_odds` assumes, one essence modifier.
+- Bows and spears, suffix attack speed: Ulaman 8-13% (+8-13% with a Companion present), Amanamu 12-18%. Cheap way to it:
+  Preserved Jawbone + Omen of the Sovereign or Liege.
 - Desecrated modifiers cannot be fractured. Fracture first, desecrate near the end.
 
 ## Reforging (Conquerors of Wraeclast; the bench is now called the Forgemaster's Bench)

@@ -65,7 +65,11 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 - Run `craft_odds` before advising Chaos Orbs or essences. Put the same `runes` in both items, and pass `spare_attributes` only when
   the points really can be found elsewhere (say what that costs). Compare the cost per success with buying (`find_upgrades`).
 - Its odds rest on community spawn weights and an added-up PoB estimate: give rounded numbers, name them as estimates and quote
-  the "PoB check" line. It does not simulate omens with Chaos, desecration, reforging or fracturing.
+  the "PoB check" line. Nothing is guaranteed except the modifier of an essence: never promise a result.
+- It plans with every orb, omen, Perfect Essence, bone and reforging material that has a price (`worth` limits the cost). Left out:
+  Fracturing Orb, Bloodvials, Vaal, Divine, Hinekora's Lock, and starting from a Normal or Magic base.
+- A plan is fixed; the user is not. Let them do the first step, paste the item again and run it again.
+- The original item can be lost: compare with its sale price first.
 
 ## What PoB does not calculate (read the notes at the end of `stats`)
 - A zero is not a verdict. Triggers, explosions, pierce, ailment chance and buffs that grow in a fight show no gain: say

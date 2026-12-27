@@ -3,7 +3,8 @@
 --        "head", item text above its explicit modifiers (lines separated by \31)
 --        "line", flags, text          an explicit modifier line
 --        "affix", side, group, level, text (lines separated by \31), Item/other
---        "essence", name, side, group, level, text       essences that change a Rare
+--        "essence", side, group, level, text, name       essences that change a Rare
+--        "desecrated", side, group, level, text, lord (ulaman, amanamu, kurgal or "")
 prepare()
 local item = new("Item"):Item(ARGS.item)
 assert(item and item.base, "PoB could not read this item (unknown base type, or the text is incomplete)")
@@ -42,6 +43,13 @@ end
 for _, name in ipairs({ "Item", "Veiled", "Desecrated" }) do
   for _, mod in pairs(data.itemMods[name] or {}) do
     if item:GetModSpawnWeight(mod) <= 0 or name ~= "Item" then affix("affix", mod, "other") end
+  end
+end
+for _, mod in pairs(data.itemMods.Desecrated) do
+  if item:GetModSpawnWeight(mod) > 0 then
+    local tags, lord = "," .. table.concat(mod.modTags or {}, ",") .. ",", ""
+    for _, name in ipairs({ "ulaman", "amanamu", "kurgal" }) do if tags:find("," .. name .. "_mod,", 1, true) then lord = name end end
+    affix("desecrated", mod, lord)
   end
 end
 for _, essence in pairs(data.essences) do

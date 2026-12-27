@@ -3,7 +3,7 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import augments, builds, config, crafting, instills, measure, passives, pob_sync, report, simulate
+import augments, builds, config, craft_plan, crafting, instills, measure, passives, pob_sync, report, simulate
 
 failures = []
 
@@ -143,8 +143,27 @@ check("equal items score zero", judge.score(judge.total([])) == 0 and not judge.
 check("lost speed and resistance under the cap are named", judge.missing(worn[:-5] + [80, 70, 60, 120, 0]) == ["5 cold res", "10 movement speed"])
 check("spare attributes are allowed for", crafting.Judge(worn, worn, 20).missing(worn[:-7] + [-15] + worn[-6:]) == [])
 essence = rolls("Suffix", "E", 72, 0, 0.3)
-item = {"mods": [kept, pool[3]], "limit": 1}
-check("an essence on a full side needs the omen", crafting.essence_results(item, essence) == (True, [[kept, essence]]))
+essence = essence._replace(made="crafted")
+hidden = rolls("Suffix", "H", 65, 1, 0.4)._replace(made="desecrated")
+item = {"mods": [kept, pool[3]], "limit": 1, "class": "Bow", "level": 80, "essences": [("Perfect E", essence)], "desecrated": [("amanamu", hidden)]}
+prices = {"perfect e": 5, "omen of dextral crystallisation": 5, "chaos orb": 1, "preserved jawbone": 1, "omen of the liege": 1, "crimson iron": 1}
+craft = craft_plan.Steps(item, judge, bench, prices)
+check("an essence on a full side needs the omen", craft.essence(essence, None)([pool[0], pool[3]]) is None
+      and craft.essence(essence, "Suffix")([kept, pool[3]]) == [kept, essence])
+check("only one essence modifier fits on an item", craft.essence(essence, "Suffix")([kept, essence]) is None)
+check("a bone on a full item replaces a modifier that is not fractured", craft.desecrate(0, None, "amanamu")([kept, pool[3]]) == [kept, hidden])
+check("only one desecrated modifier fits on an item", craft.desecrate(0)([kept, hidden]) is None)
+check("a lord without a modifier for that side is no step", craft.desecrate(0, "Prefix", "amanamu")([pool[3]]) is None)
+check("fractured items cannot be reforged", craft.reforge(0, 1)([kept]) is None and craft.reforge(0, 1)([pool[3]])[0].fractured)
+names = [s.name for s in craft.every(100)]
+check("steps need a known price", "Chaos Orb" in names and "Greater Chaos Orb" not in names and "Chaos Orb" not in [s.name for s in craft.every(0.5)])
+check("Crimson Iron is left out over item level 64", not any("Crimson" in n for n in names))
+Try = craft_plan.Try
+tries = [Try([(0, -5, 1), (1, 3, 50)], True, False, []), Try([(0, -5, 1), (1, -9, 50)], False, False, [])] * 10
+check("a gate stops the tries that do not pay", craft_plan.gates(tries, 2, 100)[1] == 3)
+check("a step that never pays is never taken", craft_plan.gates(tries, 2, 10)[1] == float("inf"))
+plans = craft_plan.search(craft, 40, 100)
+check("a plan is found and stays within the price", plans and plans[0].chance > 0 and "ex per success" in "".join(craft_plan.report(plans, item["mods"], 40, 100, [(1, 1)] * 3)))
 SITE = {"mgroups": {"seq": [{"id_mgroup": "1", "name_mgroup": "Base"}, {"id_mgroup": "9", "name_mgroup": "Essence"}]},
         "modifiers": {"seq": [{"id_modifier": i, "id_mgroup": g, "affix": "suffix", "name_modifier": "+# to Dexterity"} for i, g in (("5", "1"), ("6", "9"))]},
         "basemods": {"20": ["5", "6"]}, "tiers": {i: {"20": [{"ilvl": "44", "weighting": w}]} for i, w in (("5", "1000"), ("6", "1"))},

@@ -126,7 +126,7 @@ def craft(first):
     bow = "Rarity: Rare\nTest Bow\nGemini Bow\n--------\nItem Level: 82\n--------\n%s"
     text, error = tool("craft_odds", {"item": bow % "Adds 8 to 207 Lightning Damage (fractured)\n140% increased Physical Damage",
                                       "spare_attributes": 200})
-    check("crafting odds are given", not error and "fractured, stays" in text and "Chaos Orb" in text and "When to stop" in text)
+    check("crafting odds are given", not error and "fractured, stays" in text and "Chaos Orb" in text and "when to stop" in text and "reach the goal" in text)
     text, error = tool("craft_odds", {"item": bow % "140% increased Physical Damage\n--------\nCorrupted"})
     check("a corrupted item is refused", error and "corrupted" in text)
     text, error = tool("craft_odds", {"item": "Rarity: Magic\nGemini Bow\n--------\nItem Level: 82"})

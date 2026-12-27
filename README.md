@@ -63,7 +63,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 - `python scripts/passives.py --swaps --points 5` - swaps and a plan for the whole tree
 - `python scripts/instills.py --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
 - `python scripts/augments.py helmet`, `python scripts/spirit.py --spirit 30`
-- `python scripts/crafting.py item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+C text
+- `python scripts/crafting.py item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+C text; `--worth 300` is what success is worth to you
 - `python scripts/simulate.py --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
 - `python scripts/search_item.py "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
 - `python scripts/pob_sync.py` - import your character into PoB without opening it
