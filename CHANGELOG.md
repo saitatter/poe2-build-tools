@@ -35,8 +35,10 @@
 - `stats` leaves out the skills that `config.json` disables, like the other tools.
 
 ### Refactors
-- Lua scripts are in `scripts/lua` and tests in `tests`.
-- The tool definitions are in `scripts/tools.py`, apart from the MCP protocol.
+- The programs are in the package `poe2`, one folder per subject with a README each. Run them from the project folder as
+  `python -m poe2.trade.find_upgrades boots`; restart the MCP server after updating.
+- Lua scripts and tests have their own folders.
+- The tool definitions are apart from the MCP protocol.
 - Build loading, scoring and command line handling are shared by all programs.
 
 ### Docs

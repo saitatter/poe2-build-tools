@@ -2,8 +2,11 @@
 import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import augments, builds, config, craft_plan, crafting, instills, measure, passives, pob_sync, report, simulate
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.character import augments, instills, passives, pob_sync, simulate
+from poe2.core import builds, config, measure
+from poe2.crafting import craft_plan, crafting
+from poe2.trade import report
 
 failures = []
 

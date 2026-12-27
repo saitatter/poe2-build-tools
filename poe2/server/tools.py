@@ -1,0 +1,369 @@
+"""The tools of the MCP server: what each one runs, its description and its arguments.
+
+rebuild_guide writes a build (in PoB's Builds folder, never over a file unless overwrite=true, and then after a backup);
+triage_items writes its report (not for items passed as text) and a price cache in data/. Network: rebuild_guide reads the
+public Maxroll planner data, triage_items and the searches read the trade site (and poe.ninja for currency).
+"""
+import os, shutil, subprocess, sys, tempfile, time
+import xml.etree.ElementTree as ET
+
+from poe2.core import builds, config, pob_engine
+from poe2.core.builds import build_path
+
+ROOT = config.ROOT
+
+BUILDS, DEFAULT_BUILD = config.BUILDS, config.BUILD
+_engine = None
+_engine_version = None
+
+
+def engine():
+    """One engine per PoB version: a PoB update while the server runs loads the new files."""
+    global _engine, _engine_version
+    manifest = os.path.join(pob_engine.INSTALL, "manifest.xml")
+    version = os.path.getmtime(manifest) if os.path.exists(manifest) else None
+    if _engine is None or version != _engine_version:
+        _engine, _engine_version = pob_engine.Engine(), version
+    return _engine
+
+
+def uptime(arguments):
+    from poe2.core.measure import UPTIME as usual
+    return usual if arguments.get("uptime") is None else float(arguments["uptime"])
+
+
+def run(script, arguments, keys):
+    path = build_path(arguments.get("build"))
+    args = {k: arguments[k] for k in keys if arguments.get(k) not in (None, "")}
+    text = engine().run(script, pob_engine.load_build(path), args)
+    saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
+    return "%s (saved %s)\n%s" % (os.path.basename(path), saved, text)
+
+
+def list_builds(arguments):
+    lines = []
+    for folder, _, files in os.walk(BUILDS):
+        for name in sorted(files):
+            if not name.endswith(".xml"):
+                continue
+            path = os.path.join(folder, name)
+            root = ET.parse(path).getroot()
+            loadouts = [s.get("title", "Default") for s in root.iter("Spec")]
+            lines.append("%s | level %s | loadouts: %s | saved %s" % (
+                os.path.relpath(path, BUILDS)[:-4], root.find("Build").get("level"), ", ".join(loadouts),
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))))
+    return "\n".join(lines) or "no builds in " + BUILDS
+
+
+def stats(arguments):
+    arguments.setdefault("off", config.DISABLED)
+    return "%s\nDisabled: %s" % (run("stats.lua", arguments, ("loadout", "skill", "off", "boss", "conditions")), arguments["off"] or "nothing")
+
+
+def best_supports(arguments):
+    arguments.setdefault("off", config.DISABLED)
+    arguments.setdefault("exclude", "Hit and Run,Ambrosia")
+    text = run("supports.lua", arguments,
+               ("skill", "sockets", "lineage", "off", "exclude", "top", "loadout", "boss"))
+    return text + ("\nDisabled for the comparison: %s. Excluded: %s. Extra projectiles or Lightning Rods are "
+                   "counted as one, so judge Multishot yourself. Support capacity is shared by all skills: two "
+                   "results cannot both use the last free slot of a colour." % (arguments["off"], arguments["exclude"]))
+
+
+def compare_item(arguments):
+    arguments.setdefault("off", config.DISABLED)
+    return run("item.lua", arguments, ("item", "slot", "loadout", "skill", "off", "boss"))
+
+
+def rebuild_guide(arguments):
+    from poe2.character import build_to_pob as converter
+    planner = arguments.get("planner") or config.PLANNER
+    name = arguments.get("name") or config.GUIDE_BUILD
+    if os.path.basename(name) != name:
+        raise ValueError("name must be a plain file name")
+    target = os.path.join(BUILDS, name + ".xml")
+    if os.path.exists(target) and not arguments.get("overwrite"):
+        raise ValueError("%s exists. Pass another name, or overwrite=true (a backup is made). "
+                         "Close it in Path of Building first: saving there would undo the rebuild." % target)
+    with tempfile.TemporaryDirectory() as temp:
+        saved_planner, raw, fitted, keep = (os.path.join(temp, n) for n in ("planner.json", "raw.xml", "fit.xml", "keep.tsv"))
+        request = converter.urllib.request.Request("https://planners.maxroll.gg/profiles/poe2/" + planner,
+                                                   headers={"User-Agent": "build-converter"})
+        with converter.urllib.request.urlopen(request, timeout=30) as response, open(saved_planner, "wb") as f:
+            f.write(response.read())
+        done = subprocess.run([sys.executable, "-m", "poe2.character.build_to_pob", "--planner", saved_planner,
+                               "--out", raw], capture_output=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=120, cwd=ROOT)
+        if done.returncode:
+            raise ValueError(done.stderr or done.stdout)
+        profiles, _ = converter.load_planner(saved_planner)
+        with open(keep, "w", encoding="utf-8") as f:
+            for title, variant in profiles.items():
+                f.write("%s\t%s\n" % (title, ",".join(k for k, c in variant["attributes"].items() if c)))
+        fit = engine().run("fit_attributes.lua", pob_engine.load_build(raw),
+                           {"keep": keep, "out": fitted, "active": arguments.get("active")})
+        checks = []
+        for spec in ET.parse(fitted).getroot().iter("Spec"):
+            want = set(converter.final_nodes(profiles[spec.get("title")]))
+            have = {int(n) for n in spec.get("nodes").split(",") if n}
+            checks.append("%s: %d planner nodes, %d missing" % (spec.get("title"), len(want), len(want - have)))
+        backup = None
+        if os.path.exists(target):
+            backup = os.path.join(ROOT, "data", "backup", "%s %s.xml" % (name, time.strftime("%Y-%m-%d %H%M%S")))
+            os.makedirs(os.path.dirname(backup), exist_ok=True)
+            shutil.copy2(target, backup)
+        os.makedirs(BUILDS, exist_ok=True)
+        shutil.copyfile(fitted, target)
+    return "\n".join([done.stdout.strip(), fit.replace(fitted, target), "node check: " + "; ".join(checks),
+                      "written: " + target, "backup: " + str(backup),
+                      "The .build files in builds/ and the gear in data/current_gear.txt are used as they are."])
+
+
+def triage_items(arguments):
+    from poe2.items import items, triage
+    text = arguments.get("items")
+    # the engine changes the working directory, so a relative path is taken from the project folder
+    path = os.path.join(ROOT, arguments.get("file") or triage.default_items())
+    texts = [t.strip() for t in text.split("=====") if items.is_item(t.strip())] if text else items.read_items(path)
+    if not texts:
+        raise ValueError("no items: pass items=<text> or collect them with collect_items.py into " + path)
+    xml = builds.load(arguments.get("build"))
+    return triage.triage(texts, engine(), xml, float(arguments.get("min_sell", 2)), arguments.get("prices", True),
+                         max_searched=int(arguments.get("max_searched", 8)), save=not text)
+
+
+def find_upgrades(arguments):
+    from poe2.trade import find_upgrades as finder
+    budget = arguments.get("max_price")
+    budgets = [b for b in config.BUDGETS if b < float(budget)] + [int(float(budget))] if budget else None
+    xml = builds.load(arguments.get("build"))
+    return finder.find(engine(), xml, arguments.get("slot"), budgets, arguments.get("level"),
+                       fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS},
+                       login=bool(arguments.get("login", config.TRADE_LOGIN)))
+
+
+def check_set(arguments):
+    from poe2.trade import check_set as checker
+    from poe2.trade.market import Market
+    xml = builds.load(arguments.get("build"))
+    return checker.check(engine(), xml, arguments.get("items") or [], Market())
+
+
+def passive_value(arguments):
+    from poe2.character import passives
+    guide = arguments.get("guide_build") or config.GUIDE_BUILD
+    return passives.value(engine(), builds.load(arguments.get("build")),
+                          builds.load(guide), arguments.get("loadout"),
+                          arguments.get("conditions") or "", arguments.get("skill"))
+
+
+def passive_swaps(arguments):
+    from poe2.character import passives
+    return passives.swaps(engine(), builds.load(arguments.get("build")), int(arguments.get("points") or 0),
+                          int(arguments.get("near") or 5), arguments.get("conditions") or "", arguments.get("sometimes") or "",
+                          uptime(arguments))
+
+
+def instill_value(arguments):
+    from poe2.character import instills
+    from poe2.trade.market import Market
+    return instills.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("conditions") or "",
+                          arguments.get("sometimes") or "", uptime(arguments), arguments.get("max_price"))
+
+
+def augment_value(arguments):
+    from poe2.character import augments
+    from poe2.trade.market import Market
+    return augments.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("slot"),
+                          arguments.get("conditions") or "", arguments.get("max_price"))
+
+
+def craft_odds(arguments):
+    from poe2.crafting import crafting
+    from poe2.trade.market import Market
+    goal = arguments.get("goal")
+    return crafting.value(engine(), builds.load(arguments.get("build")), Market(), arguments["item"], arguments.get("slot"),
+                          5 if goal is None else float(goal), ",".join(arguments.get("runes") or []),
+                          float(arguments.get("spare_attributes") or 0), arguments.get("conditions") or "",
+                          float(arguments.get("worth") or 300))
+
+
+def spirit_options(arguments):
+    from poe2.character import spirit
+    return spirit.value(engine(), builds.load(arguments.get("build")), arguments.get("spirit"), arguments.get("conditions") or "")
+
+
+def simulate_set(arguments):
+    from poe2.character import simulate
+    from poe2.trade.market import Market
+    return simulate.simulate(engine(), builds.load(arguments.get("build")),
+                             builds.load(arguments.get("guide_build") or config.GUIDE_BUILD), arguments["loadout"],
+                             arguments.get("items") or [], arguments.get("mods") or [], arguments.get("conditions") or "", Market())
+
+
+def campaign_rewards(arguments):
+    from poe2.character import passives
+    return passives.campaign(engine(), builds.load(arguments.get("build")))
+
+
+def search_item(arguments):
+    from poe2.trade import search_item as finder
+    from poe2.trade.market import Market
+    return finder.find(Market(), arguments["name"], bool(arguments.get("unique")), arguments.get("min_ilvl"),
+                       arguments.get("max_price"), arguments.get("require") or [], long_links=bool(arguments.get("links")))
+
+
+def prices(arguments):
+    from poe2.trade import search_item as finder
+    from poe2.trade.market import Market
+    return finder.prices(Market(), arguments["names"])
+
+
+def import_character(arguments):
+    name = arguments.get("build") or DEFAULT_BUILD
+    done = subprocess.run([sys.executable, "-m", "poe2.character.pob_sync", "--build", name,
+                           "--character", arguments.get("character") or config.CHARACTER], capture_output=True,
+                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=180, cwd=ROOT)
+    if done.returncode:
+        raise ValueError(done.stderr or done.stdout)
+    return done.stdout + "\n" + stats({"build": name})
+
+
+def schema(properties, required=()):
+    return {"type": "object", "properties": properties, "required": list(required)}
+
+
+def text_property(description):
+    return {"type": "string", "description": description}
+
+
+COMMON = {
+    "build": text_property("Build name from list_builds, or an absolute path to a .xml/build-code file. Default: "
+                           + DEFAULT_BUILD),
+    "loadout": text_property("Tree/skill/item set title, for builds with several"),
+    "boss": {"type": "string", "enum": ["None", "Boss", "Pinnacle"], "description": "Enemy type"},
+    "off": text_property("Comma-separated skills to disable, default '%s'; empty = none" % config.DISABLED),
+}
+SKILL = text_property("Active skill name, e.g. Lightning Arrow")
+CONDITIONS = text_property("PoB configuration flags that are always on, comma separated, e.g. conditionEnemyShocked")
+SOMETIMES = text_property("PoB configuration flags that hold part of the time, e.g. conditionEnemyElectrocuted; everything is "
+                          "measured without and with them")
+UPTIME = {"type": "number", "minimum": 0, "maximum": 1, "description": "Share of the time 'sometimes' holds, default 0.3 (a guess)"}
+
+TOOLS = {
+    "list_builds": (list_builds, "List saved Path of Building (PoE2) builds.", schema({})),
+    "stats": (stats, "Life, resistances, attributes, spirit, augments and instilled notable, DPS of the main or given "
+              "skill, skill setup, supports that block each other and effects PoB does not count.",
+              schema(dict(COMMON, skill=SKILL, conditions=CONDITIONS))),
+    "best_supports": (best_supports, "Best support gems for a skill by PoB DPS. Takes up to a few minutes.", schema(
+        dict(COMMON, skill=SKILL,
+             sockets={"type": "integer", "minimum": 1, "maximum": 5, "description": "Support sockets, default 5"},
+             exclude=text_property("Support families to leave out. Default 'Hit and Run,Ambrosia'; empty = none"),
+             lineage={"type": "string", "enum": ["0", "1"], "description": "1 = include lineage supports"},
+             top={"type": "integer", "description": "Strongest singles to search, default 30, 0 = all (slow)"}),
+        ["skill"])),
+    "compare_item": (compare_item, "What changes if an item is equipped: DPS, life, resistances, attributes, spirit.",
+                     schema(dict(COMMON, skill=SKILL,
+                                 item=text_property("Item text: Ctrl+C from the game or trade site, or PoB item text"),
+                                 slot=text_property("Only this slot, e.g. Ring 1")), ["item"])),
+    "import_character": (import_character, "Refresh a build from the live character (tree, jewels, items, skills) "
+                         "with PoB's own import code, no window. The old file is backed up. Uses the login made in "
+                         "PoB's Import tab. Ends with the output of stats.",
+                         schema({"build": text_property("Build file name, default " + DEFAULT_BUILD),
+                                 "character": text_property("Character name, default " + config.CHARACTER)})),
+    "find_upgrades": (find_upgrades, "Search the trade site for one slot, for the modifiers PoB finds best on this character, "
+                      "equip every listing found in PoB and return the best per price step, with links. Keeps "
+                      "resistances, attributes, spirit, speed and charms; tries resistance runes in empty sockets. "
+                      "Read-only. Takes 1-5 minutes (paced requests); listings under 30 min old are reused.",
+                      schema({"slot": {"type": "string", "enum": ["helmet", "body", "gloves", "boots", "amulet", "ring",
+                                                                  "belt", "quiver", "bow", "jewel"]},
+                              "max_price": {"type": "number", "description": "Highest price in exalted, default %d"
+                                            % max(config.BUDGETS)},
+                              "level": {"type": "integer", "description": "Highest required level, default the "
+                                        "character's"},
+                              "fresh": {"type": "boolean", "description": "true = search again even if recent"},
+                              "login": {"type": "boolean", "description": "true = search with the login made in PoB (one "
+                                        "search by total value); default: trade_login in config.json"},
+                              "base": text_property("Only this base type, e.g. Kamasan Tiara"),
+                              "require": {"type": "array", "items": {"type": "string"}, "description": "Modifiers the "
+                                          "item must have, as written on an item; the number is the least accepted"},
+                              "min_es": {"type": "integer", "description": "Least energy shield on the item (armour)"},
+                              "min_ev": {"type": "integer", "description": "Least evasion on the item (armour)"},
+                              "build": COMMON["build"]}, ["slot"])),
+    "check_set": (check_set, "Equip several items TOGETHER and report the total change and what breaks. Use before "
+                  "recommending more than one purchase: find_upgrades measures every listing alone.",
+                  schema({"items": {"type": "array", "items": {"type": "string"}, "description": "Each one: the name of a "
+                                    "listing found by find_upgrades, optionally '+ Greater Storm Rune' for its empty sockets "
+                                    "and '@ Ring 2' for the slot; or item text, optionally after a line 'slot: Ring 2'"},
+                          "build": COMMON["build"]}, ["items"])),
+    "passive_value": (passive_value, "What passives are worth per point: the weakest allocated ones and the best "
+                      "guide passives not taken yet. passive_swaps looks at the whole tree.",
+                      schema({"build": COMMON["build"], "skill": SKILL,
+                              "guide_build": text_property("Build holding the guide's trees, default " + config.GUIDE_BUILD),
+                              "loadout": text_property("Guide loadout to compare with, e.g. Hybrid Endgame"),
+                              "conditions": CONDITIONS})),
+    "passive_swaps": (passive_swaps, "Every notable near the allocated tree (not only the guide's), a plan for the next points and "
+                      "swaps of allocated passives, each measured as a whole.",
+                      schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
+                              "points": {"type": "integer", "description": "Plan this many new points, default 0"},
+                              "near": {"type": "integer", "description": "Most points on the way to a notable, default 5"}})),
+    "instill_value": (instill_value, "Notables to instill on the worn amulet: gain, price of the emotions and the uptime from "
+                      "which each beats the worn one. Use before recommending an instill.",
+                      schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
+                              "max_price": {"type": "number", "description": "Highest total price in exalted"}})),
+    "augment_value": (augment_value, "Runes, soul cores and idols for the sockets of a worn item: gain and price.",
+                      schema({"slot": {"type": "string", "enum": ["weapon", "helmet", "body", "gloves", "boots"]},
+                              "build": COMMON["build"], "conditions": CONDITIONS,
+                              "max_price": {"type": "number", "description": "Highest price in exalted"}}, ["slot"])),
+    "craft_odds": (craft_odds, "Is a Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
+                   "the worn item, plans that combine every orb, omen, essence, bone and reforging material, when to stop. Odds are rough "
+                   "(community weights). Takes about a minute.",
+                   schema({"item": text_property("Item text with its item level; best the advanced copy (Ctrl+Alt+C), which lists every modifier apart"),
+                           "slot": text_property("Slot to compare with, e.g. Ring 1; default the first that fits"),
+                           "goal": {"type": "number", "description": "Score (damage % + weighted EHP %) to reach over the worn "
+                                    "item, default 5"},
+                           "worth": {"type": "number", "description": "What reaching the goal is worth in exalted; limits the plans, "
+                                     "default 300"},
+                           "runes": {"type": "array", "items": {"type": "string"}, "description": "Augments to put in the "
+                                     "sockets of both items, for a fair comparison"},
+                           "spare_attributes": {"type": "number", "description": "Missing attribute points that can be fixed "
+                                                "elsewhere, default 0"},
+                           "conditions": CONDITIONS, "build": COMMON["build"]}, ["item"])),
+    "spirit_options": (spirit_options, "Persistent skills (heralds, buffs) the free spirit allows, what they do and what PoB counts.",
+                       schema({"build": COMMON["build"], "conditions": CONDITIONS,
+                               "spirit": {"type": "integer", "description": "As if this much spirit were free"}})),
+    "simulate_set": (simulate_set, "Another guide loadout (tree, jewels, skills) with the worn equipment and the given items: total "
+                     "change, price, and the resistances, attributes or spirit still missing. Use before advising a new stage.",
+                     schema({"loadout": text_property("Guide loadout, e.g. Mana Aspirational"),
+                             "items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
+                             "mods": {"type": "array", "items": {"type": "string"}, "description": "Modifiers for effects PoB "
+                                      "does not calculate, e.g. 'Gain 92% of Damage as Extra Lightning Damage'"},
+                             "conditions": CONDITIONS, "build": COMMON["build"],
+                             "guide_build": text_property("Build holding the guide, default " + config.GUIDE_BUILD)}, ["loadout"])),
+    "campaign_rewards": (campaign_rewards, "Permanent campaign rewards (spirit, resistances, life...) that the build does "
+                         "not have.", schema({"build": COMMON["build"]})),
+    "search_item": (search_item, "Cheapest listings of a named base or unique: trial keys, jewels, uniques. Read-only.",
+                    schema({"name": text_property("Base type (e.g. Inscribed Ultimatum) or unique name"),
+                            "unique": {"type": "boolean", "description": "true = name is a unique item"},
+                            "min_ilvl": {"type": "integer", "description": "Least item level"},
+                            "max_price": {"type": "number", "description": "Highest price in exalted"},
+                            "require": {"type": "array", "items": {"type": "string"},
+                                        "description": "Required modifiers; the number is the least accepted"},
+                            "links": {"type": "boolean", "description": "true = also print the (long) link of every "
+                                      "listing; default: one short link and a page in data/"}}, ["name"])),
+    "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
+               schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
+    "rebuild_guide": (rebuild_guide, "Rebuild the Maxroll guide loadouts as a PoB build and check every tree node.",
+                      schema({"planner": text_property("Maxroll planner id"),
+                              "name": text_property("Build file name, default " + config.GUIDE_BUILD),
+                              "active": text_property("Loadout opened by default"),
+                              "overwrite": {"type": "boolean", "description": "Replace an existing file (backed up)"}})),
+    "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "
+                     "disenchant. Default items: the newest collected or scanned list in data/. Trade searches are paced, so a call "
+                     "can take minutes; call again for the rest (prices are cached 6 h).",
+                     schema({"items": text_property("Item texts separated by a line =====, instead of the file"),
+                             "file": text_property("Items file"), "build": COMMON["build"],
+                             "min_sell": {"type": "number", "description": "Worth listing from this many exalted, default 2"},
+                             "prices": {"type": "boolean", "description": "false = only the upgrade check, no network"},
+                             "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8"}})),
+}

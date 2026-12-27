@@ -1,0 +1,11 @@
+# tests
+
+| File | Needs |
+|---|---|
+| `test_market.py` | nothing; rate limits and pacing |
+| `test_upgrades.py` | nothing; searches, set check, reports |
+| `test_tools.py` | nothing; comparisons, crafting, builds |
+| `test_pob_mcp.py` | Path of Building, your `config.json`, your build and `data/current_gear.txt` |
+
+Run a file directly: `python tests/test_tools.py`. `test_pob_mcp.py` has parts (`quick`, `swaps`, `instills`, `supports`, `craft`) that can
+run at the same time.

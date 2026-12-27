@@ -1,0 +1,11 @@
+# character
+
+| Module | MCP tool | What it does |
+|---|---|---|
+| `pob_sync.py` | `import_character` | replaces the saved build with the live character |
+| `passives.py` | `passive_value`, `passive_swaps`, `campaign_rewards` | value of passives, swaps, missing campaign rewards |
+| `instills.py` | `instill_value` | notables to instill on the amulet |
+| `augments.py` | `augment_value` | runes and soul cores for a slot |
+| `spirit.py` | `spirit_options` | heralds and buffs for the free spirit |
+| `simulate.py` | `simulate_set` | a later guide stage with your own gear |
+| `build_to_pob.py` | `rebuild_guide` | makes a PoB build from Maxroll's `.build` files |

@@ -2,7 +2,7 @@
   "mcpServers": {
     "pob": {
       "command": "python",
-      "args": ["scripts/pob_mcp.py"]
+      "args": ["-m", "poe2.server.pob_mcp"]
     }
   }
 }

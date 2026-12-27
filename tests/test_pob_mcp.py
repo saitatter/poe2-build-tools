@@ -6,10 +6,10 @@ Without a name only the quick part runs. The others take up to a few minutes; st
 import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPTS = os.path.join(HERE, "..", "scripts")
-sys.path.insert(0, SCRIPTS)
-import config
-server = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "pob_mcp.py")], stdin=subprocess.PIPE,
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+from poe2.core import config
+server = subprocess.Popen([sys.executable, "-m", "poe2.server.pob_mcp"], cwd=ROOT, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 counter = 0
 failures = []

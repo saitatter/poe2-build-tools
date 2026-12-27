@@ -1,9 +1,9 @@
 """Offline tests of the request pacing in market.py; nothing is sent. Usage: python test_market.py"""
 import os, subprocess, sys, tempfile, time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import market
-from market import Market, MarketError
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.trade import market
+from poe2.trade.market import Market, MarketError
 
 if len(sys.argv) > 1:  # a helper process that books requests at the same time as others
     market.RATE, market.GAP = sys.argv[1], {}

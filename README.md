@@ -56,20 +56,21 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | "What does this currency cost?" | `prices` |
 
 ## Command line
-- `python scripts/find_upgrades.py boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
+Run these in the project folder. [poe2/README.md](poe2/README.md) says where everything is.
+- `python -m poe2.trade.find_upgrades boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
   `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
-- `python scripts/check_set.py "Item Name" "Other Name @ Ring 2"` - several found listings worn together
-- `python scripts/passives.py --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
-- `python scripts/passives.py --swaps --points 5` - swaps and a plan for the whole tree
-- `python scripts/instills.py --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
-- `python scripts/augments.py helmet`, `python scripts/spirit.py --spirit 30`
-- `python scripts/crafting.py item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+Alt+C text; `--worth 300` is what success is worth to you
-- `python scripts/simulate.py --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
-- `python scripts/search_item.py "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
-- `python scripts/pob_sync.py` - import your character into PoB without opening it
+- `python -m poe2.trade.check_set "Item Name" "Other Name @ Ring 2"` - several found listings worn together
+- `python -m poe2.character.passives --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
+- `python -m poe2.character.passives --swaps --points 5` - swaps and a plan for the whole tree
+- `python -m poe2.character.instills --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
+- `python -m poe2.character.augments helmet`, `python -m poe2.character.spirit --spirit 30`
+- `python -m poe2.crafting.crafting item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+Alt+C text; `--worth 300` is what success is worth to you
+- `python -m poe2.character.simulate --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
+- `python -m poe2.trade.search_item "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
+- `python -m poe2.character.pob_sync` - import your character into PoB without opening it
 - `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
-- `scripts/find_bows.py`, `find_rings.py`, `find_flasks.py` - more specific searches
-- `scripts/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
+- `poe2/trade/find_bows.py`, `find_rings.py`, `find_flasks.py` (same folder) - more specific searches
+- `poe2/trade/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
 
 ## Searching with your login
 Without a login the trade site refuses searches by total value, so `find_upgrades` makes several searches by single

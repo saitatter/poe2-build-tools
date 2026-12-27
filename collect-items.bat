@@ -1,3 +1,5 @@
 @echo off
-python "%~dp0scripts\collect_items.py" %*
+pushd "%~dp0"
+python -m poe2.items.collect_items %*
+popd
 pause

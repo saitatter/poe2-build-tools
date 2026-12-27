@@ -4,6 +4,8 @@ config.json
 .claude/settings.local.json
 data/*
 !data/.gitkeep
+!data/README.md
 builds/*
 !builds/.gitkeep
+!builds/README.md
 notes/

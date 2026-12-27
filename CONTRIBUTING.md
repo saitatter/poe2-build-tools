@@ -19,11 +19,11 @@ python tests/test_tools.py
 and `data/current_gear.txt`; say in the PR whether you ran it.
 
 ## Layout
-- `scripts/*.py`: one program per task; `tools.py` offers them to `pob_mcp.py`, the MCP server.
-- `scripts/lua/`: the parts that run inside Path of Building, started by `pob_engine.py`.
-- Shared: `builds.py` (finding and combining builds), `measure.py` (numbers, scores, conditions), `market.py` and
-  `listings.py` (trade site), `cli.py`, `report.py`, `config.py`.
+- `poe2/`: the Python package, one folder per subject, each with a README ([overview](poe2/README.md)).
+- `poe2/lua/`: the parts that run inside Path of Building.
 - `tests/`: `test_pob_mcp.py` needs Path of Building, the others run offline.
+- `.claude/skills/`: how an assistant should use the tools.
+- `data/` and `builds/` hold local files.
 
 Releases are prepared by the manual Release workflow on `main`.
 

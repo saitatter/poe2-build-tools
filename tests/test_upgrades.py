@@ -2,9 +2,10 @@
 Usage: python test_upgrades.py"""
 import json, os, sys, tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import check_set, find_upgrades as fu, listings, passives, report
-from market import MarketError, RateLimited
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.trade import check_set, find_upgrades as fu, listings, report
+from poe2.character import passives
+from poe2.trade.market import MarketError, RateLimited
 
 failures = []
 
