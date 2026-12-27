@@ -59,10 +59,5 @@ for _, name in ipairs(slots) do
   slot:SetSelItemId(old)
 end
 
-local unread = {}
-for _, key in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
-  for _, line in ipairs(item[key] or {}) do
-    if line.extra then unread[#unread + 1] = line.line end
-  end
-end
+local unread = unreadLines(item)
 if #unread > 0 then out("Not counted by PoB:", table.concat(unread, " / ")) end

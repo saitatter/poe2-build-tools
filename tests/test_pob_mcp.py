@@ -1,10 +1,15 @@
-"""Talk to pob_mcp.py the way an MCP client does and check its answers. Usage: python test_pob_mcp.py [--slow]"""
+"""Talk to pob_mcp.py the way an MCP client does and check its answers.
+
+Usage: python test_pob_mcp.py [quick] [swaps] [instills] [supports]
+Without a name only the quick part runs. The others take up to a few minutes; start them in parallel.
+"""
 import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+SCRIPTS = os.path.join(HERE, "..", "scripts")
+sys.path.insert(0, SCRIPTS)
 import config
-server = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "scripts", "pob_mcp.py")], stdin=subprocess.PIPE,
+server = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "pob_mcp.py")], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 counter = 0
 failures = []
@@ -37,9 +42,100 @@ def check(label, condition):
         failures.append(label)
 
 
+def quick(first):
+    other, error = tool("stats", {"build": config.GUIDE_BUILD, "loadout": "Hybrid"}, show=False)
+    check("another build and loadout", "loadout Hybrid" in other and not error)
+    again, error = tool("stats", {}, show=False)
+    check("same answer after loading another build", again == first)
+
+    # the equipped bow against itself must change nothing; a bow with no mods must lose damage
+    gear = open(os.path.join(HERE, "..", "data", "current_gear.txt"), encoding="utf-8-sig").read()
+    parts = re.split(r"^===== (\w+) =====$", gear, flags=re.M)
+    items = {k: v.strip() for k, v in zip(parts[1::2], parts[2::2])}
+    text, error = tool("compare_item", {"item": items["ring1"]})
+    check("ring is tried in both ring slots", "in Ring 1" in text and "in Ring 2" in text and not error)
+    text, error = tool("compare_item", {"item": "Rarity: Normal\nCrude Bow"})
+    check("a plain bow lowers DPS", not error and re.search(r"DPS .*\(-\d", text) is not None)
+    text, error = tool("compare_item", {"item": "not an item"})
+    check("bad item text is reported", error)
+    again, _ = tool("stats", {}, show=False)
+    check("item comparisons leave the build unchanged", again == first)
+
+    text, error = tool("stats", {"build": "does not exist"}, show=False)
+    check("missing build is reported", error)
+    text, error = tool("rebuild_guide", {}, show=False)
+    check("rebuild refuses to overwrite by default", error and "exists" in text)
+    name = "zz mcp test"
+    target = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds", name + ".xml")
+    if not os.path.exists(target):
+        text, error = tool("rebuild_guide", {"name": name})
+        check("guide rebuilt with no missing nodes", not error and os.path.exists(target) and len(re.findall(r" 0 missing", text)) == 4)
+        if os.path.exists(target):
+            os.remove(target)  # our own test output
+
+    report = os.path.join(HERE, "..", "data", "triage_report.md")
+    before = open(report, "rb").read() if os.path.exists(report) else None
+    text, error = tool("triage_items", {"items": items["ring1"] + "\n=====\nRarity: Normal\nCrude Bow", "prices": False})
+    check("triage without network", not error and "Item triage (2)" in text)
+    check("items passed as text leave the saved report alone",
+          (open(report, "rb").read() if os.path.exists(report) else None) == before)
+    text, error = tool("find_upgrades", {"slot": "nose"})
+    check("unknown slot is reported", error and "unknown slot" in text)
+    text, error = tool("compare_item", {"item": "Rarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n"
+                                                "15% increased Attack Damage"})
+    check("jewels are compared in the tree sockets", not error and "== in Jewel" in text)
+    text, error = tool("check_set", {"items": ["slot: Ring 1\n" + items["ring1"], "Rarity: Normal\nCrude Bow"]})
+    check("a set is worn together", not error and "Ring 1" in text and "Weapon 1" in text and "EHP" in text)
+    text, error = tool("check_set", {"items": ["Rarity: Normal\nCrude Bow", "Rarity: Normal\nCrude Bow"]})
+    check("two bows cannot be a set", error and "same slot" in text)
+    again, _ = tool("stats", {}, show=False)
+    check("a set check leaves the build unchanged", again == first)
+    text, error = tool("passive_value", {"loadout": "Hybrid"})
+    check("passives are valued", not error and "per point" in text)
+    text, error = tool("campaign_rewards", {})
+    check("campaign rewards are listed", not error and "campaign rewards are in the build" in text)
+    text, error = tool("stats", {"conditions": "conditionNonsense"}, show=False)
+    check("an unknown condition is reported", error and "conditionNonsense" in text)
+    text, error = tool("spirit_options", {"spirit": 30}, show=False)
+    check("spirit options are listed", not error and "Attrition" in text and "Free spirit" in text)
+    text, error = tool("augment_value", {"slot": "body"}, show=False)
+    check("augments are measured", not error and "Body Armour sockets" in text and "EHP" in text)
+    text, error = tool("simulate_set", {"loadout": "Hybrid", "items": ["Rarity: Normal\nCrude Bow"]}, show=False)
+    check("a guide stage is simulated with own gear", not error and "Simulated: Hybrid" in text and "Crude Bow" in text)
+    text, error = tool("best_supports", {"skill": "Herald of Thunder"}, show=False)
+    check("a skill without DPS is not ranked", not error and "no DPS" in text and "nan" not in text)
+    again, _ = tool("stats", {}, show=False)
+    check("the new tools leave the build unchanged", again == first)
+    server.stdin.write(b"not json\n")
+    server.stdin.flush()
+    check("bad input does not stop the server", json.loads(server.stdout.readline())["error"]["code"] == -32700)
+    check("still answering", call("ping")["result"] == {})
+
+
+def swaps(first):
+    text, error = tool("passive_swaps", {"points": 3}, show=False)
+    check("passive swaps are searched", not error and "Plan for 3 points" in text and "Swaps without new points" in text)
+
+
+def instills(first):
+    text, error = tool("instill_value", {"max_price": 20}, show=False)
+    check("instills are ranked", not error and "Best up to 20 ex" in text)
+
+
+def supports(first):
+    text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
+    check("supports search", "BEST 5 sockets" in text and not error)
+
+
+PARTS = {"quick": quick, "swaps": swaps, "instills": instills, "supports": supports}
+wanted = sys.argv[1:] or ["quick"]
+unknown = [name for name in wanted if name not in PARTS]
+if unknown:
+    sys.exit("unknown part %s: use %s" % (", ".join(unknown), ", ".join(PARTS)))
+
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("thirteen tools", len(call("tools/list")["result"]["tools"]) == 13)
+check("eighteen tools", len(call("tools/list")["result"]["tools"]) == 18)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
@@ -47,67 +143,10 @@ check("builds listed", config.BUILD in text and not error)
 
 first, error = tool("stats", {})
 check("character stats are reported", re.search(r"Life \d{3,}", first) and "Spirit " in first and not error)
-other, error = tool("stats", {"build": config.GUIDE_BUILD, "loadout": "Hybrid"}, show=False)
-check("another build and loadout", "loadout Hybrid" in other and not error)
-again, error = tool("stats", {}, show=False)
-check("same answer after loading another build", again == first)
-
-# the equipped bow against itself must change nothing; a bow with no mods must lose damage
-gear = open(os.path.join(HERE, "..", "data", "current_gear.txt"), encoding="utf-8-sig").read()
-parts = re.split(r"^===== (\w+) =====$", gear, flags=re.M)
-items = {k: v.strip() for k, v in zip(parts[1::2], parts[2::2])}
-text, error = tool("compare_item", {"item": items["ring1"]})
-check("ring is tried in both ring slots", "in Ring 1" in text and "in Ring 2" in text and not error)
-text, error = tool("compare_item", {"item": "Rarity: Normal\nCrude Bow"})
-check("a plain bow lowers DPS", not error and re.search(r"DPS .*\(-\d", text) is not None)
-text, error = tool("compare_item", {"item": "not an item"})
-check("bad item text is reported", error)
+for name in wanted:
+    PARTS[name](first)
 again, _ = tool("stats", {}, show=False)
-check("item comparisons leave the build unchanged", again == first)
-
-text, error = tool("stats", {"build": "does not exist"}, show=False)
-check("missing build is reported", error)
-text, error = tool("rebuild_guide", {}, show=False)
-check("rebuild refuses to overwrite by default", error and "exists" in text)
-name = "zz mcp test"
-target = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds", name + ".xml")
-if not os.path.exists(target):
-    text, error = tool("rebuild_guide", {"name": name})
-    check("guide rebuilt with no missing nodes", not error and os.path.exists(target) and len(re.findall(r" 0 missing", text)) == 4)
-    if os.path.exists(target):
-        os.remove(target)  # our own test output
-
-report = os.path.join(HERE, "..", "data", "triage_report.md")
-before = open(report, "rb").read() if os.path.exists(report) else None
-text, error = tool("triage_items", {"items": items["ring1"] + "\n=====\nRarity: Normal\nCrude Bow", "prices": False})
-check("triage without network", not error and "Item triage (2)" in text)
-check("items passed as text leave the saved report alone",
-      (open(report, "rb").read() if os.path.exists(report) else None) == before)
-text, error = tool("find_upgrades", {"slot": "nose"})
-check("unknown slot is reported", error and "unknown slot" in text)
-text, error = tool("compare_item", {"item": "Rarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n"
-                                            "15% increased Attack Damage"})
-check("jewels are compared in the tree sockets", not error and "== in Jewel" in text)
-text, error = tool("check_set", {"items": ["slot: Ring 1\n" + items["ring1"], "Rarity: Normal\nCrude Bow"]})
-check("a set is worn together", not error and "Ring 1" in text and "Weapon 1" in text and "EHP" in text)
-text, error = tool("check_set", {"items": ["Rarity: Normal\nCrude Bow", "Rarity: Normal\nCrude Bow"]})
-check("two bows cannot be a set", error and "same slot" in text)
-again, _ = tool("stats", {}, show=False)
-check("a set check leaves the build unchanged", again == first)
-text, error = tool("passive_value", {"loadout": "Hybrid"})
-check("passives are valued", not error and "per point" in text)
-text, error = tool("campaign_rewards", {})
-check("campaign rewards are listed", not error and "campaign rewards are in the build" in text)
-server.stdin.write(b"not json\n")
-server.stdin.flush()
-check("bad input does not stop the server", json.loads(server.stdout.readline())["error"]["code"] == -32700)
-check("still answering", call("ping")["result"] == {})
-
-if "--slow" in sys.argv:
-    text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
-    check("supports search", "BEST 5 sockets" in text and not error)
-    again, _ = tool("stats", {}, show=False)
-    check("support search leaves the build unchanged", again == first)
+check("the build is unchanged at the end", again == first)
 
 server.stdin.close()
 server.wait(timeout=30)

@@ -2,10 +2,12 @@
 
 The installed PoB and its lua51.dll are loaded once; each run() reloads the build from XML, so calls do not
 affect each other. Nothing is written to the PoB or user folders (settings go to a temporary folder) and no
-update check or network call is made (except by sync.lua,
+update check or network call is made (except by sync.lua and trade.lua,
 which downloads the character on request). The process changes its working directory to the PoB folder.
 """
 import base64, ctypes, os, tempfile, zlib
+
+LUA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lua")
 
 # POB_DIR can point to another copy of PoB (e.g. a temporary copy with a pending update applied)
 INSTALL = os.environ.get("POB_DIR") or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community (PoE2)")
@@ -67,7 +69,7 @@ function PLoadModule(n, ...)
   return PCall(f, ...)
 end
 local realRequire = require
-REAL_REQUIRE = require  -- sync.lua needs lcurl for PoB's own download code
+REAL_REQUIRE = require  -- login.lua needs lcurl for PoB's own download code
 function require(n) if n == "lcurl.safe" then return nil end return realRequire(n) end
 package.path = "lua/?.lua;lua/?/init.lua;" .. package.path
 package.cpath = "./?.dll;" .. package.cpath
@@ -96,9 +98,15 @@ function out(...)
   lines[#lines + 1] = table.concat(t, " ")
 end
 function recalc() build.buildFlag = false; build.calcsTab:BuildOutput(); return build.calcsTab.mainOutput end
+-- a function that calculates the build with a change ({ addNodes, removeNodes... }) without applying it
+function calculator()
+  local calc = build.calcsTab:GetMiscCalculator()
+  return function(change) return (calc(change)) end
+end
 
 -- shared by the tool scripts: ARGS.loadout (tree/skill/item set title), ARGS.off (skills to disable,
--- comma separated), ARGS.skill (main skill), ARGS.boss (None, Boss, Pinnacle)
+-- comma separated), ARGS.skill (main skill), ARGS.boss (None, Boss, Pinnacle), ARGS.conditions (Configuration
+-- options to switch on, comma separated, e.g. conditionEnemyShocked), ARGS.mods (custom modifiers, one per line)
 function prepare()
   if ARGS.loadout then
     local found
@@ -112,10 +120,21 @@ function prepare()
     end
     assert(found, "loadout not found: " .. ARGS.loadout)
   end
-  if ARGS.boss then
-    build.configTab.input.enemyIsBoss = ARGS.boss
-    build.configTab:BuildModList()
+  local config = build.configTab
+  if ARGS.boss then config.input.enemyIsBoss = ARGS.boss end
+  for name in (ARGS.conditions or ""):gmatch("[^,%s]+") do
+    assert(config.varControls[name], "PoB has no configuration option called " .. name)
+    config.input[name] = true
   end
+  if ARGS.mods then
+    local set = config.configSets and config.configSets[config.activeConfigSetId]
+    if set and set.customModsList then
+      table.insert(set.customModsList, { title = "Added", enabled = true, text = ARGS.mods })
+    else
+      config.input.customMods = (config.input.customMods or "") .. "\n" .. ARGS.mods
+    end
+  end
+  if ARGS.boss or ARGS.conditions or ARGS.mods then config:BuildModList() end
   local off = {}
   for name in (ARGS.off or ""):gmatch("[^,]+") do off[name] = true end
   local group, index
@@ -142,11 +161,86 @@ function itemSlots()
   return names
 end
 
--- the numbers every item comparison uses, tab separated (order: FIELDS in find_upgrades.py)
+-- texts written by text_file() in measure.py
+function readItems(path)
+  local file, texts = assert(io.open(path, "rb")), {}
+  for text in file:read("*a"):gmatch("[^\30]+") do texts[#texts + 1] = text end
+  file:close()
+  return texts
+end
+
+-- modifiers of an item that PoB shows but does not calculate
+function unreadLines(item)
+  local found = {}
+  for _, key in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
+    for _, line in ipairs(item[key] or {}) do
+      if line.extra and not line.line:match("^Bonded:") then found[#found + 1] = line.line end
+    end
+  end
+  return found
+end
+
+local function gemStats(effect, use)
+  for _, set in ipairs(effect.statSets or {}) do
+    for _, stat in ipairs(set.constantStats or {}) do use(stat[1], set.statMap and set.statMap[stat[1]], stat[2]) end
+    for _, stat in ipairs(set.stats or {}) do use(stat, set.statMap and set.statMap[stat]) end
+  end
+end
+
+-- effects of a gem that PoB has no calculation for, by their internal names
+function unmappedStats(effect)
+  local found = {}
+  gemStats(effect, function(stat, map)
+    if not map and not stat:match("display") and not stat:match("^base_deal_no") and not stat:match("^is_")
+        and not stat:match("^can_perform") then
+      found[#found + 1] = stat
+    end
+  end)
+  return found
+end
+
+-- supports of one skill that stop each other from working: one forbids an ailment, another is about inflicting it
+function supportConflicts(group)
+  local blocks, needs, found = {}, {}, {}
+  for _, gem in ipairs(group.gemList) do
+    local effect = gem.enabled ~= false and gem.gemData and gem.gemData.grantedEffect
+    if effect and effect.support then
+      gemStats(effect, function(_, map)
+        for _, part in ipairs(map or {}) do
+          local name = part.name or ""
+          local ailment = name:match("^Cannot(%a+)$")
+          if ailment then blocks[ailment] = gem.nameSpec end
+          ailment = name:match("Can(%a+)$") or name:match("^Enemy(%a+)Chance$") or name:match("^Enemy(%a+)Magnitude$")
+          if ailment and not name:match("Cannot") then needs[#needs + 1] = { ailment, gem.nameSpec } end
+        end
+      end)
+    end
+  end
+  for _, need in ipairs(needs) do
+    local by = blocks[need[1]]
+    if by and by ~= need[2] then
+      found[#found + 1] = string.format("%s stops %s from inflicting %s", by, need[2], need[1])
+    end
+  end
+  return found
+end
+
+function missingAttributes(o)
+  local short = 0
+  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end
+  return short
+end
+
+-- the numbers of a passive comparison: DPS, effective hit pool, missing attribute points, free spirit
+function passiveNumbers(o)
+  return string.format("%.2f\t%.2f\t%d\t%d", o.TotalDPS or 0, o.TotalEHP or 0, missingAttributes(o), o.SpiritUnreserved or 0)
+end
+
+-- the numbers every item comparison uses, tab separated (order: FIELDS in measure.py)
 function buildNumbers()
   build.buildFlag = true
-  local o, short, charms = recalc(), 0, 0
-  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end
+  local o, charms = recalc(), 0
+  local short = missingAttributes(o)
   for n = 1, 3 do
     local slot = build.itemsTab.slots["Charm " .. n]
     if slot and slot.selItemId ~= 0 then charms = charms + 1 end
@@ -229,10 +323,10 @@ class Engine:
         return text
 
     def run(self, script, xml, args=None):
-        """Load the build XML, run a Lua script file against it, return what it passed to out()."""
+        """Load the build XML, run a Lua script (a file in scripts/lua, or an absolute path), return what it passed to out()."""
         args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
         self._set("BUILD_XML", xml)
-        self._set("SCRIPT", os.path.abspath(script).replace("\\", "/") if os.path.isabs(script) else script)
+        self._set("SCRIPT", os.path.join(LUA, script).replace("\\", "/"))  # join keeps an absolute path
         self.lua.lua_createtable(self.state, 0, len(args))
         for key, value in args.items():
             self._push(value)

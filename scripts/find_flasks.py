@@ -4,11 +4,11 @@ Usage: python find_flasks.py [--build "My build"] [--replay]
 PoB's DPS does not include flasks, so flasks are compared by what PoB reads from them: amount recovered, duration,
 charges and charges per use. Read-only: it only searches. Raw listings are kept in data/flasks.json.
 """
-import argparse, json, os, sys, tempfile, time
+import argparse, json, os, tempfile, time
 
-import config
+import cli, config
 from listings import clean, mods
-from pob_mcp import build_path
+from builds import build_path
 from market import Market, MarketError, ROOT, TRADE
 from pob_engine import Engine, load_build
 
@@ -79,37 +79,14 @@ def flask_text(item):
     return "\n".join(lines)
 
 
-LUA = r'''
-local file = assert(io.open(ARGS.items, "rb"))
-local all = file:read("*a")
-file:close()
-local function show(label, item)
-  local d = item and item.flaskData
-  if not d then return end
-  out(label, d.lifeTotal or 0, d.manaTotal or 0, d.duration or 0, d.instantPerc or 0, d.chargesUsed or 0,
-    d.chargesMax or 0, d.gainMod or 1)
-end
-for _, name in ipairs({ "Flask 1", "Flask 2" }) do
-  local slot = build.itemsTab.slots[name]
-  show(name == "Flask 1" and "now_life" or "now_mana", build.itemsTab.items[slot.selItemId])
-end
-local index = 0
-for raw in all:gmatch("[^\30]+") do
-  index = index + 1
-  local ok, item = pcall(function() return new("Item"):Item(raw) end)
-  if ok then show(tostring(index), item) end
-end
-'''
 
 
 def numbers(xml, texts):
     folder = tempfile.mkdtemp(prefix="flasks_")
-    script, items = os.path.join(folder, "flasks.lua"), os.path.join(folder, "items.txt")
-    with open(script, "w", encoding="utf-8") as f:
-        f.write(LUA)
+    items = os.path.join(folder, "items.txt")
     with open(items, "w", encoding="utf-8") as f:
         f.write("\x1e".join(texts))
-    text = Engine().run(script, xml, {"items": items.replace("\\", "/")})
+    text = Engine().run("flasks.lua", xml, {"items": items.replace("\\", "/")})
     return {p[0]: [float(v) for v in p[1:]] for p in (line.split() for line in text.splitlines())}
 
 
@@ -148,8 +125,7 @@ def main():
             print("      " + "; ".join(mods(item, "explicitMods")))
             if entry["id"] in index and index[entry["id"]] in values:
                 print("      " + describe(values[index[entry["id"]]], label.startswith("mana")))
-    sys.stdout.flush()
-    os._exit(0)  # skip the headless Lua teardown
+    cli.leave()
 
 
 if __name__ == "__main__":

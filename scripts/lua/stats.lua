@@ -12,6 +12,22 @@ out(string.format("Res fire %d (%d)  cold %d (%d)  lightning %d (%d)  chaos %d  
   o.FireResist, o.FireResistTotal, o.ColdResist, o.ColdResistTotal, o.LightningResist, o.LightningResistTotal, o.ChaosResist))
 out(string.format("Str %d/%d  Dex %d/%d  Int %d/%d   [have/required]   Evasion %d  EHP %d",
   o.Str, o.ReqStr or 0, o.Dex, o.ReqDex or 0, o.Int, o.ReqInt or 0, o.Evasion or 0, o.TotalEHP or 0))
+for _, name in ipairs(itemSlots()) do
+  local item = build.itemsTab.items[build.itemsTab.slots[name].selItemId]
+  if item then
+    local augments = {}
+    for i = 1, item.itemSocketCount or 0 do
+      local rune = item.runes[i]
+      augments[i] = (not rune or rune == "None") and "EMPTY SOCKET" or rune
+    end
+    for _, line in ipairs(item.enchantModLines) do
+      if line.line:match("^Allocates ") then augments[#augments + 1] = line.line end
+    end
+    if #augments > 0 then out(string.format("%s: %s | %s", name, item.name, table.concat(augments, ", "))) end
+  else
+    out(name .. ": EMPTY")
+  end
+end
 local main = build.calcsTab.mainEnv.player.mainSkill
 out(string.format("Main skill %s: DPS %.0f (with ailments %.0f)  speed %.2f  mana cost %d",
   main.activeEffect.grantedEffect.name, o.TotalDPS or 0, o.CombinedDPS or 0, o.Speed or 0, o.ManaCost or 0))
@@ -23,4 +39,24 @@ for i, g in ipairs(build.skillsTab.socketGroupList) do
     out(string.format("  %s%s %s | %s", i == index and "* " or "  ", first.nameSpec, tostring(first.level),
       table.concat(supports, ", ")))
   end
+end
+local notes = {}
+for _, g in ipairs(build.skillsTab.socketGroupList) do
+  local first = g.gemList[1]
+  for _, conflict in ipairs(first and supportConflicts(g) or {}) do notes[#notes + 1] = first.nameSpec .. ": " .. conflict end
+end
+local hidden = {}
+for n, gem in ipairs(group.gemList) do
+  local effect = n > 1 and gem.gemData and gem.gemData.grantedEffect
+  if effect and #unmappedStats(effect) > 0 then hidden[#hidden + 1] = gem.nameSpec end
+end
+if #hidden > 0 then notes[#notes + 1] = "PoB does not calculate all of: " .. table.concat(hidden, ", ") .. " (a real effect may be missing from the DPS)" end
+for _, name in ipairs(itemSlots()) do
+  local item = build.itemsTab.items[build.itemsTab.slots[name].selItemId]
+  local unread = item and unreadLines(item) or {}
+  if #unread > 0 then notes[#notes + 1] = "Not counted by PoB on " .. name .. ": " .. table.concat(unread, " / ") end
+end
+if #notes > 0 then
+  out("Notes:")
+  for _, note in ipairs(notes) do out("  " .. note) end
 end

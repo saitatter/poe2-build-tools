@@ -1,0 +1,112 @@
+"""Offline tests of the comparisons, builds and reports; PoB and the network are not needed. Usage: python test_tools.py"""
+import os, sys, tempfile
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import augments, builds, instills, measure, passives, pob_sync, report, simulate
+
+failures = []
+
+
+def check(label, condition):
+    print(("PASS " if condition else "FAIL ") + label)
+    if not condition:
+        failures.append(label)
+
+
+# two states: without and with a condition that holds part of the time
+check("one state without a sometimes condition", measure.states("a", "") == ["a"])
+check("the second state adds to the first", measure.states("a", "b") == ["a", "a,b"])
+check("a bonus that needs a condition wins above an uptime", measure.breakeven([0, 16.7], [4.5, 4.5]) == "above 27% uptime")
+check("a steady one wins below it", measure.breakeven([4.5, 4.5], [0, 16.7]) == "below 27% uptime")
+check("better in both states is always better", measure.breakeven([5, 6], [4, 6]) == "always")
+check("equal is never better", measure.breakeven([4, 4], [4, 4]) == "never")
+check("one state gives always or never", (measure.breakeven([2], [1]), measure.breakeven([1], [2])) == ("always", "never"))
+check("the average follows the uptime", measure.average([0, 10], 0.3) == 3 and measure.average([4]) == 4)
+check("damage is averaged over the skills", measure.change([[110, 300]], [[100, 200]]) == [30.0] or abs(measure.change([[110, 300]], [[100, 200]])[0] - 30) < 1e-9)
+
+# builds
+BUILD = """<PathOfBuilding2><Items activeItemSet="2"><Item id="1">Old Hat</Item><Item id="2">Guide Jewel</Item><Item id="3">New Hat</Item>
+<ItemSet id="1" title="A"><Slot name="Helmet" itemId="1"/><Slot name="Belt" itemId="1"/><Slot name="Jewel 5" itemId="2"/></ItemSet>
+<ItemSet id="2" title="B"><Slot name="Helmet" itemId="3"/><Slot name="Jewel 5" itemId="1"/></ItemSet></Items>
+<Config><Input name="%s"/></Config></PathOfBuilding2>"""
+check("the active item set is read", builds.worn(ET.fromstring(BUILD % "x")) == {"Helmet": "New Hat", "Jewel 5": "Old Hat"})
+dressed = ET.fromstring(builds.dress(BUILD % "guide", BUILD % "mine", "A"))
+texts = {i.get("id"): i.text.strip() for i in dressed.iter("Item")}
+worn = {s.get("name"): texts.get(s.get("itemId")) for s in dressed.find("Items").find("ItemSet").findall("Slot")}
+check("own gear goes into the guide's set, an empty slot stays empty, jewels stay", worn == {
+    "Helmet": "New Hat", "Belt": None, "Jewel 5": "Guide Jewel"})
+check("own settings are used", [i.get("name") for i in dressed.iter("Input")] == ["mine"])
+try:
+    builds.dress(BUILD % "x", BUILD % "y", "C")
+    named = False
+except ValueError as error:
+    named = "A, B" in str(error)
+check("an unknown loadout is reported", named)
+
+
+# passives
+def node(name, damage, ids, neighbours=(), ehp=0.0):
+    return {"name": name, "damage": [damage], "ehp": ehp, "ids": frozenset(ids), "neighbours": frozenset(neighbours), "effect": ""}
+
+
+class FakeTree(passives.Tree):
+    """Every point added is worth its node's own value."""
+    short, spirit, uptime = 0, 0, 0.3
+    values = {"1": 4, "2": 4, "3": 9, "4": 1}
+
+    def __init__(self, have, near):
+        self.have, self.near = have, near
+
+    def together(self, changes):
+        return [{"damage": [sum(self.values.get(i, 0) for i in add)], "ehp": 0.0, "short": 0,
+                 "spirit": -5 if "9" in add else 0} for add, _ in changes]
+
+
+tree = FakeTree([node("weak", -1, "a"), node("root", -1, "bc"), node("strong", -50, "d")],
+                [node("good", 8, "12", "b"), node("cheap", 4, "4", "x")])
+found = {(new["name"], tuple(sorted(r["name"] for r in removed))) for new, removed, _ in passives.pairs(tree)}
+check("a swap refunds enough points", ("good", ("weak",)) not in found and ("cheap", ("weak",)) in found)
+check("a path keeps the passive it starts from", not any(new == "good" and "root" in removed for new, removed in found))
+check("a strong branch is never refunded", not any("strong" in removed for _, removed in found))
+tree = FakeTree([], [node("a", 8, "12"), node("b", 9, "123"), node("c", 9, "39")])
+check("the plan reuses points on a shared path", [(n["name"], cost) for n, cost, _ in passives.plan(tree, 3)] in (
+    [("a", 2), ("b", 1)], [("b", 3)]))
+check("a plan does not overspend the spirit", "c" not in [n["name"] for n, _, _ in passives.plan(tree, 2)])
+
+# prices and reports
+known = {"liquid envy": 2.0, "diluted liquid ire": 1.0}
+check("the emotions of a recipe are added up", instills.cost(["Envy", "Envy", "Ire"], known) == 5.0)
+check("a missing price is not zero", instills.cost(["Envy", "Fear"], known) is None)
+rows = [{"name": "Now", "damage": [0, 16.7], "ehp": 0, "short": 0, "recipe": ["Fear"], "effect": "x"},
+        {"name": "Steady", "damage": [4.5, 4.5], "ehp": 0, "short": 0, "recipe": ["Envy"], "effect": "y"}]
+text = instills.report("Now", rows, known, "", "conditionEnemyElectrocuted")
+check("the report compares with the worn notable", "below 27% uptime" in text and "price unknown" in text)
+check("an instill over the budget is left out", "Steady" not in instills.report("Now", rows, known, "", "s", max_price=1))
+rows = [{"socket": 1, "name": n, "effect": "e", "unread": u, "dps": [0.0], "ehp": s, "score": s, "broken": b} for n, s, u, b in (
+    ("Good", 5.0, "", []), ("Broken", 9.0, "", ["fire res 75 -> 60"]), ("Silent", 0.0, "e", []))]
+text = augments.report("body", ["None"], rows, {"good": 3, "broken": 3, "silent": 3})
+check("augments that break something are marked", "BREAKS: fire res" in text and "In the empty socket" in text)
+check("augments PoB cannot count are listed apart", "judge the text" in text and "Silent" in text.split("judge the text")[1])
+
+row = dict.fromkeys(measure.FIELDS, 75)
+check("a complete set has nothing missing", simulate.missing(dict(row, short=0, spirit=0, charms=2, charmslots=3)) == [])
+check("missing resistance, attributes and spirit are named", len(simulate.missing(
+    dict(row, cold=25, short=12, spirit=-152, charms=2, charmslots=3))) == 3)
+
+report.SEARCHED = os.path.join(tempfile.mkdtemp(), "page.html")
+with open(report.listings_page("a <b>", [("<i>", "1 chaos", ["<u>"], 'https://x/?"')]), encoding="utf-8") as f:
+    page = f.read()
+check("the search page escapes listing text", "<i>" not in page and "<u>" not in page and "&lt;b&gt;" in page)
+
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "b.xml")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("""<P><Build level="5"/><Tree activeSpec="1"><Spec nodes="1,2"/></Tree><Skills/><Items activeItemSet="1">
+<Item id="1">Rarity: RARE\nCharm\nSolar Amulet\nRune: Good Rune\n{enchant}Allocates Stormkeeper</Item>
+<ItemSet id="1"><Slot name="Amulet" itemId="1"/></ItemSet></Items></P>""")
+    check("an import shows augments and the instilled notable", pob_sync.summary(path)[2] == {
+        "Amulet": "Charm, Solar Amulet [Good Rune, Allocates Stormkeeper]"})
+
+print("%d failure(s)" % len(failures))
+sys.exit(1 if failures else 0)

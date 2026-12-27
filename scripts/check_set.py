@@ -5,12 +5,15 @@ Usage: python check_set.py ITEM ITEM... [--build NAME]
 ITEM: the name of a listing found by find_upgrades (data/upgrades_*.json) or a text file with item text, then optionally
 "+ Greater Storm Rune" for its empty sockets and "@ Ring 2" for the slot. Example: "Dusk Joy" "Rapture Glisten @ Jewel 36634"
 """
-import argparse, glob, json, os, re, sys, tempfile
+import argparse, glob, json, os, re
 
 import config
-from find_upgrades import CAP, FIELDS, HERE, RUNES, gains, problems, with_rune
+import builds, cli
+from find_upgrades import RUNES, with_rune
 from listings import pob_text
-from market import MarketError, ROOT
+from market import Market, ROOT
+from measure import CAP, boss, gains, numbers, problems, text_file
+from pob_engine import Engine
 
 ROWS = [("Life", "life"), ("Energy shield", "es"), ("Mana", "mana"), ("Fire res", "fire"), ("Cold res", "cold"),
         ("Lightning res", "lightning"), ("Chaos res", "chaos"), ("Free spirit", "spirit"), ("Str", "str"),
@@ -69,30 +72,35 @@ def faults(new, old):
     return known + ["%s res still %d" % (r, new[r]) for r in ("fire", "cold", "lightning") if old[r] <= new[r] < CAP]
 
 
-def check(engine, xml, texts, market=None):
-    items = [parse(t) for t in texts]
-    if not items:
-        raise ValueError("no items given")
-    worn, results = {}, {}
-    with tempfile.TemporaryDirectory(prefix="set_") as folder:
-        path = os.path.join(folder, "items.txt")
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write("\x1e".join("%s\n%s" % (slot, body) for _, slot, body, _ in items))
+def place(engine, xml, items, **more):
+    """Wear the items (from parse()) in every way they fit. Returns {worn: {slot: name}, old: numbers, ways: [(slots, numbers)],
+    tree: (points, level), unread: {slot or item number: [modifier]}}."""
+    found = {"worn": {}, "tree": (0, 0), "unread": {}}
+    results = {}
+    with text_file(["%s\n%s" % (slot, body) for _, slot, body, _ in items]) as path:
         for skill in config.SKILLS:
-            text = engine.run(os.path.join(HERE, "lua", "set.lua"), xml, {
-                "items": path.replace("\\", "/"), "skill": skill, "off": config.DISABLED, "boss": "Pinnacle"})
-            for line in text.splitlines():
+            for line in engine.run("set.lua", xml, boss(skill, items=path, **more)).splitlines():
                 parts = line.split("\t")
                 if parts[0] == "worn":
-                    worn[parts[1]] = parts[2]
-                    continue
-                row = dict(zip(FIELDS, map(float, parts[3:])))
-                kept = results.setdefault(int(parts[1]), (parts[2].split("|"), dict(row, dps=[])))[1]
-                kept["dps"].append(row["dps"])
-    old = results.pop(0)[1]
-    # the way of placing them that breaks least, then the strongest
-    slots, new = min(results.values(), key=lambda r: (len(faults(r[1], old)), -gains(r[1], old)[2]))
-    lines, total = ["Worn together:"], 0
+                    found["worn"][parts[1]] = parts[2]
+                elif parts[0] == "tree":
+                    found["tree"] = int(parts[1]), int(parts[2])
+                elif parts[0] == "unread":
+                    lines = found["unread"].setdefault(int(parts[1]) if parts[1].isdigit() else parts[1], [])
+                    if parts[2] not in lines:
+                        lines.append(parts[2])
+                else:
+                    row = numbers(parts[3:])
+                    kept = results.setdefault(int(parts[1]), (parts[2].split("|") if parts[2] else [], dict(row, dps=[])))[1]
+                    kept["dps"].append(row["dps"])
+    found["old"] = results.pop(0)[1]
+    found["ways"] = list(results.values())
+    return found
+
+
+def price_lines(items, slots, worn, market):
+    """What goes where, with the listed prices and their total."""
+    lines, total = [], 0
     for (label, _, _, entry), slot in zip(items, slots):
         price = entry and entry["listing"].get("price")
         rate = price and market and market._rate(price["currency"])
@@ -101,13 +109,29 @@ def check(engine, xml, texts, market=None):
                                                       " | %g %s" % (price["amount"], price["currency"]) if price else ""))
     if total:
         lines.append("  listed prices together: ~%.0f ex (runes and items without a listing not counted)" % total)
+    return lines
+
+
+def change_lines(new, old):
     dps, ehp, _ = gains(new, old)
-    lines += ["%-16s %+.1f%%" % (skill, change) for skill, change in zip(config.SKILLS, dps)]
-    lines.append("%-16s %+.1f%%" % ("EHP", ehp))
-    lines += ["%-16s %.0f -> %.0f" % (label, old[key], new[key]) for label, key in ROWS if abs(new[key] - old[key]) >= 1]
+    return (["%-16s %+.1f%%" % (skill, change) for skill, change in zip(config.SKILLS, dps)] + ["%-16s %+.1f%%" % ("EHP", ehp)] +
+            ["%-16s %.0f -> %.0f" % (label, old[key], new[key]) for label, key in ROWS if abs(new[key] - old[key]) >= 1])
+
+
+def check(engine, xml, texts, market=None):
+    items = [parse(t) for t in texts]
+    if not items:
+        raise ValueError("no items given")
+    found = place(engine, xml, items)
+    old = found["old"]
+    # the way of placing them that breaks least, then the strongest
+    slots, new = min(found["ways"], key=lambda r: (len(faults(r[1], old)), -gains(r[1], old)[2]))
+    lines = ["Worn together:"] + price_lines(items, slots, found["worn"], market) + change_lines(new, old)
     broken = faults(new, old)
     lines.append("PROBLEMS: " + ", ".join(broken) if broken else
                  "Resistances, attributes, spirit, speed and charm slots are all fine.")
+    lines += ["Not counted by PoB on %s: %s" % (items[key - 1][0], " / ".join(mods))
+              for key, mods in found["unread"].items() if isinstance(key, int)]
     lines.append("PoB numbers against a Pinnacle boss with %s off." % (config.DISABLED or "nothing"))
     return "\n".join(lines)
 
@@ -117,21 +141,9 @@ def main():
     parser.add_argument("items", nargs="+", metavar="ITEM")
     parser.add_argument("--build", default=config.BUILD)
     args = parser.parse_args()
-    from market import Market
-    from pob_engine import Engine, PobError, load_build
-    from pob_mcp import build_path
     # the engine changes the working directory
     items = [os.path.abspath(i) if os.path.isfile(i) else i for i in args.items]
-    failed = False
-    try:
-        xml = load_build(build_path(args.build))
-        text = check(Engine(), xml, items, Market())
-    except (ValueError, OSError, MarketError, PobError) as error:
-        text, failed = str(error), True
-    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
-    sys.stdout.flush()
-    os._exit(1 if failed else 0)  # skip the headless Lua teardown
-
+    cli.run(lambda: check(Engine(), builds.load(args.build), items, Market()))
 
 if __name__ == "__main__":
     main()

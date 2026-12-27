@@ -7,14 +7,13 @@ Passive tree, jewels, items and skills are replaced; the old file is backed up t
 own code does the download with the login made in its Import tab (renew it there about once a week). The token is
 never printed or copied out of PoB's settings file.
 """
-import argparse, contextlib, os, shutil, subprocess, sys, tempfile, time
+import argparse, contextlib, os, shutil, subprocess, tempfile, time
 import xml.etree.ElementTree as ET
 
-import config
+import cli, config
 from pob_engine import Engine, PobError, load_build
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = config.ROOT
 USER = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)")
 
 
@@ -30,7 +29,9 @@ def summary(path):
     for item in root.find("Items").findall("Item"):
         lines = [l.strip() for l in (item.text or "").strip().splitlines()]
         named = lines[0].split(": ")[-1].upper() in ("RARE", "UNIQUE")
-        items[item.get("id")] = ", ".join(lines[1:3]) if named else lines[1]
+        extra = [l.partition(": ")[2] for l in lines if l.startswith("Rune: ")]
+        extra += [l.partition("}")[2] for l in lines if l.startswith("{enchant}Allocates ")]
+        items[item.get("id")] = (", ".join(lines[1:3]) if named else lines[1]) + (" [%s]" % ", ".join(extra) if extra else "")
     sets = root.find("Items").findall("ItemSet")
     active = next((s for s in sets if s.get("id") == root.find("Items").get("activeItemSet")), sets[0])
     slots = {s.get("name"): items.get(s.get("itemId")) for s in active.findall("Slot") if s.get("itemId") != "0"}
@@ -72,7 +73,7 @@ def sync(name, character):
     folder = tempfile.mkdtemp(prefix="pob_sync_")
     updated = os.path.join(folder, "build.xml")
     with login() as args:
-        text = Engine().run(os.path.join(HERE, "lua", "sync.lua"), load_build(path),
+        text = Engine().run("sync.lua", load_build(path),
                             dict(args, character=character, out=updated.replace("\\", "/")))
     summary(updated)  # refuse to replace the build with something unreadable
     backup = os.path.join(ROOT, "data", "backup", "%s %s.xml" % (name, time.strftime("%Y%m%d-%H%M%S")))
@@ -90,15 +91,7 @@ def main():
     parser.add_argument("--character", default=config.CHARACTER)
     parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"))
     args = parser.parse_args()
-    failed = False
-    try:
-        text = diff(*args.diff) if args.diff else sync(args.build, args.character)
-    except PobError as error:
-        text, failed = str(error), True
-    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
-    sys.stdout.flush()
-    os._exit(1 if failed else 0)  # skip the headless Lua teardown
-
+    cli.run(lambda: diff(*args.diff) if args.diff else sync(args.build, args.character))
 
 if __name__ == "__main__":
     main()

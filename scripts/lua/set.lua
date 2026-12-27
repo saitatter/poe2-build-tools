@@ -1,13 +1,10 @@
 -- Equip several items together, in every combination of slots they fit.
 -- ARGS: items=<file: entries separated by \30, each "slot or empty line" then the item text> [skill] [off] [boss]
--- Lines: "worn", slot, name  and  "set", index (0 = as worn), slots joined by "|", then buildNumbers()
+-- Lines: "tree", allocated points, level   "unread", slot, modifier PoB does not calculate   "worn", slot, name  and  "set", index (0 = as worn), slots joined by "|", then buildNumbers()
 prepare()
-local file = assert(io.open(ARGS.items, "rb"))
-local all = file:read("*a")
-file:close()
 
 local items, choices = {}, {}
-for raw in all:gmatch("[^\30]+") do
+for _, raw in ipairs(readItems(ARGS.items)) do
   local wanted, text = raw:match("^([^\n]*)\n(.*)$")
   local ok, item = pcall(function() return new("Item"):Item(text) end)
   assert(ok and item and item.base, "PoB could not read item " .. (#items + 1))
@@ -25,6 +22,14 @@ for _, name in ipairs(itemSlots()) do
   out(string.format("worn\t%s\t%s", name, current and current.name or "nothing"))
 end
 out("set\t0\t\t" .. buildNumbers())
+out(string.format("tree\t%d\t%d", (build.spec:CountAllocNodes()), build.characterLevel))
+for _, name in ipairs(itemSlots()) do
+  local current = build.itemsTab.items[build.itemsTab.slots[name].selItemId]
+  for _, line in ipairs(current and unreadLines(current) or {}) do out("unread\t" .. name .. "\t" .. line) end
+end
+for n, item in ipairs(items) do
+  for _, line in ipairs(unreadLines(item)) do out("unread\t" .. n .. "\t" .. line) end
+end
 
 local count, used, picked = 0, {}, {}
 local function place(n)

@@ -1,0 +1,81 @@
+"""Runes, soul cores and idols for a worn item, measured in PoB and priced.
+
+Usage: python augments.py SLOT [--max-price EXALTED] [--conditions FLAG,FLAG] [--build NAME]
+SLOT: weapon, helmet, body, gloves, boots. An empty socket is filled; without one, each augment is replaced in turn.
+"""
+import argparse
+
+import builds, cli, config
+from market import Market, MarketError
+from measure import gains, legend, numbers, problems, tables
+from pob_engine import Engine
+
+SLOTS = {"weapon": "Weapon 1", "helmet": "Helmet", "body": "Body Armour", "gloves": "Gloves", "boots": "Boots"}
+
+
+def rank(engine, xml, slot, conditions=""):
+    """([augments in the sockets], [row]); row: socket, name, effect, unread, dps [%], ehp %, score, broken."""
+    found = tables(engine, xml, "augments.lua", conditions, slot=SLOTS[slot])[0]
+    sockets = [line[2] for line in found[0] if line[0] == "socket"]
+    keyed = [{tuple(line[1:3]): line for line in lines if line[0] == "augment"} for lines in found]
+    bases = [next(line for line in lines if line[0] == "base") for lines in found]
+    combine = lambda lines, at: dict(numbers(lines[0][at:]), dps=[float(line[at]) for line in lines])
+    old, rows = combine(bases, 1), []
+    for key, line in keyed[0].items():
+        new = combine([k[key] for k in keyed], 5)
+        dps, ehp, score = gains(new, old)
+        rows.append({"socket": int(key[0]), "name": key[1], "effect": line[3], "unread": line[4], "dps": dps, "ehp": ehp,
+                     "score": score, "broken": problems(new, old)})
+    return sockets, rows
+
+
+def report(slot, sockets, rows, known, conditions="", max_price=None, most=10):
+    price = lambda row: known.get(row["name"].lower())
+    affordable = [r for r in rows if not max_price or (price(r) is not None and price(r) <= max_price)]
+
+    def show(row):
+        return "  %+5.1f | damage %s, EHP %+.1f%% | %s | %s | %s%s" % (
+            row["score"], " / ".join("%+.1f%%" % d for d in row["dps"]), row["ehp"],
+            "price unknown" if price(row) is None else "~%.0f ex" % price(row), row["name"], row["effect"],
+            " | BREAKS: " + ", ".join(row["broken"]) if row["broken"] else "")
+    lines = ["%s sockets: %s" % (SLOTS[slot], ", ".join("EMPTY" if s == "None" else s for s in sockets))]
+    for socket in sorted({r["socket"] for r in rows}):
+        here = [r for r in affordable if r["socket"] == socket]
+        now = sockets[socket - 1]
+        lines.append("In the empty socket:" if now == "None" else "In place of %s (change against now):" % now)
+        good = sorted((r for r in here if not r["broken"]), key=lambda r: -r["score"])[:most]
+        lines += [show(r) for r in good] or ["  nothing in this price range"]
+        strong = sorted((r for r in here if r["broken"] and r["score"] > 1), key=lambda r: -r["score"])[:3]
+        lines += [show(r) for r in strong]
+    silent = sorted({r["name"]: r for r in affordable if r["unread"] and abs(r["score"]) < 0.1 and price(r) is not None}.values(),
+                    key=lambda r: price(r))[:15]
+    if silent:
+        lines += ["PoB does not calculate these; judge the text:"] + ["  ~%.0f ex | %s | %s" % (price(r), r["name"], r["effect"]) for r in silent]
+    lines += ["Damage is per skill: %s." % ", ".join(config.SKILLS),
+              "An augment is lost when another one is put in its socket. Mana is not part of the score.", legend(conditions, "", 0)]
+    return "\n".join(lines)
+
+
+def value(engine, xml, market, slot, conditions="", max_price=None):
+    if slot not in SLOTS:
+        raise ValueError("unknown slot %s: use one of %s" % (slot, ", ".join(SLOTS)))
+    sockets, rows = rank(engine, xml, slot, conditions)
+    try:
+        known, problem = market.ninja(), ""
+    except MarketError as error:
+        known, problem = {}, "\nNo prices: %s" % error
+    return report(slot, sockets, rows, known, conditions, max_price) + problem
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("slot", choices=list(SLOTS))
+    parser.add_argument("--build", default=config.BUILD)
+    parser.add_argument("--max-price", type=float, help="exalted")
+    parser.add_argument("--conditions", default="", help="PoB config flags, comma separated")
+    args = parser.parse_args()
+    cli.run(lambda: value(Engine(), builds.load(args.build), Market(), args.slot, args.conditions, args.max_price))
+
+
+if __name__ == "__main__":
+    main()

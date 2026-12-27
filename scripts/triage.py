@@ -4,14 +4,15 @@ Usage: python triage.py [ITEMS_FILE] [--build NAME] [--min-sell EXALTED] [--no-u
 Default items file: the newer of data/stash_items.txt (collect_items.py) and data/stash_raw.txt.
 The report is also saved to data/triage_report.md.
 """
-import argparse, io, os, sys, tempfile
+import argparse, os, sys
 
-import config
+import builds, cli, config
 from items import parse, read_items
 from market import CATEGORIES, Market, MarketError
+from measure import text_file
+from pob_engine import Engine
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = config.ROOT
 ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
 SCANNED = os.path.join(ROOT, "data", "stash_raw.txt")
 REPORT = os.path.join(ROOT, "data", "triage_report.md")
@@ -35,12 +36,8 @@ def amount(market, value):
 
 def upgrades(engine, build_xml, items):
     """item index -> upgrade numbers from PoB, for the equippable ones."""
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
-        f.write("\x1e".join(i["text"] for i in items))
-    try:
-        text = engine.run(os.path.join(HERE, "lua", "triage.lua"), build_xml, {"items": f.name, "off": config.DISABLED})
-    finally:
-        os.remove(f.name)
+    with text_file([i["text"] for i in items]) as path:
+        text = engine.run("triage.lua", build_xml, {"items": path, "off": config.DISABLED})
     found = {}
     for line in text.splitlines():
         index, slot, dps, ehp, replaced, warnings, level, character = line.split("\t")
@@ -182,16 +179,8 @@ def main():
         sys.exit("no items in " + args.file)
     engine = xml = None
     if not args.no_upgrades:
-        from pob_engine import Engine, load_build
-        from pob_mcp import build_path
-        xml = load_build(build_path(args.build))
-        engine = Engine()
-    report = triage(texts, engine, xml, args.min_sell, not args.no_prices)
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-    print(report)
-    sys.stdout.flush()
-    os._exit(0)
-
+        xml, engine = builds.load(args.build), Engine()
+    cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices))
 
 if __name__ == "__main__":
     main()

@@ -30,6 +30,11 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `search_item` | cheapest listings of a named base or unique, e.g. trial keys |
 | `prices` | currency, essence and omen prices from poe.ninja |
 | `best_supports` | best support gems for a skill |
+| `passive_swaps` | notables near your tree, a plan for the next points, and swaps of points already spent |
+| `instill_value` | notables to instill on the amulet: gain, price, and how often their condition must hold |
+| `augment_value` | runes and soul cores for a slot, with price |
+| `spirit_options` | heralds and buffs the free spirit allows |
+| `simulate_set` | a later stage of the guide with your gear or found items: gain, price and what is missing |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
 | `rebuild_guide` | rebuild the guide build from the Maxroll planner |
 | `list_builds` | builds saved in PoB |
@@ -41,6 +46,9 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | "Can I buy both of these?" | `check_set` |
 | "Find a helmet with evasion and energy shield" | `find_upgrades` with `min_es`, `min_ev` |
 | "Which passives should I take next?" | `passive_value` |
+| "Are any of my passives a waste?" | `passive_swaps` |
+| "What should I instill, and which rune goes here?" | `instill_value`, `augment_value` |
+| "Is it time to switch to the mana version?" | `simulate_set` |
 | "Did I miss anything in the campaign?" | `campaign_rewards` |
 | "How much is a Djinn Barya?" | `search_item` |
 | "What would crafting this cost?" | `prices` |
@@ -50,6 +58,10 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
   `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
 - `python scripts/check_set.py "Item Name" "Other Name @ Ring 2"` - several found listings worn together
 - `python scripts/passives.py --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
+- `python scripts/passives.py --swaps --points 5` - swaps and a plan for the whole tree
+- `python scripts/instills.py --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
+- `python scripts/augments.py helmet`, `python scripts/spirit.py --spirit 30`
+- `python scripts/simulate.py --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
 - `python scripts/search_item.py "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
 - `python scripts/pob_sync.py` - import your character into PoB without opening it
 - `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
@@ -67,7 +79,7 @@ If the login does not work, the search goes on without it.
 - The trade site limits requests; the tools pace themselves, so a full search takes minutes.
 - PoB numbers are for comparing items, not exact in-game damage.
 - `find_upgrades` measures each listing alone: use `check_set` before buying several items.
-- Tests: `python tests/test_market.py` and `test_upgrades.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
+- Tests are in `tests/`: `test_market.py`, `test_upgrades.py` and `test_tools.py` run offline; `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

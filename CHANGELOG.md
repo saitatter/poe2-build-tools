@@ -12,6 +12,12 @@
 - `find_upgrades` can search with the login made in PoB (`trade_login`, `--login`): one search by total value per price
   limit instead of several. Off by default.
 - `passive_value`, `campaign_rewards`, `search_item` and `prices` tools.
+- `passive_swaps` searches the whole tree near the build: a plan for the next points and swaps of points already spent.
+- `instill_value` ranks the notables to instill with their price and the uptime from which each beats the worn one.
+- `augment_value` ranks runes and soul cores per socket, `spirit_options` the persistent skills the free spirit allows.
+- `simulate_set` measures another guide stage with your own gear and found items and names what is still missing.
+- `stats` shows augments, empty sockets and the instilled notable, and `import_character` ends with it.
+- Conditions that hold part of the time can be given as `sometimes` with an `uptime`.
 
 ### Fixes
 - Ring searches ask for the resistance of the ring that is easier to replace, not of the first one.
@@ -19,10 +25,17 @@
 - Requests sent by several programs in the same clock tick are all counted against the rate limit.
 - Jewel searches ask for three useful modifiers of any size, and each socket has its own results.
 - A listing with clearly more damage is no longer hidden behind a cheaper one with a similar total score.
+- `best_supports` says when PoB has no DPS for a skill instead of ranking zeros.
+- `stats` and `best_supports` warn when a support blocks another one, and `stats` when PoB does not count a modifier.
+- `search_item` gives one short link and a page of links instead of a very long link per listing.
+- `stats` leaves out the skills that `config.json` disables, like the other tools.
 
 ### Refactors
 - Lua scripts are in `scripts/lua` and tests in `tests`.
+- The tool definitions are in `scripts/tools.py`, apart from the MCP protocol.
+- Build loading, scoring and command line handling are shared by all programs.
 
 ### Docs
+- The skill lists what PoB does not calculate and how to report conditional bonuses.
 - Build knowledge notes for the skill, example questions in the README.
 - Crafting reference for the skill: orbs, essences, omens, desecration, reforging and where to read odds.

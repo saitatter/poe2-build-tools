@@ -39,3 +39,5 @@ jobs:
           python tests/test_market.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_upgrades.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_tools.py

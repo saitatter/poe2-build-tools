@@ -13,14 +13,14 @@ waits and goes on by itself, unless --no-wait. --login sends the searches with t
 "trade_login" in config.json): the site then accepts one search by total value instead of several by single modifiers. data/upgrades_report.html lists the results with short links.
 Read-only: it only searches; buying is up to the player. Raw listings are kept in data/upgrades_SLOT.json.
 """
-import argparse, copy, os, re, sys, tempfile, time
+import argparse, copy, os, re, sys, time
 import xml.etree.ElementTree as ET
 
 import config, pob_engine, report
 from listings import item_link, mods, pob_text, query_link, search
 from market import CATEGORIES, Market, MarketError, ROOT
+from measure import CAP, gains, measure, problems
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 SLOTS = {  # name -> (item class, PoB slots, base used when nothing is worn)
     "helmet": ("Helmets", "Helmet", None), "body": ("Body Armours", "Body Armour", None),
     "gloves": ("Gloves", "Gloves", None), "boots": ("Boots", "Boots", None), "amulet": ("Amulets", "Amulet", None),
@@ -61,7 +61,6 @@ POB_CATEGORIES = {"helmet": "Helmet", "body": "Chest", "gloves": "Gloves", "boot
 # The site gives a query 200 points when logged in: 54 for a weighted group, 4 per modifier, about 14 for the
 # other filters used here (numbers from PoB's TradeQueryGenerator). Without a login even 3 modifiers are too many.
 WEIGHTED_MODS = 33
-CAP = 75
 REUSE_MINUTES = 30
 PATIENCE = 3600  # seconds the command line may wait for rate limits, in total
 OPTIONS = ("base", "require", "min_es", "min_ev")
@@ -71,50 +70,6 @@ RUNES = {"Greater Desert Rune": "+18% to Fire Resistance", "Greater Glacial Rune
 RES = "pseudo.pseudo_total_elemental_resistance"
 SPIRIT = "explicit.stat_3981240776"
 MOVE = "explicit.stat_2250533757"
-FIELDS = ("dps", "ehp", "fire", "cold", "lightning", "chaos", "short", "spirit", "life", "move", "charmslots", "charms",
-          "str", "dex", "int", "mana", "es")
-
-
-def measure(engine, xml, texts, slots):
-    """({(index, slot): numbers}, {slot: (worn item, its base)}); index 0 = as worn; "dps" is one value per skill."""
-    results, worn = {}, {}
-    with tempfile.TemporaryDirectory(prefix="upgrades_") as folder:
-        path = os.path.join(folder, "items.txt")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("\x1e".join(texts))
-        for skill in config.SKILLS:
-            text = engine.run(os.path.join(HERE, "lua", "upgrades.lua"), xml, {
-                "items": path.replace("\\", "/"), "slots": slots, "skill": skill, "off": config.DISABLED,
-                "boss": "Pinnacle"})
-            for line in text.splitlines():
-                parts = line.split("\t")
-                if parts[0] == "worn":
-                    worn[parts[1]] = tuple(parts[2:4])
-                    continue
-                row = dict(zip(FIELDS, map(float, parts[3:])))
-                kept = results.setdefault((int(parts[1]), parts[2]), dict(row, dps=[]))
-                kept["dps"].append(row["dps"])
-    return results, worn
-
-
-def gains(new, old):
-    """(damage % per skill, effective hit pool %, score)."""
-    dps = [(n / o - 1) * 100 if o else 0.0 for n, o in zip(new["dps"], old["dps"])]
-    ehp = (new["ehp"] / old["ehp"] - 1) * 100 if old["ehp"] else 0.0
-    return dps, ehp, sum(dps) / len(dps) + config.EHP_WEIGHT * ehp
-
-
-def problems(new, old):
-    found = ["%s res %d -> %d" % (r, old[r], new[r]) for r in ("fire", "cold", "lightning") if new[r] < old[r]]
-    if new["short"] > old["short"]:
-        found.append("%d attribute points short" % new["short"])
-    if new["spirit"] < min(0, old["spirit"]):
-        found.append("spirit %d" % new["spirit"])
-    if new["move"] <= old["move"] - 1:
-        found.append("move speed %d%% -> %d%%" % (old["move"], new["move"]))
-    if new["charmslots"] < min(old["charmslots"], new["charms"]):
-        found.append("only %d charm slots for %d charms" % (new["charmslots"], new["charms"]))
-    return found
 
 
 def weights(engine, xml, market, name):
@@ -175,7 +130,7 @@ def full_weights(engine, xml, name):
     The list is empty if PoB lacks its table."""
     if not os.path.exists(os.path.join(pob_engine.INSTALL, "Data", "QueryMods.lua")):
         return [], 0
-    known = [line.split("\t") for line in engine.run(os.path.join(HERE, "lua", "mods.lua"), xml, {
+    known = [line.split("\t") for line in engine.run("mods.lua", xml, {
         "category": POB_CATEGORIES[name]}).splitlines()]
     _, slots, default = SLOTS[name]
     _, worn = measure(engine, xml, [], slots)
@@ -542,11 +497,11 @@ def main():
     parser.add_argument("--min-es", type=int, help="least energy shield on the item")
     parser.add_argument("--min-ev", type=int, help="least evasion on the item")
     args = parser.parse_args()
-    from pob_engine import Engine, PobError, load_build
-    from pob_mcp import build_path
+    from pob_engine import Engine, PobError
+    import builds, cli
     failed, best = False, []
     try:
-        xml = load_build(build_path(args.build))
+        xml = builds.load(args.build)
         budgets = [int(b) for b in args.budgets.split(",")] if args.budgets else None
         engine, market = Engine(), Market()
         market.patience = 0 if args.no_wait else PATIENCE
@@ -567,8 +522,7 @@ def main():
         lines += ["%5.1f  ~%5.0f ex  %-12s %s" % (score, price, slot, item)
                   for price, score, slot, item in sorted(best, key=lambda b: -b[1])]
         sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
-    sys.stdout.flush()
-    os._exit(1 if failed else 0)  # skip the headless Lua teardown
+    cli.leave(failed)
 
 
 if __name__ == "__main__":

@@ -3,11 +3,11 @@
 Usage: python find_bows.py [--build "My build"] [--level 70] [--budgets 30,350,1700] [--replay]
 Read-only: it only searches; buying is up to the player. Raw listings are kept in data/bows.json.
 """
-import argparse, json, os, sys, tempfile
+import argparse, json, os, tempfile
 import xml.etree.ElementTree as ET
 
-import config
-from config import BUILDS
+import cli, config
+from builds import build_path
 from listings import clean, link, mods, pob_text, search
 from market import Market, ROOT
 from pob_engine import Engine, load_build
@@ -44,44 +44,18 @@ def queries(level, budgets):
     return found
 
 
-LUA = r'''
-prepare()
-local file = assert(io.open(ARGS.items, "rb"))
-local all = file:read("*a")
-file:close()
-local slot = build.itemsTab.slots["Weapon 1"]
-local function measure()
-  build.buildFlag = true
-  local o = recalc()
-  return string.format("%.1f\t%.1f\t%.0f", o.CombinedDPS or 0, o.TotalEHP or 0,
-    math.max(0, (o.ReqDex or 0) - (o.Dex or 0)))
-end
-out(0, measure())
-local index = 0
-for raw in all:gmatch("[^\30]+") do
-  index = index + 1
-  local ok, item = pcall(function() return new("Item"):Item(raw) end)
-  if ok and item and item.base then
-    build.itemsTab:AddItem(item, true)
-    slot:SetSelItemId(item.id)
-    out(index, measure())
-  end
-end
-'''
 
 
 def evaluate(build, texts, skills):
     """skill -> {index: (dps, ehp, missing dex)}; index 0 is the bow worn now."""
     folder = tempfile.mkdtemp(prefix="bows_")
-    script, items = os.path.join(folder, "bows.lua"), os.path.join(folder, "items.txt")
-    with open(script, "w", encoding="utf-8") as f:
-        f.write(LUA)
+    items = os.path.join(folder, "items.txt")
     with open(items, "w", encoding="utf-8") as f:
         f.write("\x1e".join(texts))
     xml = load_build(build)
     engine, results = Engine(), {}
     for skill in skills:
-        text = engine.run(script, xml, {"items": items.replace("\\", "/"), "skill": skill, "off": "Barrage",
+        text = engine.run("bows.lua", xml, {"items": items.replace("\\", "/"), "skill": skill, "off": "Barrage",
                                         "boss": "Pinnacle"})
         results[skill] = {int(p[0]): tuple(map(float, p[1:])) for p in
                           (line.split() for line in text.splitlines()) if len(p) == 4}
@@ -95,8 +69,7 @@ def main():
     parser.add_argument("--budgets", default="30,350,1700")
     parser.add_argument("--replay", action="store_true", help="re-rank data/bows.json without searching")
     args = parser.parse_args()
-    build = args.build if os.path.isfile(args.build) else os.path.join(BUILDS, args.build + ".xml")
-    build = os.path.abspath(build)
+    build = build_path(os.path.abspath(args.build) if os.path.isfile(args.build) else args.build)
     level = args.level or int(ET.fromstring(load_build(build)).find("Build").get("level"))
     market = Market()
     if args.replay:
@@ -143,8 +116,7 @@ def main():
         print("    sockets %d%s, requires %s" % (
             len(item.get("sockets", [])), ", corrupted" if item.get("corrupted") else "",
             ", ".join("%s %s" % (clean(r["name"]), r["values"][0][0]) for r in item.get("requirements", []))))
-    sys.stdout.flush()
-    os._exit(0)  # skip the headless Lua teardown
+    cli.leave()
 
 
 if __name__ == "__main__":

@@ -11,8 +11,6 @@ from market import MarketError
 from pob_engine import PobError
 from pob_sync import login
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-
 
 class Login:
     def __init__(self, engine, xml):
@@ -25,7 +23,7 @@ class Login:
             path = os.path.join(folder, "reply.json")
             try:
                 with login() as args:
-                    text = self.engine.run(os.path.join(HERE, "lua", "trade.lua"), self.xml,
+                    text = self.engine.run("trade.lua", self.xml,
                                            dict(args, url=url, body=body, out=path.replace("\\", "/")))
             except PobError as error:
                 raise MarketError("PoB login: %s" % error)

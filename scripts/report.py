@@ -7,6 +7,7 @@ import html, os, time
 from market import Market, ROOT
 
 ROWS = os.path.join(ROOT, "data", "upgrades_report.json")
+SEARCHED = os.path.join(ROOT, "data", "search_report.html")
 PAGE = os.path.join(ROOT, "data", "upgrades_report.html")
 STYLE = """:root{color-scheme:light dark}body{font:15px system-ui,sans-serif;margin:2rem auto;max-width:70rem;padding:0 1rem}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.4rem .6rem;border-bottom:1px solid #8886}
@@ -39,6 +40,18 @@ def page(slots, skills):
                            "<br>".join(map(esc, row["mods"]))))
         out.append("</table>")
     return "\n".join(out)
+
+
+def listings_page(title, rows):
+    """A page for search_item: (name, price, modifiers, link) per listing."""
+    esc = lambda value: html.escape(str(value), quote=True)
+    body = "".join("<tr><td><a href=\"%s\">%s</a></td><td class=n>%s</td><td>%s</td></tr>" % (
+        esc(link), esc(name), esc(price), "<br>".join(map(esc, mods))) for name, price, mods, link in rows)
+    with open(SEARCHED, "w", encoding="utf-8") as f:
+        f.write("<!DOCTYPE html><html lang=en><meta charset=utf-8><title>PoE2 search</title><style>%s</style><h1>%s</h1>"
+                "<p><small>searched %s</small></p><table><tr><th>Item</th><th>Price</th><th>Modifiers</th></tr>%s</table>"
+                % (STYLE, esc(title), time.strftime("%Y-%m-%d %H:%M"), body))
+    return SEARCHED
 
 
 def update(name, build, rows, skills, weighted=None):

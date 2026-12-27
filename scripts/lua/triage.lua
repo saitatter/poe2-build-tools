@@ -2,9 +2,6 @@
 -- [loadout] [skill] [off] [boss]. One line per item: index, slot, DPS %, EHP %, replaced item, warnings, level.
 prepare()
 local order = itemSlots()
-local file = assert(io.open(ARGS.items, "rb"))
-local all = file:read("*a")
-file:close()
 
 local function snapshot()
   local o = recalc()
@@ -16,7 +13,7 @@ end
 local before = snapshot()
 
 local index = 0
-for raw in all:gmatch("[^\30]+") do
+for _, raw in ipairs(readItems(ARGS.items)) do
   index = index + 1
   local ok, item = pcall(function() return new("Item"):Item(raw) end)
   if ok and item and item.base then

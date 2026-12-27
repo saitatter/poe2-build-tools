@@ -8,9 +8,6 @@ if ARGS.slots == "jewel" then
 else
   for name in ARGS.slots:gmatch("[^,]+") do names[#names + 1] = name end
 end
-local file = assert(io.open(ARGS.items, "rb"))
-local all = file:read("*a")
-file:close()
 
 local function measure(index, name)
   out(string.format("item\t%d\t%s\t%s", index, name, buildNumbers()))
@@ -22,7 +19,7 @@ for _, name in ipairs(names) do
   measure(0, name)
 end
 local index = 0
-for raw in all:gmatch("[^\30]+") do
+for _, raw in ipairs(readItems(ARGS.items)) do
   index = index + 1
   local ok, item = pcall(function() return new("Item"):Item(raw) end)
   if ok and item and item.base then

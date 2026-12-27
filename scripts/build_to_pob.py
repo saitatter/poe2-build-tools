@@ -4,7 +4,7 @@ Usage: python build_to_pob.py [--builds DIR] [--gear FILE] [--out FILE] [--level
 Each .build becomes a tree spec, a skill set and an item set with the same title (a PoB loadout).
 The .build export has no attribute choices, ascendancy choice or jewels, so those come from the Maxroll
 planner data. Attribute nodes the planner leaves open are written as Strength: run
-fit_attributes.lua on the result to move some to Dex/Int until the requirements are met.
+lua/fit_attributes.lua on the result to move some to Dex/Int until the requirements are met.
 """
 import argparse, glob, json, os, re, sys, urllib.request
 import xml.etree.ElementTree as ET

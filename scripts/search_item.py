@@ -7,7 +7,8 @@ Read-only.
 import argparse, sys
 
 import config  # noqa: F401  (stops early if config.json is missing)
-from listings import clean, item_link, mods, search
+from listings import clean, item_link, link, mods, search
+from report import listings_page
 from market import Market, MarketError
 
 
@@ -27,7 +28,7 @@ def query(market, name, unique=False, min_ilvl=None, max_price=None, wanted=()):
             "stats": [{"type": "and", "filters": stats}], "filters": filters}
 
 
-def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), most=10):
+def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), most=10, long_links=False):
     log = []
 
     class Log:
@@ -35,7 +36,7 @@ def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), m
         flush = staticmethod(lambda: None)
     asked = query(market, name, unique, min_ilvl, max_price, wanted)
     found = search(market, [(name, asked, {"price": "asc"})], Log, most=most)
-    lines = log
+    lines, rows = log, []
     for entry in found.values():
         item, price = entry["item"], entry["listing"].get("price")
         if not price:
@@ -45,8 +46,14 @@ def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), m
         lines.append("== %g %s%s | item level %s | %s" % (
             price["amount"], price["currency"], " (~%.0f ex)" % (price["amount"] * rate) if rate else "", item.get("ilvl"),
             "; ".join(p.strip() for p in properties)))
-        lines += ["    " + m for field in ("implicitMods", "explicitMods") for m in mods(item, field)]
-        lines.append("    " + item_link(market, entry))
+        texts = [m for field in ("implicitMods", "explicitMods") for m in mods(item, field)]
+        lines += ["    " + m for m in texts]
+        if long_links:
+            lines.append("    " + item_link(market, entry))
+        rows.append((item.get("name") or item["typeLine"], "%g %s" % (price["amount"], price["currency"]), texts, item_link(market, entry)))
+    if rows:
+        lines.append("All of them, cheapest first: " + link(market, next(iter(found.values()))["search"]))
+        lines.append("Page with a link per listing: " + listings_page(name, rows))
     return "\n".join(lines)
 
 

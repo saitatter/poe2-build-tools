@@ -29,6 +29,13 @@ local function isLineage(gemData)
   return (gemData.grantedEffect.isLineage or (gemData.tags and gemData.tags.lineage)) and true or false
 end
 
+if (base.CombinedDPS or base.TotalDPS or 0) == 0 then
+  out("PoB has no DPS for " .. ARGS.skill .. " (a triggered or buff skill), so its supports cannot be ranked by damage.")
+  out("Compare what the gems do instead.")
+  for _, conflict in ipairs(supportConflicts(group)) do out("WARNING: " .. conflict) end
+  return
+end
+
 local evals, cache = 0, {}
 local function evaluate(list)
   local names = {}
@@ -124,6 +131,7 @@ end
 
 out("SKILL", ARGS.skill, "| capacity R/G/B", table.concat(cap, "/"), "| used by other skills", table.concat(used, "/"), "| applicable supports", #pool)
 line("current", current)
+for _, conflict in ipairs(supportConflicts(group)) do out("WARNING: " .. conflict) end
 for i, g in ipairs(current) do
   local t = {}
   for j, h in ipairs(current) do if j ~= i then t[#t + 1] = h end end
