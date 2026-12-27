@@ -21,16 +21,15 @@ if ARGS.items then
   assert(slot, item.name .. " does not fit " .. (wanted ~= "" and wanted or "any equipment slot"))
 end
 local function attributes()
-  build.buildFlag = true
-  local o = recalc()
+  local o = quick()
   return { Str = o.Str, Dex = o.Dex, Int = o.Int }
 end
 if slot then
   build.itemsTab.slots[slot]:SetSelItemId(item.id)
   out("slot\t" .. slot .. "\t" .. item.name)
 end
-local base = buildNumbers()
-local o = build.calcsTab.mainOutput
+local o = quick()
+local base = buildNumbers(o)
 for _, a in ipairs(names) do
   local own = item and item.requirements[a:lower() .. "Mod"] or 0
   out(table.concat({ "have", a, o[a], neededAttribute(o, a), own }, "\t"))

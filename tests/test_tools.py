@@ -1,10 +1,10 @@
 """Offline tests of the comparisons, builds and reports; PoB and the network are not needed. Usage: python test_tools.py"""
-import os, sys, tempfile
+import collections, os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear, what_next
-from poe2.core import builds, config, measure
+from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan
 from poe2.items import items
 from poe2.trade import combos, listings, report
@@ -362,6 +362,38 @@ known = {"regal orb": 1.0, "exalted orb": 1.0, "chaos orb": 1.0}
 steps = {s.name: s for s in sell_plan.available(magic, sell_plan.Buyers(magic, offers, 1), known, 100)}
 check("a Magic item becomes Rare before anything else", steps["Exalted Orb"].act(magic["mods"]) is None and len(steps["Regal Orb"].act(magic["mods"])) == 3
       and len(steps["Regal Orb, then Exalted Orb"].act(magic["mods"])) == 4 and steps["Regal Orb"].act(magic["mods"] + [junk]) is None)
+
+# speed: fewer runs for weak plans, answers kept
+Plan = collections.namedtuple("Plan", "steps value")
+runs_used = []
+raced = craft_plan.race([[craft_plan.Step("s%d" % n, 1, None)] for n in range(80)],
+                        lambda steps, runs: runs_used.append(runs) or Plan(steps, int(steps[0].name[1:])), (lambda p: p.value,), 800, 8)
+check("the best plans win the race and the weak ones cost little", sorted(p.value for p in raced) == list(range(72, 80)) and sum(runs_used) < 80 * 800 / 2)
+rolls = crafting.Bench([crafting.Mod(side, side + str(n), 1, 10, ("x",), (), False) for side in ("Prefix", "Suffix") for n in range(4)], 3)
+three = [m for m in rolls.pool if m.side == "Prefix"][:3]
+check("a full side and a taken group cannot roll", {m.side for m in rolls.choices(three)[0]} == {"Suffix"}
+      and rolls.choices(three[:1], 0, "Prefix")[0] == rolls.pool[1:4] and not rolls.choices(three, 0, "Prefix")[0])
+with tempfile.TemporaryDirectory() as folder:
+    file = os.path.join(folder, "items.txt")
+    with open(file, "w") as f:
+        f.write("one")
+    name = lambda **args: pob_engine.answer_file("stats.lua", b"<xml/>", dict(args, items=file), folder, folder)
+    first_name = name(skill="A")
+    check("the same calculation has the same name", name(skill="A") == first_name and name(skill="B") != first_name)
+    with open(file, "w") as f:
+        f.write("two")
+    check("other items in the same file are another calculation", name(skill="A") != first_name)
+    old = os.path.join(folder, "old.txt")
+    open(old, "w").close()
+    os.utime(old, (0, 0))
+    pob_engine.forget(folder)
+    check("old answers are deleted, new ones stay", sorted(os.listdir(folder)) == ["items.txt"])
+# nothing that writes, logs in or reads the network may be answered from the saved ones
+for script in sorted(pob_engine.PURE):
+    with open(os.path.join(pob_engine.LUA, script), encoding="utf-8") as f:
+        code = f.read()
+    if "io.open" in code or "REAL_REQUIRE" in code or "SaveDB" in code or "Download" in code:
+        check("only scripts that just calculate are kept: " + script, False)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

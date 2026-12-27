@@ -5,7 +5,7 @@ affect each other. Nothing is written to the PoB or user folders (settings go to
 update check or network call is made (except by sync.lua and trade.lua,
 which downloads the character on request). The process changes its working directory to the PoB folder.
 """
-import base64, ctypes, os, tempfile, zlib
+import base64, ctypes, hashlib, os, tempfile, time, zlib
 
 LUA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lua")
 
@@ -13,6 +13,9 @@ LUA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 INSTALL = os.environ.get("POB_DIR") or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community (PoE2)")
 
 BOOTSTRAP = r'''
+-- PoB is too large for LuaJIT's usual limits: the compiled code was thrown away and made again all the time, which is
+-- slower than no compiler at all. With room for all of it a calculation takes a third of the time.
+if jit then pcall(require("jit.opt").start, "maxtrace=8000", "maxmcode=40960", "sizemcode=256") end
 arg = {}
 print = function() end
 io.write = function() end
@@ -98,6 +101,27 @@ function out(...)
   lines[#lines + 1] = table.concat(t, " ")
 end
 function recalc() build.buildFlag = false; build.calcsTab:BuildOutput(); return build.calcsTab.mainOutput end
+-- the numbers of recalc() at a fifth of the time: one pass for the main skill, without the breakdowns of the Calcs tab and
+-- the other skills. Charms and weapon sets are settled as in BuildOutput. Returns the output and the environment; mainOutput and
+-- mainEnv stay those of the last recalc().
+function quick()
+  local calcs = build.calcsTab.calcs
+  local function pass()
+    local env = calcs.initEnv(build, "CALCULATOR")
+    env.triggerSourceCache = {}
+    calcs.perform(env)
+    return env
+  end
+  for _, node in pairs(build.spec.nodes) do node.finalModList = node.modList end
+  local env = pass()
+  local charms = build.itemsTab:ReconcileCharmSlots(env.player.output.CharmLimit)
+  if build.skillsTab:ReconcileSocketGroupWeaponSets(env) or charms then
+    wipeGlobalCache()
+    env = pass()
+    build.skillsTab:CacheSocketGroupWeaponSetValidity(env)
+  end
+  return env.player.output, env
+end
 -- a function that calculates the build with a change ({ addNodes, removeNodes... }) without applying it
 function calculator()
   local calc = build.calcsTab:GetMiscCalculator()
@@ -261,10 +285,10 @@ function passiveNumbers(o)
   return string.format("%.2f\t%.2f\t%d\t%d", o.TotalDPS or 0, o.TotalEHP or 0, missingAttributes(o), o.SpiritUnreserved or 0)
 end
 
--- the numbers every item comparison uses, tab separated (order: FIELDS in measure.py)
-function buildNumbers()
-  build.buildFlag = true
-  local o, charms = recalc(), 0
+-- the numbers every item comparison uses, tab separated (order: FIELDS in measure.py); o: the output of quick() or recalc(), if known
+function buildNumbers(o)
+  local charms = 0
+  o = o or (quick())
   local short = missingAttributes(o)
   for n = 1, 3 do
     local slot = build.itemsTab.slots["Charm " .. n]
@@ -296,6 +320,47 @@ class PobError(Exception):
     pass
 
 
+# Scripts that only calculate: the same build, arguments and PoB give the same answer, so it is kept for a few days. Never add one
+# that writes a file, reads the network or logs in.
+PURE = {name + ".lua" for name in ("augments", "campaign", "combos", "corruption", "craft", "craft_measure", "gems", "instills", "item",
+                                   "nodes", "requirements", "set", "spirit", "stats", "supports", "together", "triage", "upgrades")}
+ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
+KEPT = 3 * 24 * 3600
+
+
+def answer_file(script, xml, args, install=INSTALL, folder=ANSWERS):
+    """Where the answer of a calculation is kept. The name changes with anything that can change the answer."""
+    digest = hashlib.sha1()
+
+    def add(value):
+        value = value if isinstance(value, bytes) else str(value).encode("utf-8")
+        digest.update(b"%d:" % len(value) + value)
+    manifest = os.path.join(install, "manifest.xml")
+    add(os.stat(manifest).st_mtime_ns if os.path.exists(manifest) else 0)
+    add(install)
+    add(BOOTSTRAP)
+    with open(os.path.join(LUA, script), "rb") as f:
+        add(f.read())
+    add(xml)
+    for name, value in sorted(args.items()):
+        add(name)
+        if len(str(value)) < 260 and "\n" not in str(value) and os.path.isfile(str(value)):  # the items or steps to measure, in a temporary file
+            with open(value, "rb") as f:
+                value = f.read()
+        add(value)
+    return os.path.join(folder, digest.hexdigest() + ".txt")
+
+
+def forget(folder=ANSWERS, age=KEPT):
+    """Delete the answers that are too old to be of use."""
+    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+        try:
+            if entry.name.endswith((".txt", ".tmp")) and time.time() - entry.stat().st_mtime > age:
+                os.remove(entry.path)
+        except OSError:
+            pass  # another program has it open or was faster
+
+
 def load_build(path):
     """XML bytes from a PoB .xml file or a text file holding a PoB build code."""
     data = open(path, "rb").read().strip()
@@ -311,6 +376,8 @@ class Engine:
     def __init__(self, install=INSTALL):
         if not os.path.isfile(os.path.join(install, "lua51.dll")):
             raise PobError("Path of Building not found in " + install)
+        self.install = install
+        forget()
         os.environ["PATH"] = install + os.pathsep + os.environ["PATH"]
         os.chdir(install)
         lua = self.lua = ctypes.CDLL(os.path.join(install, "lua51.dll"))
@@ -351,6 +418,22 @@ class Engine:
     def run(self, script, xml, args=None):
         """Load the build XML, run a Lua script (a file in poe2/lua, or an absolute path), return what it passed to out()."""
         args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+        kept = answer_file(script, xml, args, self.install) if script in PURE else None
+        if kept and os.path.exists(kept):
+            with open(kept, encoding="utf-8", newline="") as f:
+                return f.read()
+        text = self._run(script, xml, args)
+        if kept:
+            try:
+                os.makedirs(ANSWERS, exist_ok=True)
+                with open("%s.%d.tmp" % (kept, os.getpid()), "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+                os.replace(f.name, kept)
+            except OSError:
+                pass  # only a saving of time
+        return text
+
+    def _run(self, script, xml, args):
         self._set("BUILD_XML", xml)
         self._set("SCRIPT", os.path.join(LUA, script).replace("\\", "/"))  # join keeps an absolute path
         self.lua.lua_createtable(self.state, 0, len(args))

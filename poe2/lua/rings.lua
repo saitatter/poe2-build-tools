@@ -9,7 +9,7 @@ local slots = { build.itemsTab.slots["Ring 1"], build.itemsTab.slots["Ring 2"] }
 local worn = { slots[1].selItemId, slots[2].selItemId }
 local function measure()
   build.buildFlag = true
-  local o = recalc()
+  local o = quick()
   local short = math.max(0, math.max(o.ReqDex or 0, tonumber(ARGS.mindex) or 0) - (o.Dex or 0))
     + math.max(0, (o.ReqStr or 0) - (o.Str or 0)) + math.max(0, (o.ReqInt or 0) - (o.Int or 0))
   return string.format("%.1f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f", o.CombinedDPS or 0, o.TotalEHP or 0,

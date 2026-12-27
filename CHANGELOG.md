@@ -28,6 +28,10 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- Path of Building calculations take a third of the time or less, with the same numbers; `best_supports` went from about 120 to 15 seconds and `what_next` from 80 to 18.
+- A calculation that was already made for the same build is answered from `data/pob_cache` (kept 3 days).
+- `instill_value` with a highest price no longer measures notables that cost more.
+- `craft_odds` finds its plans about twice as fast and no longer names plans that work in less than 1% of the tries.
 - `sell_plan` says whether to sell an item as it is or to improve it cheaply first: net profit, risk, and when to stop.
 - `combos` lists the modifier combinations buyers look for in each item class with current asking prices, and can learn new ones from the market.
 - `triage_items` points at items that have a well paid combination or are one modifier short of it.

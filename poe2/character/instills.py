@@ -23,16 +23,20 @@ def cost(recipe, known):
     return None if None in values else sum(values)
 
 
-def rank(engine, xml, conditions="", sometimes=""):
-    """(name of the worn notable, [row]); row: name, damage per state, ehp, short, recipe, effect."""
+def rank(engine, xml, conditions="", sometimes="", known=None, most=None):
+    """known, most: prices, to leave out what costs more than most exalted (except what is worn).
+    (name of the worn notable, [row]); row: name, damage per state, ehp, short, recipe, effect."""
     steps, parts, bases = states(conditions, sometimes), [], []
     only, worn, first = None, "", None
+    limit = {}
+    if known and most:
+        limit = {"most": most, "prices": ",".join("%s=%r" % (short, known[item.lower()]) for short, item in EMOTIONS.items() if item.lower() in known)}
     # the state with every condition comes first: what does nothing there does nothing in the other one, nor for other skills
     for state in reversed(steps):
         parts.insert(0, [])
         bases.insert(0, [])
         for skill in config.SKILLS:
-            lines = tables(engine, xml, "instills.lua", state, skills=[skill], only=only)[0][0]
+            lines = tables(engine, xml, "instills.lua", state, skills=[skill], only=only, **limit)[0][0]
             worn, base = lines[0][1], lines[1]
             parts[0].append({line[1]: line for line in lines if line[0] == "node"})
             bases[0].append(float(base[1]))
@@ -66,7 +70,7 @@ def report(worn, rows, known, conditions="", sometimes="", uptime=UPTIME, max_pr
     lines = ["Worn: " + (worn or "nothing instilled"), "Numbers are against the same amulet with nothing instilled."]
     if now:
         lines.append(show(now))
-    others = sorted((r for r in rows if r is not now and score(r) > 0.3), key=lambda r: -score(r))
+    others = sorted((r for r in rows if r is not now and score(r) > 0.3), key=lambda r: (-score(r), r["name"]))
     shown = set()
     limits = [l for l in config.BUDGETS if not max_price or l < max_price] + [max_price or float("inf")]
     for limit in limits:
@@ -81,11 +85,11 @@ def report(worn, rows, known, conditions="", sometimes="", uptime=UPTIME, max_pr
 
 
 def value(engine, xml, market, conditions="", sometimes="", uptime=UPTIME, max_price=None):
-    worn, rows = rank(engine, xml, conditions, sometimes)
     try:
         known, problem = market.ninja(), ""
     except MarketError as error:
         known, problem = {}, "\nNo prices: %s" % error
+    worn, rows = rank(engine, xml, conditions, sometimes, known, max_price)
     return report(worn, rows, known, conditions, sometimes, uptime, max_price) + problem
 
 

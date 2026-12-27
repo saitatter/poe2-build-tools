@@ -2,8 +2,7 @@
 -- Lines: "base", passiveNumbers()   "gem", group's first gem, gem, level, quality, passiveNumbers(), what the quality does
 prepare()
 local function numbers()
-  build.buildFlag = true
-  return passiveNumbers(recalc())
+  return passiveNumbers((quick()))
 end
 out("base\t" .. numbers())
 for _, group in ipairs(build.skillsTab.socketGroupList) do

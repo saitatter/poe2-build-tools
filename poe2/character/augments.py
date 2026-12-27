@@ -44,9 +44,9 @@ def report(slot, sockets, rows, known, conditions="", max_price=None, most=10):
         here = [r for r in affordable if r["socket"] == socket]
         now = sockets[socket - 1]
         lines.append("In the empty socket:" if now == "None" else "In place of %s (change against now):" % now)
-        good = sorted((r for r in here if not r["broken"]), key=lambda r: -r["score"])[:most]
+        good = sorted((r for r in here if not r["broken"]), key=lambda r: (-r["score"], r["name"]))[:most]
         lines += [show(r) for r in good] or ["  nothing in this price range"]
-        strong = sorted((r for r in here if r["broken"] and r["score"] > 1), key=lambda r: -r["score"])[:3]
+        strong = sorted((r for r in here if r["broken"] and r["score"] > 1), key=lambda r: (-r["score"], r["name"]))[:3]
         lines += [show(r) for r in strong]
     silent = sorted({r["name"]: r for r in affordable if r["unread"] and abs(r["score"]) < 0.1 and price(r) is not None}.values(),
                     key=lambda r: price(r))[:15]

@@ -40,10 +40,10 @@ def report(head, rows, conditions=""):
         r[3], " / ".join("%+.1f%%" % d for d in r[1]), r[2], r[0], " | %d attribute points short: it could not be worn" % r[4] if r[4] > 0 else "")
     _, enchant, socket, reroll = expected(rows)
     lines = ["%s in %s" % (head["name"], head["slot"]), "Corrupted enchantments (one at random, middle roll):"]
-    lines += [show(r) for r in sorted(rows["enchant"], key=lambda r: -r[3])] or ["  none known for this base"]
+    lines += [show(r) for r in sorted(rows["enchant"], key=lambda r: (-r[3], r[0]))] or ["  none known for this base"]
     lines += ["One more socket:"] + ([show(r) for r in rows["socket"]] or ["  not measured: the item has no sockets, or no augment was given"])
     lines += ["1 to 3 modifiers replaced at random. What each one is worth now (change if it goes):"]
-    lines += [show(r) for r in sorted(rows["without"], key=lambda r: r[3])]
+    lines += [show(r) for r in sorted(rows["without"], key=lambda r: (r[3], r[0]))]
     lines += ["Average score: enchantment %+.1f, socket %+.1f, modifiers replaced about %+.1f (two lost, nothing counted for the new ones)." % (
         enchant, socket, reroll), "All outcomes together: about %+.1f. %s" % (ODDS * (enchant + socket + reroll), ODDS_NOTE),
         "It cannot be undone, orbs and essences do not work on a corrupted item, and it usually sells for less: compare with price_item.",

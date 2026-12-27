@@ -61,6 +61,11 @@ def quick(first):
     again, _ = tool("stats", {}, show=False)
     check("item comparisons leave the build unchanged", again == first)
 
+    done = subprocess.run([sys.executable, "-m", "poe2.core.pob_eval", os.path.join(HERE, "lua", "same_numbers.lua"), builds.build_path(),
+                           "skill=" + config.SKILLS[0], "off=" + config.DISABLED, "boss=Pinnacle"], cwd=ROOT, capture_output=True, encoding="utf-8")
+    print(done.stdout + done.stderr)
+    check("the quick calculation gives PoB's own numbers", " compared, 0 different" in done.stdout)
+
     text, error = tool("stats", {"build": "does not exist"}, show=False)
     check("missing build is reported", error)
     text, error = tool("rebuild_guide", {}, show=False)

@@ -20,7 +20,7 @@ local rows = {
   { "Move speed mod", "EffectiveMovementSpeedMod" },
 }
 local function snapshot()
-  local o, s = recalc(), {}
+  local s, o = {}, quick()
   for _, row in ipairs(rows) do s[row[2]] = o[row[2]] or 0 end
   for _, a in ipairs({ "ReqStr", "ReqDex", "ReqInt", "FireResist", "ColdResist", "LightningResist" }) do s[a] = o[a] or 0 end
   return s

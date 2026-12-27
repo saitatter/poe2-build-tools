@@ -4,8 +4,8 @@
 prepare()
 local slot = build.itemsTab.slots[ARGS.slot]
 local function measure(index)
-  local numbers = buildNumbers()
-  local o = build.calcsTab.mainOutput
+  local o = quick()
+  local numbers = buildNumbers(o)
   local extra = {}
   for _, a in ipairs({ "Str", "Dex", "Int" }) do extra[#extra + 1] = (o[a] or 0) - neededAttribute(o, a) end
   for _, r in ipairs({ "Fire", "Cold", "Lightning" }) do extra[#extra + 1] = o[r .. "ResistTotal"] or o[r .. "Resist"] or 0 end

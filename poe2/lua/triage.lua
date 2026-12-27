@@ -4,7 +4,7 @@ prepare()
 local order = itemSlots()
 
 local function snapshot()
-  local o = recalc()
+  local o = quick()
   local s = { dps = o.CombinedDPS or 0, ehp = o.TotalEHP or 0, spirit = o.SpiritUnreserved or 0,
     Fire = o.FireResist, Cold = o.ColdResist, Lightning = o.LightningResist }
   for _, a in ipairs({ "Str", "Dex", "Int" }) do s["short" .. a] = math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end

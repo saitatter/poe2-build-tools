@@ -171,14 +171,23 @@ class Bench:
             self.top[mod.group] = max(mod.level, self.top.get(mod.group, 0))
 
     def room(self, mods, side):
-        return self.limit - sum(m.side == side for m in mods)
+        room = self.limit
+        for m in mods:
+            room -= m.side == side
+        return room
 
     def choices(self, mods, minimum=0, only=None):
         """(modifiers that can be added, their cumulative weights). A group below the minimum keeps its highest tier."""
-        full = tuple(side for side in ("Prefix", "Suffix") if self.room(mods, side) <= 0 or only not in (None, side))
-        key = (full, frozenset(m.group for m in mods), minimum)
+        prefixes, taken = 0, []  # this runs millions of times in a search
+        for m in mods:
+            prefixes += m.side == "Prefix"
+            taken.append(m.group)
+        no_prefix = prefixes >= self.limit or only == "Suffix"
+        no_suffix = len(mods) - prefixes >= self.limit or only == "Prefix"
+        key = (no_prefix, no_suffix, minimum, frozenset(taken))
         if key not in self._drawn:
-            fit = [m for m in self.pool if m.side not in full and m.group not in key[1] and m.weight > 0
+            full = {side for side, no in (("Prefix", no_prefix), ("Suffix", no_suffix)) if no}
+            fit = [m for m in self.pool if m.side not in full and m.group not in key[3] and m.weight > 0
                    and (m.level >= minimum or m.level == self.top[m.group])]
             self._drawn[key] = fit, list(itertools.accumulate(m.weight for m in fit))
         return self._drawn[key]

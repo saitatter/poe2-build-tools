@@ -26,7 +26,7 @@ def _passives(engine, xml, known, budget, asked):
 
 
 def _instill(engine, xml, known, budget, asked):
-    worn, rows = instills.rank(engine, xml, asked["conditions"], asked["sometimes"])
+    worn, rows = instills.rank(engine, xml, asked["conditions"], asked["sometimes"], known, budget)
     score = lambda r: average(r["damage"], asked["uptime"]) + config.EHP_WEIGHT * r["ehp"]
     now = next((r for r in rows if r["name"] == worn), None)
     old = (score(now), average(now["damage"], asked["uptime"]), now["ehp"]) if now else (0.0, 0.0, 0.0)

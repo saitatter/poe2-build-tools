@@ -29,7 +29,7 @@ for _, gem in pairs(data.gems) do
         gemId = gem.id, skillId = e.id, enableGlobal1 = true, enableGlobal2 = true } } }
       build.skillsTab:ProcessSocketGroup(group)
       groups[#groups + 1] = group
-      local o = recalc()
+      local o = quick()
       -- PoB adds groups of its own after it (Thorns), so the last one is not always this one
       for n = #groups, 1, -1 do
         if groups[n] == group then table.remove(groups, n) end

@@ -6,7 +6,7 @@ is lost. Plans are grown step by step on simulated items, the promising ones are
 Rules (sources in crafting-knowledge.md): a bone on a full item removes a random modifier, of one side only with a
 Necromancy omen; one of three revealed modifiers is chosen; an item holds one desecrated and one essence modifier.
 """
-import collections, itertools
+import collections, heapq, itertools
 
 LORDS = {"ulaman": "Omen of the Sovereign", "amanamu": "Omen of the Liege", "kurgal": "Omen of the Blackblooded"}
 SIDES = {"Prefix": "Sinistral", "Suffix": "Dextral"}
@@ -17,6 +17,7 @@ BONES = {"Jewel": "Cranium", "Amulet": "Collarbone", "Ring": "Collarbone", "Belt
 METALS = {"Jawbone": ("Crimson Iron", "Sanguine Iron", "Sovereign Iron"), "Rib": ("Scarlet Hide", "Incurable Hide", "Undying Hide"),
           "Collarbone": ("Vermilion Gold", "Auric Gold", "Eternal Gold")}
 PARTICLES, WIDTH, LENGTH, FINAL = 150, 16, 5, 4000
+LEAST = 0.01  # a plan that works less often is not worth naming
 LOST = -1000.0
 
 # act(mods) -> new modifiers, or None when the step cannot be used on them
@@ -232,57 +233,78 @@ def judge_plan(steps, tools, start, goal, prize, runs):
     return Plan(steps[:used], limits[:used], [n / len(rest) for n in reach[:used]], len(wins) / len(rest), cost / len(rest), lost / len(rest), wins)
 
 
+def race(plans, judge, values, runs, keep):
+    """The plans judged with this many runs, without spending them on the weak ones: all get an eighth of the runs, the best by
+    any of the values (higher is better) half, and the best of those all of them. keep: how many stay per value at the end."""
+    for part in (8, 2):
+        if len(plans) > keep:
+            judged, plans = [judge(steps, runs // part) for steps in plans], {}
+            for value in values:
+                for plan in sorted(judged, key=value, reverse=True)[:keep * part // 2]:
+                    plans[tuple(s.name for s in plan.steps)] = plan.steps
+            plans = list(plans.values())
+    return [judge(steps, runs) for steps in plans]
+
+
 def search(tools, goal, budget):
     """The best plans, highest chance first, each cheaper than the one before."""
     good, start = tools.judge.good(goal), tools.item["mods"]
     steps, floor = tools.every(budget), tools.worth(start) - 15
+    worth, lost = tools.worth, LOST
+
+    def grow(plan, first, last):
+        """More of the runs of one plan: the items, which go on, how many used the last step, sums of success and score."""
+        (_, items, _, going), step, results, active, used, wins, hope = plan
+        for mods, on in zip(items[first:last], going[first:last]):
+            after = step.act(mods) if on else None
+            if after is not None:
+                mods, used = after, used + 1
+            score, won = worth(mods), good(mods)
+            results.append(mods)
+            active.append(on and not won and score != lost)
+            wins += won
+            hope += max(floor, min(goal, score))
+        return plan[0], step, results, active, used, wins, hope
+
+    def best(grown, most):
+        """The best for several prices of one point of score, so that cheap and expensive plans both survive."""
+        kept = {}
+        spent = lambda g: g[0][2] + g[1].cost * g[4] / len(g[2])
+        for rate in (0.0, 0.005, 0.02, 0.08):
+            for value in (lambda g: g[6] / len(g[2]), lambda g: 100 * g[5] / len(g[2])):
+                for g in heapq.nsmallest(most, grown, key=lambda g: rate * spent(g) - value(g)):
+                    kept.setdefault(tuple(s.name for s in g[0][0] + (g[1],)), g)
+        return list(kept.values())
     beam, candidates = [((), [start] * PARTICLES, 0.0, (True,) * PARTICLES)], []
     for _ in range(LENGTH):
-        grown = []
-        for done, items, cost, going in beam:
-            for step in steps:
-                results, used, active = [], 0, []
-                for mods, on in zip(items, going):
-                    after = step.act(mods) if on else None
-                    used += after is not None
-                    mods = mods if after is None else after
-                    results.append(mods)
-                    active.append(on and not good(mods) and tools.worth(mods) != LOST)
-                total = cost + step.cost * used / PARTICLES
-                if used < PARTICLES * 0.02 or total > budget:
-                    continue
-                chance = sum(map(good, results)) / PARTICLES
-                hope = sum(max(floor, min(goal, tools.worth(m))) for m in results) / PARTICLES
-                grown.append((done + (step,), results, total, tuple(active), chance, hope))
-        candidates += [(g[4], g[2], g[0]) for g in grown if g[4]]
-        # kept: the best for several prices of one point of score, so that cheap and expensive plans both survive
-        beam, seen = [], set()
-        for rate in (0.0, 0.005, 0.02, 0.08):
-            for value in (lambda g: g[5], lambda g: g[4] * 100):
-                for g in sorted(grown, key=lambda g: rate * g[2] - value(g))[:WIDTH // 2 + 1]:
-                    names = tuple(s.name for s in g[0])
-                    if names not in seen:
-                        seen.add(names)
-                        beam.append(g[:4])
+        # every step gets a few runs, only the promising ones get the rest
+        few = PARTICLES // 5
+        grown = [g for g in (grow((plan, step, [], [], 0, 0, 0.0), 0, few) for plan in beam for step in steps) if g[4]]
+        grown = [grow(g, few, PARTICLES) for g in best(grown, 2 * WIDTH)]
+        grown = [g for g in grown if g[4] >= PARTICLES * 0.02 and g[0][2] + g[1].cost * g[4] / PARTICLES <= budget]
+        plan = lambda g: (g[0][0] + (g[1],), g[2], g[0][2] + g[1].cost * g[4] / PARTICLES, g[3])
+        candidates += [(g[5] / PARTICLES, plan(g)[2], plan(g)[0]) for g in grown if g[5]]
+        beam = [plan(g) for g in best(grown, WIDTH // 2 + 1)]
     # the promising ones again, with gates and more runs
     chosen = {}
     for share in (0.05, 0.15, 0.4, 1.0):
         fit = [c for c in candidates if c[1] <= budget * share]
         for c in sorted(fit, key=lambda c: (-c[0], c[1]))[:20] + sorted(fit, key=lambda c: c[1] / c[0])[:20]:
             chosen[tuple(s.name for s in c[2])] = c[2]
-    plans = [judge_plan(s, tools, start, goal, budget, FINAL // 5) for s in chosen.values()]
+    value = lambda p: p.chance * budget - p.cost
+    values = value, lambda p: (p.chance, -p.cost), lambda p: -p.cost / max(p.chance, 0.01)
+    plans = race(list(chosen.values()), lambda steps, runs: judge_plan(steps, tools, start, goal, budget, runs), values, FINAL // 5, 8)
     if not plans:
         return []
-    value = lambda p: p.chance * budget - p.cost
-    picked = [max(plans, key=value), max(plans, key=lambda p: (p.chance, -p.cost)), min(plans, key=lambda p: p.cost / max(p.chance, 0.01))]
-    picked = {tuple(s.name for s in p.steps): p for p in picked if p.chance}
+    picked = [max(plans, key=v) for v in values]
+    picked = {tuple(s.name for s in p.steps): p for p in picked if p.chance >= LEAST}
     return sorted((judge_plan(p.steps, tools, start, goal, budget, FINAL) for p in picked.values()), key=value, reverse=True)
 
 
 def report(plans, start, goal, budget, confirmed):
     title = "Plans of up to %d steps with every orb, omen, essence, bone and reforging material" % LENGTH
     if not plans:
-        return ["%s, up to %g ex: none reaches the goal." % (title, budget)]
+        return ["%s, up to %g ex: none reaches the goal in %.0f%% of the tries or more." % (title, budget, LEAST * 100)]
     lines = ["%s, if reaching the goal is worth %g ex to you (best first)." % (title, budget),
              "Stop when the goal is reached (score %+g), when something needed is lost, or below the score a step asks for:" % goal]
     for number, plan in enumerate(plans):

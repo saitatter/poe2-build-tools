@@ -2,7 +2,7 @@ prepare()
 local slot = build.itemsTab.slots["Weapon 1"]
 local function measure()
   build.buildFlag = true
-  local o = recalc()
+  local o = quick()
   return string.format("%.1f\t%.1f\t%.0f", o.CombinedDPS or 0, o.TotalEHP or 0,
     math.max(0, (o.ReqDex or 0) - (o.Dex or 0)))
 end

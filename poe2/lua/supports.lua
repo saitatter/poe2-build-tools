@@ -56,10 +56,10 @@ local function evaluate(list)
   end
   group.gemList = gems
   build.skillsTab:ProcessSocketGroup(group)
-  local o = recalc()
+  local o, env = quick()
   evals = evals + 1
   local applied = {}
-  for _, e in ipairs(build.calcsTab.mainEnv.player.mainSkill.effectList) do applied[e.grantedEffect] = true end
+  for _, e in ipairs(env.player.mainSkill.effectList) do applied[e.grantedEffect] = true end
   local all = true
   for _, gemData in ipairs(list) do all = all and applied[gemData.grantedEffect] or false end
   local r = { dps = o.CombinedDPS or o.TotalDPS or 0, hit = o.TotalDPS or 0, cost = o.ManaCost or 0, speed = o.Speed or 0, applies = all, list = list }

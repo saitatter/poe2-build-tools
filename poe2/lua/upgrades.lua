@@ -45,8 +45,7 @@ for _, name in ipairs(names) do
     if ask[2] == name and (ask[3] > 0 or ask[4] > 0 or ask[5] > 0) then
       if not bare then
         build.itemsTab.slots[name]:SetSelItemId(0)
-        build.buildFlag = true
-        bare = recalc()
+        bare = quick()
         bare = { bare.Str or 0, bare.Dex or 0, bare.Int or 0 }
       end
       local short = math.max(0, ask[3] - bare[1]) + math.max(0, ask[4] - bare[2]) + math.max(0, ask[5] - bare[3])
