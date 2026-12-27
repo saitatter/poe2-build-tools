@@ -33,6 +33,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `passive_swaps` | notables near your tree, a plan for the next points, and swaps of points already spent |
 | `instill_value` | notables to instill on the amulet: gain, price, and how often their condition must hold |
 | `augment_value` | runes and soul cores for a slot, with price |
+| `craft_odds` | is a Rare worth crafting on: what to keep, odds, cost and when to stop (rough, community weights) |
 | `spirit_options` | heralds and buffs the free spirit allows |
 | `simulate_set` | a later stage of the guide with your gear or found items: gain, price and what is missing |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
@@ -51,7 +52,8 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | "Is it time to switch to the mana version?" | `simulate_set` |
 | "Did I miss anything in the campaign?" | `campaign_rewards` |
 | "How much is a Djinn Barya?" | `search_item` |
-| "What would crafting this cost?" | `prices` |
+| "Should I craft on this item?" | `craft_odds`, then `find_upgrades` to compare with buying |
+| "What does this currency cost?" | `prices` |
 
 ## Command line
 - `python scripts/find_upgrades.py boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
@@ -61,6 +63,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 - `python scripts/passives.py --swaps --points 5` - swaps and a plan for the whole tree
 - `python scripts/instills.py --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
 - `python scripts/augments.py helmet`, `python scripts/spirit.py --spirit 30`
+- `python scripts/crafting.py item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+C text
 - `python scripts/simulate.py --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
 - `python scripts/search_item.py "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
 - `python scripts/pob_sync.py` - import your character into PoB without opening it

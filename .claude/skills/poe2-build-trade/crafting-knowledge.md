@@ -11,6 +11,7 @@ third-party guides, because the notes list only what changed. Check the in-game 
 | Essence results per slot (82 entries) | PoB `Data/Essence.lua` |
 | Desecrated, corrupted, rune modifiers | PoB `Data/ModVeiled.lua`, `ModCorrupted.lua`, `ModRunes.lua` |
 | Spawn weights (estimates) | `https://hiddenstat.gg/poe2/modifiers/<slug>` (bows, quivers, rings, amulets, belts, body-armour[/int], helmets, gloves, boots, jewels/<colour>) |
+| Spawn weights used by `craft_odds` | `https://www.craftofexile.com/json/poe2/main/poec_data.json` (undocumented file of the site, kept 24 h in `data/`); no official API found. Prefixes of bows match hiddenstat exactly, some suffixes differ (2026-12-27) |
 | Prices | `prices` (poe.ninja), trade site |
 
 PoB is at `%APPDATA%\Path of Building Community (PoE2)`. Its `weightVal` is only 0/1 (can or cannot roll), not a

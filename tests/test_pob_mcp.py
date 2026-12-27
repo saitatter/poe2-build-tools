@@ -1,6 +1,6 @@
 """Talk to pob_mcp.py the way an MCP client does and check its answers.
 
-Usage: python test_pob_mcp.py [quick] [swaps] [instills] [supports]
+Usage: python test_pob_mcp.py [quick] [swaps] [instills] [supports] [craft]
 Without a name only the quick part runs. The others take up to a few minutes; start them in parallel.
 """
 import json, os, re, subprocess, sys, time
@@ -122,12 +122,23 @@ def instills(first):
     check("instills are ranked", not error and "Best up to 20 ex" in text)
 
 
+def craft(first):
+    bow = "Rarity: Rare\nTest Bow\nGemini Bow\n--------\nItem Level: 82\n--------\n%s"
+    text, error = tool("craft_odds", {"item": bow % "Adds 8 to 207 Lightning Damage (fractured)\n140% increased Physical Damage",
+                                      "spare_attributes": 200})
+    check("crafting odds are given", not error and "fractured, stays" in text and "Chaos Orb" in text and "When to stop" in text)
+    text, error = tool("craft_odds", {"item": bow % "140% increased Physical Damage\n--------\nCorrupted"})
+    check("a corrupted item is refused", error and "corrupted" in text)
+    text, error = tool("craft_odds", {"item": "Rarity: Magic\nGemini Bow\n--------\nItem Level: 82"})
+    check("a Magic item is refused", error and "not Rare" in text)
+
+
 def supports(first):
     text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
     check("supports search", "BEST 5 sockets" in text and not error)
 
 
-PARTS = {"quick": quick, "swaps": swaps, "instills": instills, "supports": supports}
+PARTS = {"quick": quick, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft}
 wanted = sys.argv[1:] or ["quick"]
 unknown = [name for name in wanted if name not in PARTS]
 if unknown:
@@ -135,7 +146,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("eighteen tools", len(call("tools/list")["result"]["tools"]) == 18)
+check("nineteen tools", len(call("tools/list")["result"]["tools"]) == 19)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

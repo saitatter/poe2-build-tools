@@ -3,7 +3,7 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import augments, builds, instills, measure, passives, pob_sync, report, simulate
+import augments, builds, config, crafting, instills, measure, passives, pob_sync, report, simulate
 
 failures = []
 
@@ -107,6 +107,50 @@ with tempfile.TemporaryDirectory() as folder:
 <ItemSet id="1"><Slot name="Amulet" itemId="1"/></ItemSet></Items></P>""")
     check("an import shows augments and the instilled notable", pob_sync.summary(path)[2] == {
         "Amulet": "Charm, Solar Amulet [Good Rune, Allocates Stormkeeper]"})
+
+# crafting
+check("sources that order a hybrid differently agree", crafting.template("(5-7)% increased Light Radius\x1f+(10-20) to Accuracy Rating")
+      == crafting.template("+# to Accuracy Rating, #% increased Light Radius"))
+check("the middle of a range", crafting.middle("Adds (1-10) to (157-197) Lightning Damage") == "Adds 6 to 177 Lightning Damage")
+AFFIXES = [("Prefix", "Phys", 60, "(135-154)% increased Physical Damage"), ("Prefix", "Phys", 46, "(110-134)% increased Physical Damage"),
+           ("Prefix", "Hybrid", 54, "(45-54)% increased Physical Damage\x1f+(98-123) to Accuracy Rating"),
+           ("Prefix", "Accuracy", 48, "+(168-236) to Accuracy Rating"), ("Suffix", "Dex", 44, "+(21-24) to Dexterity")]
+own = crafting.identify([("", "140% increased Physical Damage"), ("", "+183 to Accuracy Rating"), ("fractured", "+22 to Dexterity")], AFFIXES, 3)
+check("plain modifiers are recognised", [a[1:3] for a, _, _ in own] == [("Phys", 60), ("Accuracy", 48), ("Dex", 44)] and own[2][2] == "fractured")
+own = crafting.identify([("", "190% increased Physical Damage"), ("", "+110 to Accuracy Rating")], AFFIXES, 3)
+check("a sum of two modifiers is taken apart", sorted(a[1] for a, _, _ in own) == ["Hybrid", "Phys"] and sum(
+    int(line.split("%")[0]) for _, lines, _ in own for line in lines if "%" in line) == 190)
+own = crafting.identify([("", "+22 to Dexterity"), ("", "Something new 5")], AFFIXES, 3)
+check("an unknown modifier is kept as unknown", [a and a[1] for a, _, _ in own] == ["Dex", None])
+
+
+def rolls(side, group, level, weight, gain, fractured=False):
+    return crafting.Mod(side, group, level, weight, (group,), (gain,) * len(config.SKILLS) + (0.0,) * 9, fractured)
+
+
+pool = [rolls("Prefix", "A", 1, 100, 0.0), rolls("Prefix", "A", 60, 100, 0.2), rolls("Prefix", "B", 20, 100, 0.0), rolls("Suffix", "C", 1, 100, 0.1)]
+bench = crafting.Bench(pool, 1)
+kept = rolls("Prefix", "K", 1, 0, 0.0, True)
+check("a full side gets nothing more", bench.add([kept]) == [kept, pool[3]])
+check("Chaos never removes a fractured modifier", all(kept in bench.chaos([kept, pool[3]]) for _ in range(50)) and bench.chaos([kept]) == [kept])
+check("the least level leaves the highest tier of a low group", bench.choices([], 50)[0] == pool[1:])
+check("free places are filled", {m.side for m in bench.fill([])} == {"Prefix", "Suffix"})
+found = [(1, []), (3, []), (None, []), (None, [])]
+check("odds count successes and the orbs spent", crafting.odds(found, 3) == (0.5, 2.5) and crafting.odds(found, 2) == (0.25, 1.75))
+worn = [0.0] * (len(config.SKILLS) + 1) + [0, 4, 0, 90, 75, 60, 130, 5]
+judge = crafting.Judge(worn, worn)
+check("equal items score zero", judge.score(judge.total([])) == 0 and not judge.missing(worn))
+check("lost speed and resistance under the cap are named", judge.missing(worn[:-5] + [80, 70, 60, 120, 0]) == ["5 cold res", "10 movement speed"])
+check("spare attributes are allowed for", crafting.Judge(worn, worn, 20).missing(worn[:-7] + [-15] + worn[-6:]) == [])
+essence = rolls("Suffix", "E", 72, 0, 0.3)
+item = {"mods": [kept, pool[3]], "limit": 1}
+check("an essence on a full side needs the omen", crafting.essence_results(item, essence) == (True, [[kept, essence]]))
+SITE = {"mgroups": {"seq": [{"id_mgroup": "1", "name_mgroup": "Base"}, {"id_mgroup": "9", "name_mgroup": "Essence"}]},
+        "modifiers": {"seq": [{"id_modifier": i, "id_mgroup": g, "affix": "suffix", "name_modifier": "+# to Dexterity"} for i, g in (("5", "1"), ("6", "9"))]},
+        "basemods": {"20": ["5", "6"]}, "tiers": {i: {"20": [{"ilvl": "44", "weighting": w}]} for i, w in (("5", "1000"), ("6", "1"))},
+        "bitems": {"seq": [{"name_bitem": "Gemini Bow", "id_base": "20"}]}}
+check("only orb weights are read from the site", crafting.condense(SITE) == {
+    "bases": {"Gemini Bow": "20"}, "weights": {"20": {"suffix|# to dexterity|44": 1000.0}}})
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

@@ -169,6 +169,20 @@ function readItems(path)
   return texts
 end
 
+-- an item the way it would be worn: at least 20% quality (weapons, armour) and the augments of ARGS.runes in its sockets
+function finish(item)
+  if (item.base.weapon or item.base.armour) and not item.corrupted then item.quality = math.max(item.quality or 0, 20) end
+  local place = 0
+  for name in (ARGS.runes or ""):gmatch("[^,]+") do
+    name = name:match("^%s*(.-)%s*$")
+    assert(data.itemMods.Runes[name], "PoB knows no augment called " .. name)
+    place = place + 1
+    if place <= (item.itemSocketCount or 0) then item.runes[place] = name end
+  end
+  if place > 0 then item:UpdateRunes() end
+  item:BuildAndParseRaw()
+end
+
 -- modifiers of an item that PoB shows but does not calculate
 function unreadLines(item)
   local found = {}

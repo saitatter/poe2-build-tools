@@ -15,6 +15,8 @@
 - `passive_swaps` searches the whole tree near the build: a plan for the next points and swaps of points already spent.
 - `instill_value` ranks the notables to instill with their price and the uptime from which each beats the worn one.
 - `augment_value` ranks runes and soul cores per socket, `spirit_options` the persistent skills the free spirit allows.
+- `craft_odds` says which modifiers of a Rare to keep, the odds and cost to beat the worn item with Chaos Orbs and essences,
+  and when to stop. The odds use the community spawn weights of craftofexile.com.
 - `simulate_set` measures another guide stage with your own gear and found items and names what is still missing.
 - `stats` shows augments, empty sockets and the instilled notable, and `import_character` ends with it.
 - Conditions that hold part of the time can be given as `sometimes` with an `uptime`.

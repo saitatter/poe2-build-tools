@@ -53,13 +53,19 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 
 ## Headless PoB (no GUI, no screenshots)
 - Prefer the `pob` MCP server (`.mcp.json` -> `scripts/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
-  `instill_value`, `augment_value`, `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
-  Test with `python tests/test_pob_mcp.py [quick] [swaps] [instills] [supports]`.
+  `instill_value`, `augment_value`, `craft_odds`, `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
+  Test with `python tests/test_pob_mcp.py [quick] [swaps] [instills] [supports] [craft]`.
 - PoE2 has no stash API (developer docs, checked 2026-12-26: stash and public stash endpoints are PoE1 only; a PoE2 character returns equipment, skills and jewels, no inventory).
 - `python scripts/pob_eval.py <script.lua> <build.xml | code.txt> [key=value]` runs the installed engine; it writes nothing to PoB or user folders. `POB_DIR` points it at another copy.
 - Script names are looked up in `scripts/lua`. `stats.lua`: headline numbers, to compare with the in-game character sheet.
 - `supports.lua skill="Lightning Arrow" sockets=5 off=Barrage "exclude=Hit and Run,Ambrosia"`: best supports. Takes several minutes.
 - Read the results critically: `Barrage` enabled doubles DPS as if always active; extra projectiles/rods count as one (keep Multishot on Lightning Rod); support capacity is shared by all skills (run one skill at a time and check the combination).
+
+## Crafting on an item
+- Run `craft_odds` before advising Chaos Orbs or essences. Put the same `runes` in both items, and pass `spare_attributes` only when
+  the points really can be found elsewhere (say what that costs). Compare the cost per success with buying (`find_upgrades`).
+- Its odds rest on community spawn weights and an added-up PoB estimate: give rounded numbers, name them as estimates and quote
+  the "PoB check" line. It does not simulate omens with Chaos, desecration, reforging or fracturing.
 
 ## What PoB does not calculate (read the notes at the end of `stats`)
 - A zero is not a verdict. Triggers, explosions, pierce, ailment chance and buffs that grow in a fight show no gain: say
