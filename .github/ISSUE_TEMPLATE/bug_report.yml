@@ -18,6 +18,7 @@ body:
         - MCP server
         - Trade search
         - Triage
+        - Expedition planner
         - Path of Building import
         - Skill/docs
         - Release/CI

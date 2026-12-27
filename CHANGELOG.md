@@ -50,6 +50,8 @@
 - `triage_items` points at items that have a well paid combination or are one modifier short of it.
 - `find_upgrades` lists the strongest listings it does not offer and why, warns when copies of one item fill the search, and says how many
   attribute points are short while an item is being put on.
+- `python -m poe2.items.expedition` reads a screenshot of an Expedition and draws where to place the explosives for the most value;
+  `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
 ### Fixes
 - `craft_odds` counts resistances for EHP only up to 75%, so its odds are no longer too high for items with several resistances.

@@ -3,6 +3,7 @@
 | File | Needs |
 |---|---|
 | `test_market.py` | nothing; rate limits and pacing |
+| `test_expedition.py` | numpy, scipy and Pillow; the Expedition planner and its window |
 | `test_upgrades.py` | nothing; searches, set check, reports |
 | `test_tools.py` | nothing; comparisons, crafting, builds |
 | `test_pob_mcp.py` | Path of Building, your `config.json`, your build and `data/current_gear.txt` |
