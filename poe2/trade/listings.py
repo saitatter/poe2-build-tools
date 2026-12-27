@@ -74,16 +74,28 @@ def mods(item, field):
     return [clean(m if isinstance(m, str) else m.get("description", "")) for m in item.get(field, [])]
 
 
+def quality(item):
+    for prop in item.get("properties", []):
+        if "Quality" in clean(prop["name"]) and prop.get("values"):
+            return int(re.sub(r"\D", "", prop["values"][0][0]) or 0)
+    return 0
+
+
+def summary(entry):
+    """A listing in one line: price, name, quality, damage or defences as the site counts them, modifiers."""
+    item, price, known = entry["item"], entry["listing"]["price"], entry["item"].get("extended") or {}
+    numbers = ["%s %.0f" % (name, known[key]) for key, name in (("dps", "DPS"), ("es", "energy shield"), ("ev", "evasion"), ("ar", "armour")) if known.get(key)]
+    texts = [m for field in ("implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods") for m in mods(item, field)]
+    return "  %g %s | %s | quality %d%s | %s%s" % (price["amount"], price["currency"], " ".join(filter(None, [item.get("name"), item["typeLine"]])), quality(item),
+                                                 "".join(" | " + n for n in numbers), "; ".join(texts), " | corrupted" if item.get("corrupted") else "")
+
+
 def pob_text(item, named=False):
     """The listing as item text for PoB. named=True also gives the sockets and the names of the augments, so that they can be
     replaced; without it PoB only gets their modifiers."""
-    quality = 0
-    for prop in item.get("properties", []):
-        if "Quality" in clean(prop["name"]) and prop.get("values"):
-            quality = int(re.sub(r"\D", "", prop["values"][0][0]) or 0)
     rarity = item.get("rarity", "Rare")
     lines = ["Rarity: " + rarity, item.get("name") or item["typeLine"], item.get("baseType") or item["typeLine"],
-             "Quality: %d" % quality, "Item Level: %s" % item.get("ilvl", 80)]
+             "Quality: %d" % quality(item), "Item Level: %s" % item.get("ilvl", 80)]
     if named and item.get("sockets"):
         lines.append("Sockets: " + " ".join("S" for _ in item["sockets"]))
         inside = {s.get("socket", n): s.get("baseType") or s.get("typeLine") for n, s in enumerate(item.get("socketedItems", []))}

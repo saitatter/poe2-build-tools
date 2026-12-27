@@ -72,7 +72,7 @@ class Market:
         self.login = None   # trade_login.Login: sends searches and downloads with the PoB login
         self._locks = 0
         self._uniques = None
-        self._ninja = self._stats = self._ids = None
+        self._ninja = self._stats = self._ids = self._sources = None
         self._official = {}
         self.cache = self._load(CACHE)
 
@@ -377,6 +377,13 @@ class Market:
                 for g in self._get(TRADE + "/data/stats", policy="data")["result"] if g["id"] == "explicit"
                 for e in g["entries"]})
         return self._stats
+
+    def has_stat(self, stat):
+        """Whether the site has this modifier id; asking for an unknown one makes it refuse the search."""
+        if self._sources is None:
+            self._sources = set(self._cached("all stat ids", 168, lambda: [
+                e["id"] for g in self._get(TRADE + "/data/stats", policy="data")["result"] for e in g["entries"]]))
+        return stat in self._sources
 
     def filters(self, item):
         """(trade stat filters, mods that have no matching trade stat)."""

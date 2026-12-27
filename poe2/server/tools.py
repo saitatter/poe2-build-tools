@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 from poe2.core import builds, config, pob_engine
 from poe2.core.builds import build_path
+from poe2.trade.kinds import KINDS
 
 ROOT = config.ROOT
 
@@ -327,9 +328,9 @@ TOOLS = {
     "find_upgrades": (find_upgrades, "Search the trade site for one slot, for the modifiers PoB finds best on this character, "
                       "equip every listing found in PoB and return the best per price step, with links. Keeps "
                       "resistances, attributes, spirit, speed and charms; tries resistance runes in empty sockets. "
+                      "For rings it also tries two at once. Flasks and charms are listed, not ranked. "
                       "Read-only. Takes 1-5 minutes (paced requests); listings under 30 min old are reused.",
-                      schema({"slot": {"type": "string", "enum": ["helmet", "body", "gloves", "boots", "amulet", "ring",
-                                                                  "belt", "quiver", "bow", "jewel"]},
+                      schema({"slot": text_property("Kind of item: " + ", ".join(KINDS) + "; or the name of any base. Not needed with base"),
                               "max_price": {"type": "number", "description": "Highest price in exalted, default %d"
                                             % max(config.BUDGETS)},
                               "level": {"type": "integer", "description": "Highest required level, default the "
@@ -337,12 +338,12 @@ TOOLS = {
                               "fresh": {"type": "boolean", "description": "true = search again even if recent"},
                               "login": {"type": "boolean", "description": "true = search with the login made in PoB (one "
                                         "search by total value); default: trade_login in config.json"},
-                              "base": text_property("Only this base type, e.g. Kamasan Tiara"),
+                              "base": text_property("Only this base type, any the game has, e.g. Kamasan Tiara"),
                               "require": {"type": "array", "items": {"type": "string"}, "description": "Modifiers the "
                                           "item must have, as written on an item; the number is the least accepted"},
                               "min_es": {"type": "integer", "description": "Least energy shield on the item (armour)"},
                               "min_ev": {"type": "integer", "description": "Least evasion on the item (armour)"},
-                              "build": COMMON["build"]}, ["slot"])),
+                              "build": COMMON["build"]})),
     "check_set": (check_set, "Equip several items TOGETHER and report the total change and what breaks. Use before "
                   "recommending more than one purchase: find_upgrades measures every listing alone.",
                   schema({"items": {"type": "array", "items": {"type": "string"}, "description": "Each one: the name of a "

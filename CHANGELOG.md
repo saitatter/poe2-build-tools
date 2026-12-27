@@ -28,6 +28,9 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- `find_upgrades` searches any kind of item (35, from foci to charms) or any base by name, and tries rings two at a time. It replaces `find_bows`, `find_rings` and `find_flasks`.
+- Weapon searches start from the DPS of the worn weapon instead of fixed numbers.
+- A search for one base no longer replaces the saved results of the whole slot.
 - Path of Building calculations take a third of the time or less, with the same numbers; `best_supports` went from about 120 to 15 seconds and `what_next` from 80 to 18.
 - A calculation that was already made for the same build is answered from `data/pob_cache` (kept 3 days).
 - `instill_value` with a highest price no longer measures notables that cost more.

@@ -140,9 +140,10 @@ Start with `what_next` (after `import_character`): everything in one list, the b
   Refresh the build first (`import_character`). Tries resistance runes in empty sockets; checks charm slots and speed. Listings under 30 min old are reused.
   Several slots in one command end with a summary of what to buy first. Do not run two searches at once.
 - League, character, build, skills and budgets live in `config.json`.
-- `poe2/trade/find_bows.py` and `poe2/trade/find_rings.py` search the trade site and rank by PoB (read-only, instant buyout).
-  `find_rings.py` keeps capped resistances and attributes (`--min-dex` for a bow still to be bought).
-- `python -m poe2.trade.find_flasks [--replay]`: flasks and charms. PoB's DPS ignores them, so compare amount, charges per second and the
+- `find_upgrades` takes any kind of item (`poe2/trade/kinds.py`) or any base name. Weapons are searched from the DPS of the worn one. Rings are
+  also tried two at a time. For an item that is bought but not worn yet use `wear_items` and `build=working`. What the skills in
+  `config.json` cannot use is listed as NOT RANKED: do not call such listings upgrades.
+- Flasks and charms (`charm`, `life flask`, `mana flask` or a base) are listed, not ranked. PoB's DPS ignores them, so compare amount, charges per second and the
   charm's effect (a resistance charm is wasted when that resistance is already capped).
 
 ## Ideas to improve (agentic trading / planning)

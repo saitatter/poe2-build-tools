@@ -84,8 +84,10 @@ def quick(first):
     check("triage without network", not error and "Item triage (2)" in text)
     check("items passed as text leave the saved report alone",
           (open(report, "rb").read() if os.path.exists(report) else None) == before)
+    text, error = tool("find_upgrades", {"slot": "ring", "base": "Gemini Bow"})
+    check("a base of another kind is refused", error and "is a bow" in text)
     text, error = tool("find_upgrades", {"slot": "nose"})
-    check("unknown slot is reported", error and "unknown slot" in text)
+    check("unknown slot is reported", error and "not a base type" in text)
     text, error = tool("compare_item", {"item": "Rarity: Rare\nTest Jewel\nEmerald\n--------\nItem Level: 80\n--------\n"
                                                 "15% increased Attack Damage"})
     check("jewels are compared in the tree sockets", not error and "== in Jewel" in text)

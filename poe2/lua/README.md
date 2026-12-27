@@ -8,7 +8,7 @@ returns a line. The comment at the top of each file lists its arguments and the 
 |---|---|
 | core | `stats`, `item`, `supports`, `upgrades` |
 | character | `sync`, `nodes`, `combos`, `campaign`, `instills`, `augments`, `spirit`, `fit_attributes`, `gems`, `requirements`, `together`, `wear` |
-| trade | `mods`, `set`, `bows`, `rings`, `flasks`, `trade`, `login` |
+| trade | `mods`, `set`, `bases`, `pairs`, `flasks`, `trade`, `login` |
 | crafting | `craft`, `craft_measure`, `corruption` |
 | items | `triage` |
 

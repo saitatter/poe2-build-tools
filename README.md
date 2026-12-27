@@ -22,7 +22,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 |---|---|
 | `stats` | life, resistances, attributes, DPS |
 | `import_character` | refresh the build from your live character (old file is backed up) |
-| `find_upgrades` | search the trade site for one slot and rank listings in PoB, with links |
+| `find_upgrades` | search the trade site for any kind of item or any base and rank listings in PoB, with links |
 | `compare_item` | what changes if you equip an item |
 | `check_set` | equip several items together: total change and what breaks |
 | `passive_value` | weakest allocated passives and best guide passives, per point |
@@ -68,7 +68,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 
 ## Command line
 Run these in the project folder. [poe2/README.md](poe2/README.md) says where everything is.
-- `python -m poe2.trade.find_upgrades boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
+- `python -m poe2.trade.find_upgrades boots "Breach Ring"` - upgrades for slots, kinds of items (`focus`, `crossbow`, `charm`) or bases; `--base`, `--require`, `--min-es` and
   `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
 - `python -m poe2.crafting.sell_plan ITEM.txt` - sell now or improve first; `--max-cost` limits the spending
 - `python -m poe2.trade.combos Rings --refresh 20` - prices of the combinations of a class; `--learn` looks for new ones
@@ -82,7 +82,6 @@ Run these in the project folder. [poe2/README.md](poe2/README.md) says where eve
 - `python -m poe2.trade.search_item "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
 - `python -m poe2.character.pob_sync` - import your character into PoB without opening it
 - `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
-- `poe2/trade/find_bows.py`, `find_rings.py`, `find_flasks.py` (same folder) - more specific searches
 - `poe2/trade/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
 
 ## Searching with your login

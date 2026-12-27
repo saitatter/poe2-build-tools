@@ -322,8 +322,8 @@ class PobError(Exception):
 
 # Scripts that only calculate: the same build, arguments and PoB give the same answer, so it is kept for a few days. Never add one
 # that writes a file, reads the network or logs in.
-PURE = {name + ".lua" for name in ("augments", "campaign", "combos", "corruption", "craft", "craft_measure", "gems", "instills", "item",
-                                   "nodes", "requirements", "set", "spirit", "stats", "supports", "together", "triage", "upgrades")}
+PURE = {name + ".lua" for name in ("augments", "bases", "campaign", "combos", "corruption", "craft", "craft_measure", "gems", "instills", "item",
+                                   "nodes", "pairs", "requirements", "set", "spirit", "stats", "supports", "together", "triage", "upgrades")}
 ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
 KEPT = 3 * 24 * 3600
 

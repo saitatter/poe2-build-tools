@@ -3,7 +3,7 @@ Usage: python test_upgrades.py"""
 import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.trade import check_set, find_upgrades as fu, listings, price_item, report
+from poe2.trade import check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches
 from poe2.character import passives
 from poe2.trade.market import MarketError, RateLimited
 
@@ -40,26 +40,26 @@ needs = {"res": 40, "spirit": 0, "base": "Covert Hood", "have": {"str": 45, "dex
          "low": {"lightning": 21}, "attribute": None}
 
 # resistances under the cap must be brought back by the replacement
-found = fu.queries("helmet", [LIFE, CRIT, PROJ], needs, 81, [20, 150])
+found = searches.queries("helmet", [LIFE, CRIT, PROJ], needs, 81, [20, 150])
 must = {f["id"]: f["value"]["min"] for f in found[0][1]["stats"][0]["filters"] if "value" in f}
 check("a low resistance has its own minimum, less one rune", must["pseudo.pseudo_total_lightning_resistance"] == 3)
-check("the total resistance is asked for too", must[fu.RES] == 22)
+check("the total resistance is asked for too", must[searches.RES] == 22)
 check("attribute limits come from the character", found[0][1]["filters"]["req_filters"]["filters"]["int"] == {"max": 67})
 
-wide = fu.restrict(found, {"min_es": 30, "min_ev": 100}, FakeMarket(), "Helmets")
+wide = searches.restrict(found, {"min_es": 30, "min_ev": 100}, FakeMarket(), "Helmets")
 check("hybrid armour is not asked for three other modifiers", all(len(q["stats"]) == 1 for _, q, _ in wide))
 check("hybrid armour is sorted by its defences", [s for _, _, s in wide] == [{"price": "asc"}, {"es": "desc"}, {"ev": "desc"}])
 check("the armour filter is set", wide[0][1]["filters"]["equipment_filters"]["filters"] == {"es": {"min": 30}, "ev": {"min": 100}})
 check("the widest budget is used", wide[0][1]["filters"]["trade_filters"]["filters"]["price"]["max"] == 150)
-based = fu.restrict(found, {"base": "Kamasan Tiara", "require": ["3% increased Attack Speed"]}, FakeMarket(), "Helmets")
+based = searches.restrict(found, {"base": "Kamasan Tiara", "require": ["3% increased Attack Speed"]}, FakeMarket(), "Helmets")
 check("a base replaces the attribute limits", all(q["type"] == "Kamasan Tiara" and set(q["filters"]["req_filters"]["filters"]) == {"lvl"}
                                                   for _, q, _ in based))
 check("a required modifier keeps its number", {"id": "explicit.increased Attack Speed", "value": {"min": 3.0}}
       in based[-1][1]["stats"][0]["filters"])
 check("the original searches are not changed", "type" not in found[0][1] and "int" in found[0][1]["filters"]["req_filters"]["filters"])
-check("no options change nothing", fu.restrict(found, {"base": None}, FakeMarket(), "Helmets") is found)
+check("no options change nothing", searches.restrict(found, {"base": None}, FakeMarket(), "Helmets") is found)
 check("an unknown modifier is reported", "nonsense" in error_of(
-    lambda: fu.restrict(found, {"require": ["5% nonsense"]}, FakeMarket(), "Helmets")))
+    lambda: searches.restrict(found, {"require": ["5% nonsense"]}, FakeMarket(), "Helmets")))
 check("energy shield on a ring is refused", "armour" in error_of(
     lambda: fu.rank(None, b"", "ring", options={"min_es": 5})))
 
@@ -68,24 +68,24 @@ check("of two rings the one giving less resistance sets the minimum", fu.least_n
     {(0, "Ring 1"): res(75, 75), (1, "Ring 1"): res(40, 75), (0, "Ring 2"): res(75, 75), (1, "Ring 2"): res(75, 70)},
     {"Ring 1": 0, "Ring 2": 0}) == "Ring 2")
 
-jewels = fu.queries("jewel", [SPEED, PROJ, CRIT, ("x", "explicit.weak", 0.1, 0.2)], needs, 81, [20, 150, 1000])
+jewels = searches.queries("jewel", [SPEED, PROJ, CRIT, ("x", "explicit.weak", 0.1, 0.2)], needs, 81, [20, 150, 1000])
 check("jewels need three useful modifiers of any size", jewels[0][1]["stats"][1]["value"] == {"min": 3}
       and jewels[0][1]["stats"][1]["filters"] == [{"id": i} for i in ("explicit.speed", "explicit.proj", "explicit.crit")])
 check("jewels take five searches", len(jewels) == 5)
 
 full = [("+2 to Level of all Projectile Skills", "explicit.level", 5.2, 10.4)] + [
     ("m%d" % n, "explicit.m%d" % n, 0.1, 1.0) for n in range(60)]
-query = fu.weighted_query("gloves", full, 30.0, needs, 81, 150)
+query = searches.weighted_query("gloves", full, 30.0, needs, 81, 150)
 check("the weighted search stays within the site's limit", 54 + 4 * sum(len(g["filters"]) for g in query["stats"]) + 14 <= 200)
-check("it still asks for the resistances needed", query["stats"][1]["filters"] == fu.required("gloves", needs))
+check("it still asks for the resistances needed", query["stats"][1]["filters"] == searches.required("gloves", needs))
 check("half of the worn item's value is the least", query["stats"][0]["value"] == {"min": 15.0})
-_, cut, _ = fu.restrict([("w", query, {})], {"base": "Fine Bracers", "require": ["3% increased Attack Speed"], "min_es": 5},
+_, cut, _ = searches.restrict([("w", query, {})], {"base": "Fine Bracers", "require": ["3% increased Attack Speed"], "min_es": 5},
                         FakeMarket(), "Gloves", wide=False)[0]
 check("options make room among the weights", cut["stats"][1]["filters"][-1]["value"] == {"min": 3.0}
-      and sum(len(g["filters"]) for g in cut["stats"]) + 2 <= fu.WEIGHTED_MODS)
-missed = fu.overlooked("gloves", full, [SPEED], needs, 81, 150)
+      and sum(len(g["filters"]) for g in cut["stats"]) + 2 <= searches.WEIGHTED_MODS)
+missed = searches.overlooked("gloves", full, [SPEED], needs, 81, 150)
 check("a strong modifier missing from the common list gets its own search", missed[0][2] == {"stat.explicit.level": "desc"})
-check("a weak one does not", fu.overlooked("gloves", full[1:], [SPEED], needs, 81, 150) == [])
+check("a weak one does not", searches.overlooked("gloves", full[1:], [SPEED], needs, 81, 150) == [])
 
 
 def row(price, score, damage, slot="Jewel 1", index=1):
@@ -155,9 +155,68 @@ failed, market = [], Refusing(0, 600)
 listings.search(market, three, quiet, failed)
 check("without patience the search stops and names what is missing", failed == ["b", "c"] and market.sent == 2)
 
-asked = fu.rare_only(fu.queries("bow", [], None, 80, [100]))
+asked = searches.rare_only(searches.weapon_queries("bow", [], (0, 0), 80, [100]))
 check("copies of one unique bow cannot fill the search", asked and all(
     q["filters"]["type_filters"]["filters"]["rarity"] == {"option": "nonunique"} for _, q, _ in asked))
+
+# every kind of item and base
+check("every kind has its own name on the trade site", len({k.category for k in kinds.KINDS.values()}) == len(kinds.KINDS))
+check("a base is found with its kind", kinds.of_base([["Breach Ring", "Ring", "", "40"]], "breach ring") == ("ring", "Breach Ring"))
+check("life and mana flasks are told apart", kinds.of_base([["Ultimate Mana Flask", "Flask", "Mana", "60"]], "x") == ("mana flask", "Ultimate Mana Flask"))
+check("an unknown base is reported", "search_item" in error_of(lambda: kinds.of_base([], "Djinn Barya")))
+check("a search for one base has its own file", [os.path.basename(fu.saved_file("life flask", {"base": b})) for b in (None, "Ultimate Life Flask")]
+      == ["upgrades_life_flask.json", "upgrades_life_flask_ultimate_life_flask.json"])
+plain = searches.plain_queries("crossbow", 80, [50, 500])
+check("what the build cannot use is listed: weapons by damage, the rest by price", [s for _, _, s in plain] == [{"dps": "desc"}] * 2
+      and [s for _, _, s in searches.plain_queries("focus", 80, [50, 500])] == [{"price": "asc"}])
+sold = {"item": {"name": "N", "typeLine": "B", "explicitMods": ["+1 [X|to Y]"], "extended": {"dps": 99.6}}, "listing": {"price": {"amount": 2, "currency": "chaos"}}}
+check("a listing fits in one line", listings.summary(sold) == "  2 chaos | N B | quality 0 | DPS 100 | +1 to Y")
+
+
+class NoBow:
+    def run(self, script, xml, args):
+        return ""
+
+
+fu.collect, kept_collect = (lambda *a: (_ for _ in ()).throw(fu.Unusable("no skill for it"))), fu.collect
+fu.search, kept_search = (lambda market, asked, log, failed, most: {"a": sold}), fu.search
+
+
+class Shop(FakeMarket):
+    _save = staticmethod(lambda path, data: None)
+
+
+kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
+text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=Shop())
+check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
+fu.collect, fu.search, fu.item_link = kept_collect, kept_search, kept_link
+LEVELS, LOCAL = ("+3 to Level of all Projectile Skills", "explicit.stat_1", 4.0, 12.0), ("120% increased Physical Damage", "explicit.stat_2", 0.2, 24.0)
+asked = searches.weapon_queries("crossbow", [LOCAL, LEVELS], (400.0, 300.0), 80, [50, 500], lambda stat: not stat.startswith("fractured"))
+least = [q["filters"].get("equipment_filters", {"filters": {}})["filters"] for _, q, _ in asked]
+check("weapons are searched from the damage of the worn one", least[:2] == [{"dps": {"min": 400}}, {"dps": {"min": 500}}] and {"pdps": {"min": 320}} in least)
+ids = [[f["id"] for f in q["stats"][1]["filters"]] for _, q, _ in asked if len(q["stats"]) > 1]
+check("only modifiers outside the weapon's damage are asked for, by ids the site has", ids == [["explicit.stat_1", "desecrated.stat_1"]])
+check("weapon searches stay in their category", all(q["filters"]["type_filters"]["filters"]["category"] == {"option": "weapon.crossbow"} for _, q, _ in asked))
+charms = flasks.queries("charm", 80, 100, "Ruby Charm")
+check("a base of charm is searched once and without the uniques of others", len(charms) == 1 and charms[0][1]["type"] == "Ruby Charm" and "name" not in charms[0][1])
+check("without a base the usual charms are searched", len(flasks.queries("charm", 80, 100)) == 4)
+fu.gains, kept_gains = (lambda new, old: ([new["d"]], 0.0, new["d"])), fu.gains
+fu.problems, kept_problems = (lambda new, old: ["fire"] if new["fire"] < 75 else []), fu.problems
+fu.combined, kept_combined = (lambda lines, at: {"d": float(lines[0][2]), "fire": float(lines[0][3])}), fu.combined
+
+
+class PairEngine:
+    def run(self, script, xml, args):
+        return "\n".join("%s\t%s\t%s" % (*p.split("-"), {"1-2": "30\t75", "1-3": "50\t60"}.get("-".join(sorted(p.split("-"))), "5\t75"))
+                         for p in args["pairs"].split(","))
+
+
+res = lambda fire, d: {"fire": fire, "cold": 75, "lightning": 75, "d": d}
+results = {(0, "Ring 1"): res(75, 0), (1, "Ring 1"): res(50, 20), (2, "Ring 2"): res(75, 5), (3, "Ring 1"): res(75, 4)}
+owners = [({"id": str(n)}, 10.0 * n, "") for n in (1, 2, 3)]
+found = fu.best_pairs(PairEngine(), b"", "ring", results, owners, ["a", "b", "c"], [20, 100])
+check("two rings can fix each other, and a pair that breaks something is left out", [(r[0], r[1], r[4]) for r in found] == [(30.0, 30.0, (1, 2))])
+fu.gains, fu.problems, fu.combined = kept_gains, kept_problems, kept_combined
 
 # what is left out is named
 def entry(number, base, rarity="Rare", name="N"):
