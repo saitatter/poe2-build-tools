@@ -48,16 +48,37 @@ def middle(text):
     return fill(text, [(a + b) / 2 for a, b in ranges(text)])
 
 
-def identify(lines, affixes, limit):
+def one_by_one(text):
+    """An advanced copy (Ctrl+Alt+C) without its headers and ranges. It lists every modifier apart, so two that add to the
+    same value stay two lines; a normal copy shows only their sum."""
+    if not re.search(r"^\{.*Modifier.*\}", text, re.M):
+        return text
+    lines, flags = [], ""
+    for line in text.splitlines():
+        if line.startswith("{"):
+            flags = "".join(" (%s)" % f for f in ("implicit", "fractured", "desecrated", "crafted") if f in line.split("\u2014")[0].split('"')[0].lower())
+            continue
+        if line.startswith("---"):
+            flags = ""
+        elif flags is not None and line.strip():
+            line = re.sub(r"(\d)\(-?[\d.]+--?[\d.]+\)", r"\1", line).split(" \u2014 ")[0].strip()
+            line += "".join(" (%s)" % f for f in re.findall(r"\((\w+)\)", flags) if "(%s)" % f not in line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def identify(lines, affixes, limit, notes=None):
     """Which modifiers make up the lines of an item. lines: [(flags, text)]; affixes: [(side, group, level, text)], most
-    likely first. Returns [(affix or None, [line texts], flags)]; None = not recognised."""
+    likely first. Returns [(affix or None, [line texts], flags)]; None = not recognised. A second way to read the item is
+    reported in notes."""
     keys, values = [template(text) for _, text in lines], [[a for a, _ in ranges(text)] for _, text in lines]
     known = []
     for affix in affixes:
         parts = affix[3].split("\x1f")
-        touched = [keys.index(template(part)) if template(part) in keys else None for part in parts]
-        if None not in touched:
-            known.append((affix, dict(zip(touched, parts))))
+        places = [[i for i, key in enumerate(keys) if key == template(part)] for part in parts]
+        for touched in itertools.product(*places):  # the same text can stand on the item twice
+            if len(set(touched)) == len(parts):
+                known.append((affix, dict(zip(touched, parts))))
 
     def fits(index, chosen):
         total = [(0.0, 0.0)] * len(values[index])
@@ -68,23 +89,29 @@ def identify(lines, affixes, limit):
 
     def solve(index, chosen, unknown):
         if index == len(lines):
-            return chosen
+            yield chosen
+            return
         covered = any(index in parts for _, parts in chosen)
         if covered and fits(index, chosen):
-            return solve(index + 1, chosen, unknown)
+            yield from solve(index + 1, chosen, unknown)
+            return
         free = [k for k in known if index in k[1] and min(k[1]) >= index
                 and all(k[0][1] != c[0][1] for c in chosen if c[0]) and sum(c[0] is not None and c[0][0] == k[0][0] for c in chosen) < limit]
         for size in (1, 2):
             for extra in itertools.combinations(free, size):
                 if len({k[0][1] for k in extra}) == size and fits(index, chosen + list(extra)):
-                    found = solve(index + 1, chosen + list(extra), unknown)
-                    if found is not None:
-                        return found
+                    yield from solve(index + 1, chosen + list(extra), unknown)
         if unknown and not covered:
-            return solve(index + 1, chosen + [(None, {index: lines[index][1]})], unknown - 1)
-        return None
+            yield from solve(index + 1, chosen + [(None, {index: lines[index][1]})], unknown - 1)
 
-    solution = next(s for s in (solve(0, [], unknown) for unknown in range(len(lines) + 1)) if s is not None)
+    solutions = next(s for s in (list(itertools.islice(solve(0, [], unknown), 200)) for unknown in range(len(lines) + 1)) if s)
+    solution = solutions[0]
+    names = lambda s: sorted("%s %s level %d" % (a[0], a[1], a[2]) for a, _ in s if a)
+    ordinary = [s for s in solutions if all(a and a[4:] != ("other",) for a, _ in s)]  # not an essence or another item's modifier
+    other = next((s for s in ordinary if names(s) != names(solution)), None)
+    if other and notes is not None:
+        notes.append("UNCERTAIN: this text can be read in more than one way (%s, or %s). Copy the item with Ctrl+Alt+C, which lists "
+                     "every modifier apart." % tuple(", ".join(sorted(set(names(a)) - set(names(b)))) for a, b in ((solution, other), (other, solution))))
     rest, found = [list(v) for v in values], []
     for number, (affix, parts) in enumerate(solution):
         texts = []
@@ -255,6 +282,7 @@ def _between(points, at):
 
 def study(engine, xml, market, text, slot, runes, conditions):
     """Everything known about the item: its modifiers, what can roll and what each is worth."""
+    notes, text = [], one_by_one(text)
     parts = [line.split("\t") for line in engine.run(
         "craft.lua", xml, {"item": text, "slot": slot, "runes": runes, "off": config.DISABLED}).splitlines()]
     kind = lambda name: [p[1:] for p in parts if p[0] == name]
@@ -270,7 +298,7 @@ def study(engine, xml, market, text, slot, runes, conditions):
     build = lambda lines: "\n".join([head] + lines)
     weights = spawn_weights(market, base)
     affixes = sorted(((a[0], a[1], int(a[2]), a[3], a[4]) for a in kind("affix")), key=lambda a: a[4] != "roll")
-    own = identify([tuple(line) for line in kind("line")], affixes, limit)
+    own = identify([tuple(line) for line in kind("line")], affixes, limit, notes)
 
     # three tiers of each group are measured, the others lie between them
     roll = [a[:4] for a in affixes if a[4] == "roll" and a[2] <= level]
@@ -296,7 +324,7 @@ def study(engine, xml, market, text, slot, runes, conditions):
     before = {a[1]: removed[i] for i, (a, _, _) in enumerate(own) if a}  # the item without the modifier of that group
     effects = {a: _less(row, before.get(a[1], now)) for a, row in zip(asked + essences + abyss, rows[2 + len(own):])}
 
-    mods, notes = [], []
+    mods = []
     for i, (a, lines, flags) in enumerate(own):
         side = a[0] if a else min(("Prefix", "Suffix"), key=lambda s: sum(m.side == s for m in mods))
         if not a:
@@ -399,7 +427,7 @@ def report(item, judge, bench, found, known, goal, checked, plans, conditions):
     if tried:
         lines += ["", "PoB check: %d of %d simulated successes reach the goal; the estimate is off by %.1f points on average.%s" % (
             confirmed, tried, error, " The odds above are too optimistic." if confirmed < 0.8 * tried else "")]
-    return "\n".join(lines + item["notes"] + [
+    return "\n".join(lines + [""] + item["notes"] + [
         "Chances use craftofexile.com spawn weights (community estimates, not official); treat them as rough.",
         "Weapons and armour are compared at 20% quality or more. Compare the cost per success with find_upgrades before starting.",
         legend(conditions, "", 0)])

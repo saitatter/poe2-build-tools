@@ -338,6 +338,13 @@ def steps(rows):
     return found
 
 
+def rare_only(asked):
+    """Without uniques: many copies of the same one otherwise fill the first results of a search by bow DPS."""
+    for _, query, _ in asked:
+        query["filters"].setdefault("type_filters", {"filters": {}})["filters"]["rarity"] = {"option": "nonunique"}
+    return asked
+
+
 def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options=None):
     """(listings, link to the weighted search) for the slot: saved ones if they answer the same question and are recent, or a new search."""
     raw = os.path.join(ROOT, "data", "upgrades_%s.json" % name)
@@ -374,12 +381,13 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                  for b in sorted({budgets[0], budgets[-1]})]
         if name == "bow":  # its modifiers multiply each other, which a sum misses; the site knows the bow's own DPS
             asked = asked[-1:] + [q for q in queries(name, weighted, needs, level, budgets) if q[2] == {"dps": "desc"}]
+            rare_only(asked)
         listings = search(market, restrict(asked, options, market, SLOTS[name][0], wide=False), Log, failed, most=20)
         if not listings:
             lines.append("Nothing found with the login, searching without it")
             market.login, failed = None, []
     asked = queries(name, weighted, needs, level, budgets) + overlooked(name, full, weighted, needs, level, budgets[-1])
-    asked = restrict(asked, options, market, SLOTS[name][0])
+    asked = restrict(rare_only(asked) if name == "bow" else asked, options, market, SLOTS[name][0])
     if not listings:
         listings = search(market, asked, Log, failed, most=10)
     if not listings:

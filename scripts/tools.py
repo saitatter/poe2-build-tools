@@ -319,7 +319,7 @@ TOOLS = {
     "craft_odds": (craft_odds, "Is a Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
                    "the worn item, plans that combine every orb, omen, essence, bone and reforging material, when to stop. Odds are rough "
                    "(community weights). Takes about a minute.",
-                   schema({"item": text_property("Item text: Ctrl+C from the game, with its item level"),
+                   schema({"item": text_property("Item text with its item level; best the advanced copy (Ctrl+Alt+C), which lists every modifier apart"),
                            "slot": text_property("Slot to compare with, e.g. Ring 1; default the first that fits"),
                            "goal": {"type": "number", "description": "Score (damage % + weighted EHP %) to reach over the worn "
                                     "item, default 5"},

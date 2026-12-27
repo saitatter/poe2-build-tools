@@ -68,6 +68,8 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
   the "PoB check" line. Nothing is guaranteed except the modifier of an essence: never promise a result.
 - It plans with every orb, omen, Perfect Essence, bone and reforging material that has a price (`worth` limits the cost). Left out:
   Fracturing Orb, Bloodvials, Vaal, Divine, Hinekora's Lock, and starting from a Normal or Magic base.
+- Ask for the advanced copy (Ctrl+Alt+C): the normal one adds two modifiers up (140% physical can be 63% + a 77% hybrid with
+  accuracy), and the hybrid then looks like junk.
 - A plan is fixed; the user is not. Let them do the first step, paste the item again and run it again.
 - The original item can be lost: compare with its sale price first.
 

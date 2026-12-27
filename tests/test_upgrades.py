@@ -154,5 +154,9 @@ failed, market = [], Refusing(0, 600)
 listings.search(market, three, quiet, failed)
 check("without patience the search stops and names what is missing", failed == ["b", "c"] and market.sent == 2)
 
+asked = fu.rare_only(fu.queries("bow", [], None, 80, [100]))
+check("copies of one unique bow cannot fill the search", asked and all(
+    q["filters"]["type_filters"]["filters"]["rarity"] == {"option": "nonunique"} for _, q, _ in asked))
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

@@ -22,6 +22,8 @@
 - Conditions that hold part of the time can be given as `sometimes` with an `uptime`.
 
 ### Fixes
+- Bow searches leave out uniques: copies of a single one filled the results and hid better rare bows.
+- `craft_odds` reads the advanced item copy (Ctrl+Alt+C) and warns when a normal copy can be read in two ways.
 - Ring searches ask for the resistance of the ring that is easier to replace, not of the first one.
 - Bow searches with a login also use the site's own bow DPS.
 - Requests sent by several programs in the same clock tick are all counted against the rate limit.

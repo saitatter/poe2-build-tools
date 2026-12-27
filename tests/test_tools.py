@@ -120,6 +120,25 @@ check("plain modifiers are recognised", [a[1:3] for a, _, _ in own] == [("Phys",
 own = crafting.identify([("", "190% increased Physical Damage"), ("", "+110 to Accuracy Rating")], AFFIXES, 3)
 check("a sum of two modifiers is taken apart", sorted(a[1] for a, _, _ in own) == ["Hybrid", "Phys"] and sum(
     int(line.split("%")[0]) for _, lines, _ in own for line in lines if "%" in line) == 190)
+own = crafting.identify([("", "150% increased Physical Damage"), ("", "+110 to Accuracy Rating")], AFFIXES + [
+    ("Prefix", "Phys", 33, "(85-109)% increased Physical Damage"), ("Prefix", "Accuracy", 26, "+(85-123) to Accuracy Rating")], 3, notes := [])
+check("a text with two readings is reported", len(notes) == 1 and "Ctrl+Alt+C" in notes[0])
+text = crafting.one_by_one("""Sockets: S
+--------
+{ Implicit Modifier }
++10% to Fire Resistance
+--------
+{ Fractured Prefix Modifier "Heavy" (Tier: 7) \u2014 Damage, Physical }
+63(50-64)% increased Physical Damage
+{ Prefix Modifier "Champion's" (Tier: 1) \u2014 Damage }
+77(75-79)% increased Physical Damage
++183(175-200) to Accuracy Rating""")
+check("an advanced copy is read", text.splitlines()[2:] == ["+10% to Fire Resistance (implicit)", "--------",
+      "63% increased Physical Damage (fractured)", "77% increased Physical Damage", "+183 to Accuracy Rating"])
+own = crafting.identify([("", "63% increased Physical Damage"), ("", "77% increased Physical Damage"), ("", "+183 to Accuracy Rating")], [
+    ("Prefix", "Phys", 8, "(50-64)% increased Physical Damage"),
+    ("Prefix", "Hybrid", 81, "(75-79)% increased Physical Damage\x1f+(175-200) to Accuracy Rating")], 3, notes := [])
+check("the same line twice is two modifiers", [a[1] for a, _, _ in own] == ["Phys", "Hybrid"] and not notes)
 own = crafting.identify([("", "+22 to Dexterity"), ("", "Something new 5")], AFFIXES, 3)
 check("an unknown modifier is kept as unknown", [a and a[1] for a, _, _ in own] == ["Dex", None])
 
