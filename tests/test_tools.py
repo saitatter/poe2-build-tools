@@ -3,7 +3,7 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, instills, passives, pob_sync, requirements, simulate, wear
+from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear
 from poe2.core import builds, config, measure
 from poe2.crafting import craft_plan, crafting
 from poe2.trade import listings, report
@@ -230,6 +230,12 @@ check("a valuable rune is replaced last", requirements.choices(dict(facts, runes
 check("nothing missing needs nothing", requirements.solve(facts, "Int") == [])
 check("the item's own attributes are not counted while equipping", requirements.at_equip(facts, "Dex", 20) == (31, 43)
       and requirements.at_equip(facts, "Str", 0) == (0, 0))
+
+# gem quality
+gem = {"skill": "A", "gem": "A", "level": "18", "quality": 0, "damage": 6.0, "ehp": 0.0, "effect": "x"}
+check("a prism gives 5% quality", [gems.prisms(dict(gem, quality=q)) for q in (0, 5, 18, 20)] == [4, 3, 1, 0])
+text = gems.report([gem, dict(gem, gem="Rod", damage=0.0, effect="more bursts")], 4)
+check("an effect PoB does not count is not called worthless", "~16 ex" in text and "more bursts" in text.split("No effect in PoB")[1])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

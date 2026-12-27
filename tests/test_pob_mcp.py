@@ -136,6 +136,8 @@ def gear(first):
     check("requirements of an item are checked", not error and "Gemini Bow in Weapon 1" in text)
     text, error = tool("price_item", {"item": "not an item"}, show=False)
     check("only an item can be priced", error and "Ctrl+Alt+C" in text)
+    text, error = tool("gem_quality", {}, show=False)
+    check("gem quality is measured", not error and "Quality PoB can measure" in text)
 
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
@@ -171,7 +173,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 22)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 23)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

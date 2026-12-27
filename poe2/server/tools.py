@@ -232,6 +232,12 @@ def wear_items(arguments):
     return done + "\n" + stats({"build": "working"})
 
 
+def gem_quality(arguments):
+    from poe2.character import gems
+    from poe2.trade.market import Market
+    return gems.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("conditions") or "")
+
+
 def price_item(arguments):
     from poe2.trade import price_item as pricer
     from poe2.trade.market import Market
@@ -382,6 +388,8 @@ TOOLS = {
                    schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
                            "augments": {"type": "array", "items": {"type": "string"}, "description": "e.g. 'Greater Adept Rune @ Body "
                                         "Armour 1' (slot and socket number)"}, "build": COMMON["build"]})),
+    "gem_quality": (gem_quality, "What 20% quality does on each skill gem: gain, price, and the effects PoB does not count.",
+                    schema({"build": COMMON["build"], "conditions": CONDITIONS})),
     "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
                    "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
                    schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),
