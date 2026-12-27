@@ -12,12 +12,13 @@ from poe2.core import builds, cli
 from poe2.trade.find_upgrades import RUNES, with_rune
 from poe2.trade.listings import pob_text
 from poe2.trade.market import Market, ROOT
-from poe2.core.measure import CAP, boss, gains, numbers, problems, text_file
+from poe2.core.measure import CAP, boss, cautions, gains, numbers, problems, text_file
 from poe2.core.pob_engine import Engine
 
 ROWS = [("Life", "life"), ("Energy shield", "es"), ("Mana", "mana"), ("Fire res", "fire"), ("Cold res", "cold"),
         ("Lightning res", "lightning"), ("Chaos res", "chaos"), ("Free spirit", "spirit"), ("Str", "str"),
-        ("Dex", "dex"), ("Int", "int"), ("Move speed %", "move"), ("Charm slots", "charmslots")]
+        ("Dex", "dex"), ("Int", "int"), ("Move speed %", "move"), ("Charm slots", "charmslots"),
+        ("Mana cost/s", "manacost"), ("Mana regen/s", "manaregen"), ("Physical hit", "physhit"), ("Chaos hit", "chaoshit"), ("Elemental hit", "elementhit")]
 
 
 def saved(name, folder=None):
@@ -130,6 +131,7 @@ def check(engine, xml, texts, market=None):
     broken = faults(new, old)
     lines.append("PROBLEMS: " + ", ".join(broken) if broken else
                  "Resistances, attributes, spirit, speed and charm slots are all fine.")
+    lines += ["CAREFUL: " + text for text in cautions(new, old)]
     lines += ["Not counted by PoB on %s: %s" % (items[key - 1][0], " / ".join(mods))
               for key, mods in found["unread"].items() if isinstance(key, int)]
     lines.append("PoB numbers against a Pinnacle boss with %s off." % (config.DISABLED or "nothing"))

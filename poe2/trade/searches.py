@@ -29,7 +29,7 @@ def weighted_query(name, full, worn, needs, level, budget):
 def overlooked(name, full, weighted, needs, level, budget):
     """A search for the strongest modifier missing from the common ones, if it can compete with the best common one."""
     common = {w[1] for w in weighted}
-    new = next((w for w in full if w[1] not in common), None)
+    new = next((w for w in full if w[1] not in common and "|" not in w[1]), None)  # "stat|choice": only on uniques
     if not new or not weighted or new[3] < weighted[0][3] * 0.7:
         return []
     query = weighted_query(name, full, 0, needs, level, budget)

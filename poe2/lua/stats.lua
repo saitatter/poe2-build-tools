@@ -12,6 +12,9 @@ out(string.format("Res fire %d (%d)  cold %d (%d)  lightning %d (%d)  chaos %d  
   o.FireResist, o.FireResistTotal, o.ColdResist, o.ColdResistTotal, o.LightningResist, o.LightningResistTotal, o.ChaosResist))
 out(string.format("Str %d/%d  Dex %d/%d  Int %d/%d   [have/required]   Evasion %d  EHP %d",
   o.Str, neededAttribute(o, "Str"), o.Dex, neededAttribute(o, "Dex"), o.Int, neededAttribute(o, "Int"), o.Evasion or 0, o.TotalEHP or 0))
+out(string.format("Largest hit survived: physical %d  fire %d  cold %d  lightning %d  chaos %d", o.PhysicalMaximumHitTaken or 0,
+  o.FireMaximumHitTaken or 0, o.ColdMaximumHitTaken or 0, o.LightningMaximumHitTaken or 0, o.ChaosMaximumHitTaken or 0))
+out(string.format("Mana while attacking: cost %.0f/s, regeneration %.0f/s (leech and flasks not counted)", o.ManaPerSecondCost or 0, o.ManaRegenRecovery or 0))
 for _, name in ipairs(itemSlots()) do
   local item = build.itemsTab.items[build.itemsTab.slots[name].selItemId]
   if item then

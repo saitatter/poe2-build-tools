@@ -1,10 +1,11 @@
 """Offline tests of the upgrade search, set check, report and waiting; nothing is sent and PoB is not needed.
 Usage: python test_upgrades.py"""
-import json, os, sys, tempfile
+import math, json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.trade import check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches
+from poe2.trade import best_set, check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches, uniques
 from poe2.character import passives
+from poe2.core import config
 from poe2.trade.market import MarketError, RateLimited
 
 failures = []
@@ -190,6 +191,63 @@ kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
 text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=Shop())
 check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
 fu.collect, fu.search, fu.item_link = kept_collect, kept_search, kept_link
+
+
+def offer(number, price, score, fire=0):
+    zero = [0.0] * len(best_set.SUMS)
+    zero[0] = fire
+    return {"price": price, "entry": {"id": str(number)}, "runes": "", "text": number, "score": score, "short": 0,
+            "change": [math.log(1 + score / 100)] * len(config.SKILLS) + [0.0] + zero}
+
+
+shop_slots = {"Ring 1": [offer(1, 10, 10, -20), offer(2, 10, 4)], "Belt": [offer(3, 10, 1, 25), offer(4, 60, 9)], "Ring 2": [offer(1, 10, 10, -20)]}
+worn_now = {"fire": 75, "cold": 75, "lightning": 75, "spirit": 0}
+sets = best_set.assemble(shop_slots, worn_now, 50)
+top = max(sets, key=lambda s: s[0] - 0.7 * s[1])
+check("an item that brings a resistance pays for one that loses it", {s: c["text"] for s, c in top[3].items()} in (
+    {"Ring 1": 1, "Belt": 3}, {"Ring 2": 1, "Belt": 3}, {"Ring 1": 2, "Ring 2": 1, "Belt": 3}) and top[1] == 0)
+check("a set keeps to the budget and wears a listing once", all(s[2] <= 50 for s in sets) and all(
+    len({c["entry"]["id"] for c in s[3].values()}) == len(s[3]) for s in sets))
+climb = best_set.improve(lambda some: some, shop_slots, 100, lambda new, items: sum(c["score"] for c in items.values()))
+check("a set is improved one item at a time", {s: c["text"] for s, c in climb({"Belt": shop_slots["Belt"][0]}, 1)[0].items()} in (
+    {"Belt": 4, "Ring 1": 1}, {"Belt": 4, "Ring 1": 2, "Ring 2": 1}))
+check("cheap and strong items both stay in the list", {r["text"] for r in best_set.shortlist([offer(5, 1, 3), offer(6, 50, 9), offer(7, 60, 2)])} == {5, 6})
+
+
+class Choices:
+    def filters(self, item):
+        self.asked = item["mods"]
+        return [("explicit.a|7", None) if "Grants" in m else ("explicit.b", 9.0) for m in item["mods"]], []
+
+
+class Known:
+    """Answers uniques.lua: the worn item, then the same unique in two variants and slots, one of which breaks a resistance."""
+    def run(self, script, xml, args):
+        row = lambda dps, fire: "\t".join(map(str, [dps, 100, fire, 75, 75] + [0] * (len(uniques.FIELDS) - 5)))
+        return "\n".join(["base\t" + row(100, 75), "unique\tRing 1\tU\tB\tStrong\tGrants X\t0\t" + row(130, 60),
+                          "unique\tRing 2\tU\tB\tSafe\tGain (9-15)% Y\t1\t" + row(110, 75), "unique\tRing 1\tW\tB\t\t\t0\t" + row(90, 75)])
+
+
+rows = uniques.shortlist(Known(), b"", "ring", 80)
+check("a unique is judged by its best variant that breaks nothing", [(r["title"], r["variant"], round(r["score"])) for r in rows] == [
+    ("U", "Safe", 10), ("W", "", -10)] and [r["title"] for r in uniques.worth_it(rows)] == ["U"])
+class Variants(Known):
+    def run(self, script, xml, args):
+        row = lambda dps: "\t".join(map(str, [dps, 100, 75, 75, 75] + [0] * (len(uniques.FIELDS) - 5)))
+        return "\n".join(["base\t" + row(100)] + ["unique\tRing 1\tU\tB\t%s\tGain %s\t0\t%s" % (n, n, row(d)) for n, d in (("A", 110), ("C", 103), ("B", 109))])
+
+
+check("only variants about as good as the best one are searched", uniques.shortlist(Variants(), b"", "ring", 80)[0]["choices"] == ["Gain A", "Gain B"])
+shop = Choices()
+(label, query, _), = uniques.queries(shop, uniques.worth_it(rows), 80, 500)
+check("the variant's roll is searched by its lowest value", shop.asked == ["Gain 9% Y"] and query["stats"][0]["filters"] == [{"id": "explicit.b"}] and "Safe" in label)
+option = uniques.queries(shop, [dict(rows[0], own=["Grants X"])], 80, 500)[0][1]
+check("a modifier with choices is sent with its whole id", option["stats"][0]["filters"] == [{"id": "explicit.a|7"}])
+group = uniques.queries(shop, [dict(rows[0], choices=["Grants X", "Gain Z"])], 80, 500)[0][1]["stats"][0]
+check("any good variant is found, not only the best one", group["type"] == "count" and group["value"] == {"min": 1} and len(group["filters"]) == 2)
+check("no rare is searched by a modifier of uniques", searches.overlooked("belt", [("Legacy", "explicit.a|7", 1.0, 9.0)], [("life", "explicit.b", 1.0, 5.0)], {"res": 0}, 80, 50) == [])
+check("a unique that breaks something is named but not searched", uniques.queries(shop, [dict(rows[0], broken=["x"])], 80, 500) == []
+      and "BREAKS: x" in "".join(uniques.report([dict(rows[0], broken=["x"])])))
 LEVELS, LOCAL = ("+3 to Level of all Projectile Skills", "explicit.stat_1", 4.0, 12.0), ("120% increased Physical Damage", "explicit.stat_2", 0.2, 24.0)
 asked = searches.weapon_queries("crossbow", [LOCAL, LEVELS], (400.0, 300.0), 80, [50, 500], lambda stat: not stat.startswith("fractured"))
 least = [q["filters"].get("equipment_filters", {"filters": {}})["filters"] for _, q, _ in asked]

@@ -1,4 +1,5 @@
-"""Everything that can be improved now in one list: passives, the instilled notable, runes, gem quality and the upgrades found by the
+"""Everything that can be improved now in one list: passives, the instilled notable, runes, gem levels, quality,
+runeforging, catalysts and the upgrades found by the
 last searches. The best ones that fit the budget are then measured together.
 
 Usage: python -m poe2.character.what_next [--budget EXALTED] [--conditions FLAG,FLAG] [--sometimes FLAG] [--uptime 0.3] [--build NAME]
@@ -6,14 +7,14 @@ It makes no trade search: run find_upgrades for the slots first, their results c
 """
 import argparse, concurrent.futures, json, os, subprocess, sys, time
 
-from poe2.character import augments, gems, instills, passives
+from poe2.character import augments, gems, instills, passives, polish
 from poe2.core import builds, cli, config
 from poe2.core.measure import UPTIME, average, change, combined, gains, legend, percent, problems, tables, text_file
 from poe2.core.pob_engine import Engine
 from poe2.trade import report as pages
 from poe2.trade.market import Market, MarketError
 
-PARTS = ("passives", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots")  # the slots are for runes
+PARTS = ("polish", "passives", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots")  # the slots are for runes
 FOUND_FOR = 24 * 3600  # seconds a found upgrade is still worth naming
 
 
@@ -68,8 +69,13 @@ def _gems(engine, xml, known, budget, asked):
             for row in gems.rank(engine, xml, asked["conditions"])]
 
 
+def _polish(engine, xml, known, budget, asked):
+    rows = [r for r in polish.rank(engine, xml, known, asked["conditions"], polish.verisium(pages.Market())) if r["price"] is not None and r["price"] <= budget]
+    return [dict(r, how="; ".join([r["how"]] + ["CAREFUL: " + c for c in r["cautions"]])) for r in polish.best(rows)]
+
+
 def part(name, engine, xml, known, budget, asked):
-    run = {"passives": _passives, "instill": _instill, "gems": _gems}.get(name)
+    run = {"passives": _passives, "instill": _instill, "gems": _gems, "polish": _polish}.get(name)
     rows = run(engine, xml, known, budget, asked) if run else _augments(engine, xml, known, budget, asked, (name,))
     return [r for r in rows if r["score"] > 0.3]
 
@@ -112,7 +118,7 @@ def choose(rows, budget, damage_first=False):
     """The steps to take together, one per kind and place: the one worth most after its price (60 ex count as a point), and at
     least 1 point. The cheapest gain comes first."""
     net = lambda r: worth(r, damage_first) - r["price"] / 60
-    place = lambda r: {"augment": r["step"][1] + r["step"][2][:1], "quality": r["name"]}.get(r["kind"], r["kind"])
+    place = lambda r: {"augment": r["step"][1] + r["step"][2][:1], "quality": r["name"]}.get(r["kind"], r.get("place") or r["kind"])
     taken, used, named = [], set(), set()
     for row in sorted((r for r in rows if r["step"] and worth(r, damage_first) >= 1 and net(r) > 0), key=net, reverse=True):
         plain = row["name"].split(" #")[0]
@@ -135,9 +141,26 @@ def together(engine, xml, steps, asked):
     return [(change(damage[n], damage[0]), gains(rows[n], rows[0])[1], problems(rows[n], rows[0])) for n in range(1, len(rows))]
 
 
+def settle(steps, measure, damage_first=False):
+    """(steps, their numbers) without the steps that make the total worse: two good changes can work against each other.
+    measure(steps) -> the answer of together()"""
+    while steps:
+        found, before = measure(steps), 0.0
+        worst = None
+        for step, (damage, ehp, _) in zip(steps, found):
+            total = worth({"damage": damage[0], "ehp": ehp, "score": damage[0] + config.EHP_WEIGHT * ehp}, damage_first)
+            if total < before - 0.1 and (worst is None or total - before < worst[0]):
+                worst = total - before, step
+            before = total
+        if not worst:
+            return steps, found
+        steps = [s for s in steps if s is not worst[1]]
+    return steps, []
+
+
 def report(rows, steps, measured, asked, budget, damage_first=False):
     show = lambda r: "  %+5.1f | damage %+.1f%%, EHP %+.1f%% | %s | %s | %s" % (
-        r["score"], r["damage"], r["ehp"], "~%.0f ex" % r["price"] if r["price"] else "gold", r["name"], r["how"])
+        r["score"], r["damage"], r["ehp"], "~%.0f ex" % r["price"] if r["price"] else r.get("cost") or "gold", r["name"], r["how"])
     lines = ["Up to %.0f ex, best first, each measured alone:" % budget]
     lines += [show(r) for r in sorted(rows, key=lambda r: -worth(r, damage_first))[:20]] or ["  nothing"]
     if steps:
@@ -166,8 +189,8 @@ def value(engine, name, market, budget=None, conditions="", sometimes="", uptime
     except MarketError as error:
         raise ValueError("no prices, so nothing can be compared: %s" % error)
     rows = parts(path, known, budget, asked)
-    steps = choose(rows, budget, damage_first)
-    measured = together(engine, builds.load(path), steps, asked) if steps else []
+    xml = builds.load(path)
+    steps, measured = settle(choose(rows, budget, damage_first), lambda some: together(engine, xml, some, asked), damage_first)
     return report(rows + listed(name or config.BUILD, budget), steps, measured, asked, budget, damage_first)
 
 

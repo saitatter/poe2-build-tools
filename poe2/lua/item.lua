@@ -17,7 +17,9 @@ local rows = {
   { "Free spirit", "SpiritUnreserved" }, { "Fire res (before cap)", "FireResistTotal" },
   { "Cold res (before cap)", "ColdResistTotal" }, { "Lightning res (before cap)", "LightningResistTotal" },
   { "Chaos res", "ChaosResist" }, { "Str", "Str" }, { "Dex", "Dex" }, { "Int", "Int" },
-  { "Move speed mod", "EffectiveMovementSpeedMod" },
+  { "Move speed mod", "EffectiveMovementSpeedMod" }, { "Mana cost per second", "ManaPerSecondCost" },
+  { "Mana regeneration", "ManaRegenRecovery" }, { "Largest physical hit", "PhysicalMaximumHitTaken" },
+  { "Largest chaos hit", "ChaosMaximumHitTaken" }, { "Largest fire hit", "FireMaximumHitTaken" },
 }
 local function snapshot()
   local s, o = {}, quick()

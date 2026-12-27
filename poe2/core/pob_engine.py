@@ -216,6 +216,22 @@ function finish(item)
   item:BuildAndParseRaw()
 end
 
+-- in the order of PoB's own list, which an item stores by number
+CATALYSTS = { "Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "Tul's", "Esh's", "Chayula's", "Reaver", "Sibilant", "Skittering",
+  "Adaptive", "Necrotic" }
+
+-- a copy of the item on the base runeforging makes of it, with the same modifiers and augments, or nil
+function runeforged(item, id)
+  local base = data.itemBases[id]
+  if not base then return end
+  local lines = {}
+  for line in item:BuildRaw():gmatch("[^\n]+") do lines[#lines + 1] = line == item.baseName and base.name or line end
+  local ok, new = pcall(function() return new("Item"):Item(table.concat(lines, "\n")) end)
+  if not ok or not new.base or new.base.name ~= base.name then return end
+  build.itemsTab:AddItem(new, true)
+  return new
+end
+
 -- modifiers of an item that PoB shows but does not calculate
 function unreadLines(item)
   local found = {}
@@ -294,10 +310,12 @@ function buildNumbers(o)
     local slot = build.itemsTab.slots["Charm " .. n]
     if slot and slot.selItemId ~= 0 then charms = charms + 1 end
   end
-  return string.format("%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f", o.CombinedDPS or 0,
+  return string.format("%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%.0f", o.CombinedDPS or 0,
     o.TotalEHP or 0, o.FireResist or 0, o.ColdResist or 0, o.LightningResist or 0, o.ChaosResist or 0, short,
     o.SpiritUnreserved or 0, o.Life or 0, (o.EffectiveMovementSpeedMod or 1) * 100, o.CharmLimit or 0, charms,
-    o.Str or 0, o.Dex or 0, o.Int or 0, o.Mana or 0, o.EnergyShield or 0)
+    o.Str or 0, o.Dex or 0, o.Int or 0, o.Mana or 0, o.EnergyShield or 0,
+    o.ManaPerSecondCost or 0, o.ManaRegenRecovery or 0, o.PhysicalMaximumHitTaken or 0, o.ChaosMaximumHitTaken or 0,
+    math.min(o.FireMaximumHitTaken or 0, o.ColdMaximumHitTaken or 0, o.LightningMaximumHitTaken or 0))
 end
 
 function __run()
@@ -322,8 +340,8 @@ class PobError(Exception):
 
 # Scripts that only calculate: the same build, arguments and PoB give the same answer, so it is kept for a few days. Never add one
 # that writes a file, reads the network or logs in.
-PURE = {name + ".lua" for name in ("augments", "bases", "campaign", "combos", "corruption", "craft", "craft_measure", "gems", "instills", "item",
-                                   "nodes", "pairs", "requirements", "set", "spirit", "stats", "supports", "together", "triage", "upgrades")}
+PURE = {name + ".lua" for name in ("affinities", "augments", "bases", "campaign", "combos", "conditions", "corruption", "craft", "craft_measure", "gems", "instills", "item",
+                                   "nodes", "pairs", "polish", "requirements", "set", "spirit", "stats", "supports", "together", "triage", "uniques", "upgrades")}
 ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
 KEPT = 3 * 24 * 3600
 

@@ -5,7 +5,7 @@ from poe2.core import config
 
 # the values of buildNumbers() in pob_engine.py, in the same order
 FIELDS = ("dps", "ehp", "fire", "cold", "lightning", "chaos", "short", "spirit", "life", "move", "charmslots", "charms",
-          "str", "dex", "int", "mana", "es")
+          "str", "dex", "int", "mana", "es", "manacost", "manaregen", "physhit", "chaoshit", "elementhit")
 CAP = 75
 
 
@@ -64,6 +64,18 @@ def problems(new, old):
         found.append("move speed %d%% -> %d%%" % (old["move"], new["move"]))
     if new["charmslots"] < min(old["charmslots"], new["charms"]):
         found.append("only %d charm slots for %d charms" % (new["charmslots"], new["charms"]))
+    return found
+
+
+def cautions(new, old):
+    """What gets worse without breaking a requirement: mana of the main skill and the largest hit survived. The score shows neither."""
+    found = []
+    before, after = old["manaregen"] - old["manacost"], new["manaregen"] - new["manacost"]
+    if after < 0 and after < before - max(3, 0.05 * old["manacost"]):
+        found.append("mana %+.0f/s -> %+.0f/s while attacking (regeneration minus cost, leech and flasks not counted)" % (before, after))
+    for key, name in (("physhit", "physical"), ("chaoshit", "chaos"), ("elementhit", "elemental")):
+        if new[key] < 0.9 * old[key]:
+            found.append("largest %s hit survived %.0f -> %.0f" % (name, old[key], new[key]))
     return found
 
 

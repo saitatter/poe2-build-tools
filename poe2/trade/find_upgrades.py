@@ -18,12 +18,12 @@ import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
 
 from poe2.core import config, pob_engine
-from poe2.trade import flasks, report
+from poe2.trade import flasks, report, uniques
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
 from poe2.trade.listings import item_link, mods, pob_text, query_link, search, summary
 from poe2.trade.market import Market, MarketError, ROOT
 from poe2.trade.searches import overlooked, plain_queries, queries, rare_only, restrict, weapon_queries, weighted_query
-from poe2.core.measure import CAP, boss, combined, gains, measure, problems, text_file
+from poe2.core.measure import CAP, boss, cautions, combined, gains, measure, problems, text_file
 
 COMMON = ["+80 to maximum Life", "+30% to Fire Resistance", "+30% to Cold Resistance", "+30% to Lightning Resistance",
           "+15% to Chaos Resistance", "+20 to Dexterity", "+20 to Strength", "+20 to Intelligence"]
@@ -243,21 +243,24 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                 print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
     failed = []
+    special = [] if options else uniques.worth_it(uniques.shortlist(engine, xml, name, level))
+    lines += [] if options else uniques.report(special)
     link = full and query_link(market, weighted_query(name, full, worn, needs, level, budgets[-1]), {"statgroup.0": "desc"})
     own = rare_only(weapon_queries(name, full, in_hand, level, budgets, market.has_stat)) if attack else queries(name, weighted, needs, level, budgets)
+    known = [] if options else uniques.queries(market, special, level, budgets[-1])
     listings = {}
     if market.login and full:
         asked = [("highest total value up to %d ex" % b, weighted_query(name, full, worn, needs, level, b), {"statgroup.0": "desc"})
                  for b in sorted({budgets[0], budgets[-1]})]
         if attack:
             asked = rare_only(asked[-1:] + [q for q in own if q[2] == {"dps": "desc"}])
-        listings = search(market, restrict(asked, options, market, KINDS[name].item_class, wide=False), Log, failed, most=20)
+        listings = search(market, restrict(asked, options, market, KINDS[name].item_class, wide=False) + known, Log, failed, most=20)
         if not listings:
             lines.append("Nothing found with the login, searching without it")
             market.login, failed = None, []
     if not listings:
         asked = own + ([] if attack else overlooked(name, full, weighted, needs, level, budgets[-1]))
-        asked = restrict(asked, options, market, KINDS[name].item_class)
+        asked = restrict(asked, options, market, KINDS[name].item_class) + known
         listings = search(market, asked, Log, failed, most=10)
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
@@ -426,6 +429,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
         if new.get("equip") and not new["short"]:
             lines.append("  %d attribute points short while putting it on, if its own attributes do not count then (players report "
                          "this): fix_requirements finds a way" % new["equip"])
+        lines += ["  CAREFUL: " + text for text in cautions(new, old)]
         if runes:
             lines.append("  counted with %s added to the empty sockets (not in the price)" % runes)
         for field in ("enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods",

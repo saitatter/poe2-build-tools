@@ -67,6 +67,7 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 ## Headless PoB (no GUI, no screenshots)
 - Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
   `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `wear_items`, `what_next`,
+  `polish`, `condition_value`, `affinity_value`, `best_set`, `weapon_set_value`, `timeless_value`,
   `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
   Test with `python tests/test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft] [everything]`.
 - PoE2 has no stash API (developer docs, checked 2026-12-26: stash and public stash endpoints are PoE1 only; a PoE2 character returns equipment, skills and jewels, no inventory).
@@ -143,6 +144,15 @@ Start with `what_next` (after `import_character`): everything in one list, the b
   Refresh the build first (`import_character`). Tries resistance runes in empty sockets; checks charm slots and speed. Listings under 30 min old are reused.
   Several slots in one command end with a summary of what to buy first. Do not run two searches at once.
 - League, character, build, skills and budgets live in `config.json`.
+- `find_upgrades` measures every unique PoB knows for the slot (middle rolls, best variant) and searches the best two that break nothing. The others are
+  only named: say what they break. Uniques are left out when `base` or `require` is given.
+- Lines marked CAREFUL (mana while attacking, largest hit survived) are not in the score: repeat them to the user. PoB leaves leech and flasks out.
+- `polish` for what is worn (gem levels, quality, runeforging, catalysts), `condition_value` before praising a condition, `affinity_value` before
+  recommending Pale Sovereign's Demand: its worth depends on all worn items.
+- `best_set` when the user has a budget for several slots: it uses the saved searches only, so run `find_upgrades` for the slots first. Its set is
+  already measured together. Give the order to buy in and what is broken until the rest is bought; open the links again before the first purchase.
+- `weapon_set_value` before advising a second weapon set. `timeless_value` before any Timeless jewel: no source has what a seed gives, so never
+  claim a seed is good. With a jewel in the socket, ask for the changed notables and pass them as `seen`.
 - `find_upgrades` takes any kind of item (`poe2/trade/kinds.py`) or any base name. Weapons are searched from the DPS of the worn one. Rings are
   also tried two at a time. For an item that is bought but not worn yet use `wear_items` and `build=working`. What the skills in
   `config.json` cannot use is listed as NOT RANKED: do not call such listings upgrades.
@@ -152,5 +162,4 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 ## Ideas to improve (agentic trading / planning)
 - Triage: price weapons with a DPS filter; salvage/disenchant rules to verify in game.
 - Price history per slot in `data/` to spot good deals; currency rate from the trade exchange endpoint.
-- Budget solver: choose the best set of items under N exalted with all caps met (`check_set` can judge each candidate).
 

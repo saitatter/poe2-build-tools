@@ -21,6 +21,8 @@ def call(method, params=None):
     server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": counter, "method": method, "params": params or {}}).encode() + b"\n")
     server.stdin.flush()
     reply = json.loads(server.stdout.readline())
+    while "id" not in reply:  # a notification: Python files changed while the tests run
+        reply = json.loads(server.stdout.readline())
     assert reply["id"] == counter, reply
     return reply
 
@@ -150,6 +152,13 @@ def gear(first):
     text, error = tool("corrupt_value", {"item": "Rarity: Rare\nX\nGemini Bow\n--------\nItem Level: 80\n--------\nCorrupted"}, show=False)
     check("a corrupted item cannot be corrupted", error and "corrupted already" in text)
 
+    calls = {"polish": "each measured alone", "condition_value": "conditionEnemyShocked", "affinity_value": "Pale Sovereign's Demand",
+             "timeless_value": "an average jewel", "weapon_set_value": "Passives for one weapon set"}
+    for name, wanted in calls.items():
+        text, error = tool(name, {}, show=False)
+        check(name + " answers", not error and wanted in text)
+
+
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
     check("passive swaps are searched", not error and "Plan for 3 points" in text and "Swaps without new points" in text)
@@ -178,6 +187,8 @@ def craft(first):
     check("an item the build cannot wear can still be sold", not error and "Foci" in text)
     text, error = tool("craft_odds", {"item": "Rarity: Normal\nGemini Bow\n--------\nItem Level: 82", "goal": -50})
     check("a Normal item is made Rare first", not error and "every plan first makes it Rare" in text)
+    text, error = tool("best_set", {"budget": 100, "slots": ["nose"]})
+    check("best_set names unknown slots", error and "unknown slot nose" in text)
 
 
 def everything(first):
@@ -201,7 +212,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 27)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 33)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

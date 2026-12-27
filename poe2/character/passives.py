@@ -56,9 +56,9 @@ def value(engine, xml, guide_xml=None, loadout=None, conditions="", skill=None):
 class Tree:
     """The passives of a build, measured for every skill and state."""
 
-    def __init__(self, engine, xml, near, conditions, sometimes, uptime):
+    def __init__(self, engine, xml, near, conditions="", sometimes="", uptime=UPTIME, skills=None):
         self.engine, self.xml, self.uptime = engine, xml, uptime
-        self.asked = {"conditions": conditions, "sometimes": sometimes}
+        self.asked = {"conditions": conditions, "sometimes": sometimes, "skills": skills}
         found = tables(engine, xml, "nodes.lua", near=near, **self.asked)
         base = found[0][0][0]
         self.short, self.spirit, self.used, self.level = map(int, base[3:7])

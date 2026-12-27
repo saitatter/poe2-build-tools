@@ -1,5 +1,6 @@
 -- Changes of different kinds, added one after another and measured together.
 -- ARGS: steps=<file of "kind<TAB>value<TAB>value", see readItems()> [conditions] [skill] [off] [boss]
+--   level, gem, new level   |   gear quality, slot   |   runeforge, slot, id of the new base   |   catalyst, slot, name
 --   passives, ids to take, ids to refund   |   instill, notable   |   quality, gem   |   augment, slot, "socket name"
 -- Lines: index (0 = as it is), buildNumbers()
 prepare()
@@ -36,6 +37,22 @@ local function apply(kind, first, second)
     item.runes[tonumber(place)] = name
     item:UpdateRunes()
     item:BuildAndParseRaw()
+  elseif kind == "level" then
+    for _, group in ipairs(build.skillsTab.socketGroupList) do
+      for _, gem in ipairs(group.gemList) do if gem.nameSpec == first then gem.level = tonumber(second) end end
+      build.skillsTab:ProcessSocketGroup(group)
+    end
+  elseif kind == "gear quality" or kind == "catalyst" then
+    local item = build.itemsTab.items[build.itemsTab.slots[first].selItemId]
+    if kind == "catalyst" then
+      for number, name in ipairs(CATALYSTS) do if name == second then item.catalyst, item.catalystQuality = number, 20 end end
+    else
+      item.quality = 20
+    end
+    item:BuildAndParseRaw()
+  elseif kind == "runeforge" then
+    local slot = build.itemsTab.slots[first]
+    slot:SetSelItemId(assert(runeforged(build.itemsTab.items[slot.selItemId], second), "PoB could not runeforge " .. first).id)
   else
     error("unknown step " .. kind)
   end

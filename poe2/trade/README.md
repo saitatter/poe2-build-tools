@@ -9,7 +9,9 @@ Read-only: nothing here buys, lists or sends messages.
 | `find_upgrades.py` | `find_upgrades` | searches one kind of item or base and equips every listing in PoB; tries rings in pairs |
 | `kinds.py` | | every kind of item with its slots and categories, and which kind a base is |
 | `searches.py` | | the queries sent for a kind of item |
+| `uniques.py` | | uniques for `find_upgrades`: measured in PoB first, in every variant, then the best are searched |
 | `flasks.py` | | flasks and charms for `find_upgrades`: listed, not ranked |
+| `best_set.py` | `best_set` | the best set for a budget out of the saved listings, measured together |
 | `check_set.py` | `check_set` | several items worn together |
 | `search_item.py` | `search_item`, `prices` | cheapest listings of a base or unique |
 | `price_item.py` | `price_item` | asking prices of similar items |

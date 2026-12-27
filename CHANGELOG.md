@@ -28,7 +28,14 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- `polish` and `what_next` offer gem levels, quality, runeforged bases (with their Verisium cost) and catalysts for what is worn.
+- `find_upgrades` measures every unique in PoB, in all its variants, and searches the trade site for the best ones.
+- `best_set` finds the best set of items for a budget among the saved listings, measured together, with the order to buy in.
+- `weapon_set_value` says whether a second weapon set pays; `timeless_value` what a Timeless jewel is worth in a socket.
 - `craft_odds` takes Normal and Magic items and plans with the Fracturing Orb and Omen of Catalysing Exaltation.
+- The MCP server loads changed Python files by itself.
+- `condition_value` and `affinity_value` say what fight conditions and affinities add.
+- Comparisons warn about worse mana and a smaller largest hit; `stats` shows both.
 - `craft_odds` lists what a Bloodvial can add and plans with it when its price is given.
 - `craft_odds` and `sell_plan` also plan with Omen of Greater Exaltation, alone or with a side omen.
 - `find_upgrades` searches any kind of item (35, from foci to charms) or any base by name, and tries rings two at a time. It replaces `find_bows`, `find_rings` and `find_flasks`.
@@ -46,6 +53,7 @@
 
 ### Fixes
 - `craft_odds` counts resistances for EHP only up to 75%, so its odds are no longer too high for items with several resistances.
+- `what_next` drops steps that make the total worse when measured together.
 - `best_supports` no longer plans more sockets for skills granted by an item or the ascendancy, where Jeweller's Orbs do not work.
 - `augment_value` no longer offers an augment limited to one that is already worn, and marks a rune whose extra arrow PoB counts as nothing.
 - Attributes needed by a skill that is only left out of the damage numbers count again as required.

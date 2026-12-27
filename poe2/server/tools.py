@@ -239,6 +239,43 @@ def gem_quality(arguments):
     return gems.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("conditions") or "")
 
 
+def polish(arguments):
+    from poe2.character import polish as polisher
+    from poe2.trade.market import Market
+    return polisher.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("conditions") or "")
+
+
+def best_set(arguments):
+    from poe2.trade import best_set as solver
+    from poe2.trade.market import Market
+    return solver.value(engine(), builds.load(arguments.get("build")), Market(), float(arguments["budget"]), arguments.get("slots") or None,
+                        float(arguments.get("hours") or solver.HOURS), bool(arguments.get("damage_first")))
+
+
+def weapon_set_value(arguments):
+    from poe2.character import weapon_sets
+    from poe2.trade.market import Market
+    return weapon_sets.value(engine(), builds.load(arguments.get("build")), Market(), int(arguments.get("near") or 5),
+                             float(arguments.get("budget") or 300), arguments.get("conditions") or "")
+
+
+def timeless_value(arguments):
+    from poe2.character import timeless
+    seen = arguments.get("seen") or {}
+    return timeless.value(engine(), builds.load(arguments.get("build")), str(arguments.get("socket") or "") or None,
+                          ";".join("%s=%s" % pair for pair in seen.items()) or None, arguments.get("conditions") or "")
+
+
+def condition_value(arguments):
+    from poe2.character import extras
+    return extras.conditions_value(engine(), builds.load(arguments.get("build")), arguments.get("conditions") or "")
+
+
+def affinity_value(arguments):
+    from poe2.character import extras
+    return extras.affinities_value(engine(), builds.load(arguments.get("build")), arguments.get("conditions") or "")
+
+
 def corrupt_value(arguments):
     from poe2.crafting import corruption
     return corruption.value(engine(), builds.load(arguments.get("build")), arguments.get("item"), arguments.get("slot"),
@@ -350,6 +387,13 @@ TOOLS = {
                                     "listing found by find_upgrades, optionally '+ Greater Storm Rune' for its empty sockets "
                                     "and '@ Ring 2' for the slot; or item text, optionally after a line 'slot: Ring 2'"},
                           "build": COMMON["build"]}, ["items"])),
+    "best_set": (best_set, "The best set of items for a whole budget out of the listings find_upgrades has saved, measured together, with the order "
+                 "to buy in. One item can bring back what another loses. Makes no trade search; run find_upgrades for the slots first. "
+                 "Takes about a minute.",
+                 schema({"budget": {"type": "number", "description": "Exalted for the whole set"},
+                         "slots": {"type": "array", "items": {"type": "string"}, "description": "Kinds of items, default all that were searched"},
+                         "hours": {"type": "number", "description": "Oldest search used, default 48"},
+                         "damage_first": {"type": "boolean", "description": "true = EHP hardly counts"}, "build": COMMON["build"]}, ["budget"])),
     "passive_value": (passive_value, "What passives are worth per point: the weakest allocated ones and the best "
                       "guide passives not taken yet. passive_swaps looks at the whole tree.",
                       schema({"build": COMMON["build"], "skill": SKILL,
@@ -408,7 +452,7 @@ TOOLS = {
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
     "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
-    "what_next": (what_next, "Everything to improve now in one list: passives, instill, runes, gem quality and the results of the last "
+    "what_next": (what_next, "Everything to improve now in one list: passives, instill, runes, gem levels, quality, runeforging, catalysts and the results of the last "
                   "find_upgrades, with the best ones measured together. Makes no trade search. Takes 1-3 minutes.",
                   schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
                           "budget": {"type": "number", "description": "Exalted, default the highest budget in config.json"},
@@ -425,6 +469,22 @@ TOOLS = {
                                         "Armour 1' (slot and socket number)"}, "build": COMMON["build"]})),
     "gem_quality": (gem_quality, "What 20% quality does on each skill gem: gain, price, and the effects PoB does not count.",
                     schema({"build": COMMON["build"], "conditions": CONDITIONS})),
+    "polish": (polish, "What can be raised on the worn things without new items: gem levels the character can use, weapon and armour "
+               "quality, runeforged bases (Runic Ward) and catalysts, with prices.", schema({"build": COMMON["build"], "conditions": CONDITIONS})),
+    "condition_value": (condition_value, "What each fight condition (shocked enemy, Onslaught, blinded enemy...) adds to damage and EHP while it "
+                        "holds. Use it to know which one is worth causing.", schema({"build": COMMON["build"], "conditions": CONDITIONS})),
+    "affinity_value": (affinity_value, "What every affinity (jewel Pale Sovereign's Demand) gives with the worn items and which bonus comes next.",
+                       schema({"build": COMMON["build"], "conditions": CONDITIONS})),
+    "weapon_set_value": (weapon_set_value, "Is a second weapon set worth it: passives swapped for one skill only (weapon set points) and saved "
+                         "listings that are better for one skill.",
+                         schema({"build": COMMON["build"], "conditions": CONDITIONS,
+                                 "near": {"type": "integer", "description": "Most points on the way to a notable, default 5"},
+                                 "budget": {"type": "number", "description": "Most exalted for a weapon, default 300"}})),
+    "timeless_value": (timeless_value, "Is a Timeless jewel worth a socket: value of an average and of the best jewel, or with seen the exact value of "
+                       "one that is in the socket. What a seed gives is not published, so seeds cannot be looked up.",
+                       schema({"build": COMMON["build"], "conditions": CONDITIONS, "socket": text_property("Number of the socket, as in Jewel 36634"),
+                               "seen": {"type": "object", "additionalProperties": {"type": "string"},
+                                        "description": "What the game shows with the jewel in: {old notable: new passive}. Needs socket"}})),
     "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
                    "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
                    schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),

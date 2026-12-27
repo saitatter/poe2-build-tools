@@ -102,7 +102,20 @@ of a Greater or Perfect Exalted Orb applies to both modifiers; players discussed
 - Sanguar Resin / Thread / Oil raise a fractured modifier one tier, on items of item level 35 or lower.
 - Bloodvials (Komaki: weapon; Eldra: armour; Rithva: amulet, ring; Sevira: amulet, belt): replace a suffix with a
   Bloodforged modifier (level 65, use an item level 65+ base). Chance of a specific one: bow 1/4, ring 1/5,
-  amulet 1/9, belt 1/8, gloves 1/4, boots 1/3, helmet 1/3, body armour 1/5 to 1/7.
+  amulet 1/9, belt 1/8, gloves 1/4, boots 1/3, helmet 1/3, body armour 1/5 to 1/7. Which suffix goes is not known: `craft_odds` takes it as random.
+
+## Runeforging (Verisium Anvil; from guides, 2026-12-28: playerecho.com, conquestcapped.com, cfnboost.com)
+- Swaps the base for one with Runic Ward and keeps modifiers and sockets. Paid in Verisium; the cost depends on the base only
+  (20 for the first bases, 400 at level 73; poe2db.tw/us/Verisium, read by `polish` once a week). Verisium has no price on poe.ninja.
+- Runeforged: ordinary items. Runemastered: uniques. Bases above level 55 trade some armour, evasion or energy shield for the Ward.
+- `polish` measures it. PoB counts the Ward in EHP; it can lose to passives that build on evasion, so look at `what_next` too.
+
+## Timeless jewels (PoB data 0.28.1)
+- Heroic Tragedy: every notable in a Very Large radius becomes one of 37. Undying Hate: one of 30, most of them per Tribute, and small passives give Tribute.
+- Which passive a seed gives is not in PoB (its code waits for the data) and not on poe2db. `timeless_value` uses the average of all outcomes.
+
+## Affinities (PoB data 0.28.1)
+- "Grants ... Affinity" gives bonus 1, 2, 3... for 1, 2, 3... worn items with a modifier of its tag. The unique jewel Pale Sovereign's Demand has them.
 
 ## Catalysts (rings and amulets; refined ones for jewels; replace other quality)
 PoB order, name = favoured tag: Flesh = life, Neural = mana, Carapace = defence, Uul-Netol's = physical,

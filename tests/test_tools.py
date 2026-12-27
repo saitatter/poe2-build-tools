@@ -1,9 +1,9 @@
 """Offline tests of the comparisons, builds and reports; PoB and the network are not needed. Usage: python test_tools.py"""
-import collections, os, sys, tempfile
+import collections, os, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear, what_next
+from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, timeless, wear, weapon_sets, what_next
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan
 from poe2.items import items
@@ -95,12 +95,63 @@ check("augments that break something are marked", "BREAKS: fire res" in text and
 check("augments PoB cannot count are listed apart", "judge the text" in text and "Silent" in text.split("judge the text")[1])
 
 row = dict.fromkeys(measure.FIELDS, 75)
+check("worse mana is pointed out, better mana is not", "mana +0/s -> -25/s" in "".join(measure.cautions(dict(row, manacost=100), row))
+      and measure.cautions(dict(row, manacost=50), row) == [])
+check("a smaller largest hit is pointed out", "physical hit survived 75 -> 60" in "".join(measure.cautions(dict(row, physhit=60), row)))
+
+
+class Worn:
+    def run(self, script, xml, args):
+        line = lambda dps, **more: "\t".join(str(dict(row, dps=dps, ehp=100, short=0, **more)[f]) for f in measure.FIELDS)
+        return "\n".join(["base\t" + line(100), "gem\t1\tArrow\t18\tskill\t19\t" + line(105), "gem\t1\tArrow\t18\tskill\t20\t" + line(106),
+                          "gem\t2\tQuiet\t1\tspirit\t2\t" + line(100), "runeforge\tBoots\tOld\tNew\tid\t" + line(104, fire=60),
+                          "catalyst\tRing 1\tR\t5\tReaver\t" + line(102), "quality\tBoots\tB\t8\t" + line(103)])
+
+
+GAIN = {"a": 5, "b": 4, "c": 3}
+clash = lambda some: [([sum(GAIN[s] for s in some[:n]) - (6 if {"a", "c"} <= set(some[:n]) else 0)], 0.0, []) for n in range(1, len(some) + 1)]
+check("a step that works against the others is left out", what_next.settle(["a", "b", "c"], clash) == (["a", "b"], clash(["a", "b"])))
 skills = len(config.SKILLS)
 numbers = lambda light, pool_: [0.0] * skills + [pool_, 0.0, 0.0, 0.0, 75.0, 75.0, light, 0.0, 0.0]
 shield = crafting.Shield([[(75, (1.0,))], [(75, (1.0,))], [(45, (1.0,)), (60, (1.1,)), (75, (1.2,))]])
 capped = crafting.Judge(numbers(75.0, 1.2), shield.without(numbers(45.0, 1.0)), 0, shield)
 gem = lambda: crafting.Mod("Suffix", "L", 1, 1, ("+30% to Lightning Resistance",), tuple(a - b for a, b in zip(shield.without(numbers(75.0, 1.2)), shield.without(numbers(45.0, 1.0)))), False)
 check("resistance over the cap adds no EHP", abs(capped.score(capped.total([gem()]))) < 1e-9 and abs(capped.score(capped.total([gem(), gem()]))) < 1e-9)
+check("Verisium costs are read per base", polish.forge_costs("<a>Runeforged Adorned Coat</a> Ward: 344 Runeforging: <a>Adorned Coat</a>, <b>Verisium</b> 400 "
+      "Runeforging: <a>Lost Thing</a>, Verisium 9") == {"Runeforged Adorned Coat": 400})
+done = subprocess.run([sys.executable, "-c", """
+from poe2.server import pob_mcp as s
+same, old = s.CODE.fresh(), s.CODE.tools
+s.CODE.seen = 0
+print(same, s.CODE.fresh(), s.CODE.tools is not old, len(s.handle("tools/list", {})["tools"]) == len(old.TOOLS))
+kept = s.CODE.tools
+s.CODE.seen, s.importlib.import_module = 0, lambda name: 1 / 0
+print(s.CODE.fresh(), s.CODE.tools is kept)
+"""], capture_output=True, encoding="utf-8", cwd=config.ROOT)
+check("the server loads changed files, and keeps the old ones if they do not load", done.stdout.split() == ["False", "True", "True", "True", "False", "True"])
+own = lambda name, better: ({"name": name, "ids": frozenset([name]), "neighbours": frozenset("x")}, [{"name": "old"}], frozenset(["r" + name]), {"score": better})
+
+
+class OneSkill:
+    score = staticmethod(lambda row: row["score"])
+    allowed = staticmethod(lambda row: True)
+
+    @staticmethod
+    def together(changes):
+        return [{"score": 3.0 * len(add)} for add, _ in changes]
+
+
+real, weapon_sets.best_swaps = weapon_sets.best_swaps, lambda tree: [own("a", 5), own("b", 4), own("c", 3)]
+check("a second weapon set is for what suits one skill only", sorted(s[0] for s in weapon_sets.specialise(OneSkill, {"a": 4.8})) == ["b", "c"]
+      and len(weapon_sets.specialise(OneSkill, {}, most=1)) == 1)
+weapon_sets.best_swaps = real
+sockets = [{"id": "7", "worn": "J", "notables": ["A", "B"], "small": 3, "keystones": "", "lost": ([-6.0], 0.0, -6.0, []), "seen": None,
+            "groups": {"kalguur": [(5.0, 5.0, 0.0, "Good", "t", False), (1.0, 1.0, 0.0, "Poor", "t", True)]}}]
+check("a Timeless jewel is weighed against what it takes away", "an average jewel +0.0 in all, the best one imaginable +0.0" in timeless.report(sockets))
+rows = polish.rank(Worn(), b"", {"uncut skill gem (level 19)": 10, "uncut skill gem (level 20)": 1200, "armourer's scrap": 2})
+check("the level worth its price is offered, and nothing without a price or that breaks something",
+      [(r["name"], r["price"]) for r in polish.best(rows)] == [("Arrow to level 19", 10), ("B to 20% quality", 24)])
+check("a level that PoB does not count is named apart", "Quiet to level 2" in polish.report(rows).split("No gain")[1])
 check("a complete set has nothing missing", simulate.missing(dict(row, short=0, spirit=0, charms=2, charmslots=3)) == [])
 check("missing resistance, attributes and spirit are named", len(simulate.missing(
     dict(row, cold=25, short=12, spirit=-152, charms=2, charmslots=3))) == 3)

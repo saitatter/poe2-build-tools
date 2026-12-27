@@ -10,6 +10,10 @@
 | `wear.py` | `wear_items` | a working copy with items and runes put on (`data/working.xml`) |
 | `requirements.py` | `fix_requirements` | missing attributes: passives to switch, runes, a spare amulet for equipping |
 | `gems.py` | `gem_quality` | gain and price of quality on skill gems |
-| `what_next.py` | `what_next` | all of the above in one list, the best steps measured together |
+| `polish.py` | `polish` | gem levels, quality, runeforged bases and catalysts for the worn things, with prices |
+| `weapon_sets.py` | `weapon_set_value` | passives and weapons that suit one skill only, for a second weapon set |
+| `timeless.py` | `timeless_value` | average, best and exact value of a Timeless jewel in a socket |
+| `extras.py` | `condition_value`, `affinity_value` | what fight conditions and affinities add |
+| `what_next.py` | `what_next` | the improvements in one list; the best steps are measured together and those that hurt the total are dropped |
 | `simulate.py` | `simulate_set` | a later guide stage with your own gear |
 | `build_to_pob.py` | `rebuild_guide` | makes a PoB build from Maxroll's `.build` files |
