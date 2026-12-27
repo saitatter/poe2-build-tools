@@ -28,6 +28,8 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- `craft_odds` takes Normal and Magic items and plans with the Fracturing Orb and Omen of Catalysing Exaltation.
+- `craft_odds` lists what a Bloodvial can add and plans with it when its price is given.
 - `craft_odds` and `sell_plan` also plan with Omen of Greater Exaltation, alone or with a side omen.
 - `find_upgrades` searches any kind of item (35, from foci to charms) or any base by name, and tries rings two at a time. It replaces `find_bows`, `find_rings` and `find_flasks`.
 - Weapon searches start from the DPS of the worn weapon instead of fixed numbers.
@@ -43,6 +45,7 @@
   attribute points are short while an item is being put on.
 
 ### Fixes
+- `craft_odds` counts resistances for EHP only up to 75%, so its odds are no longer too high for items with several resistances.
 - `best_supports` no longer plans more sockets for skills granted by an item or the ascendancy, where Jeweller's Orbs do not work.
 - `augment_value` no longer offers an augment limited to one that is already worn, and marks a rune whose extra arrow PoB counts as nothing.
 - Attributes needed by a skill that is only left out of the damage numbers count again as required.

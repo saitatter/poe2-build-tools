@@ -1,7 +1,7 @@
-"""Is an item worth crafting on? Which modifiers to keep, plans with every orb, omen, essence and bone, odds, cost, when to stop.
+"""Is an item (Normal, Magic or Rare) worth crafting on? Which modifiers to keep, plans with every orb, omen, essence and bone, odds, cost, when to stop.
 
 Usage: python -m poe2.crafting.crafting ITEM.txt [--slot "Ring 1"] [--goal 5] [--worth 300] [--runes "Rune A,Rune B"] [--spare-attributes 24]
-ITEM.txt holds the text of a Rare item (Ctrl+C in the game). Read-only. Takes about a minute.
+ITEM.txt holds the text of the item (Ctrl+C in the game). Read-only. Takes about a minute.
 
 PoB measures the item, each of its modifiers and what can roll in their place. The chances are simulated with the
 spawn weights of craftofexile.com, which are community estimates: Path of Exile 2 does not publish them.
@@ -18,13 +18,14 @@ SITE = "https://www.craftofexile.com/json/poe2/main/poec_data.json"
 CHAOS = (("Chaos Orb", 0), ("Greater Chaos Orb", 35), ("Perfect Chaos Orb", 50))  # and the least modifier level
 STEPS = (1, 3, 7, 15)
 RUNS = 4000
+RESISTED = (8, 16, 24, 32, 45)  # added resistance at which EHP is measured, one element at a time
 RANGE = re.compile(r"\((-?[\d.]+)-(-?[\d.]+)\)|(\d+(?:\.\d+)?)")
 
 # what may not get worse, next to the score: attributes over the requirement, uncapped resistances, speed and free spirit
 LIMITS = ("Str", "Dex", "Int", "fire res", "cold res", "lightning res", "movement speed", "spirit")
 
 # lines: [text]; effect: change of log damage per skill, log EHP, then the values of LIMITS
-Mod = collections.namedtuple("Mod", "side group level weight lines effect fractured made", defaults=("",))  # made: crafted, desecrated
+Mod = collections.namedtuple("Mod", "side group level weight lines effect fractured made tags", defaults=("", ()))  # made: crafted, desecrated
 
 
 # -- modifier texts
@@ -229,11 +230,32 @@ def odds(found, orbs):
     return len(done) / len(found), (sum(done) + orbs * (len(found) - len(done))) / len(found)
 
 
-class Judge:
-    """Scores a set of modifiers against the worn item, adding up the measured effects."""
+class Shield:
+    """The part of log EHP that comes from elemental resistances. They stop at 75%, so two modifiers for one resistance are worth
+    less than the sum of both: this part is taken out of every measured effect and counted once, for the total."""
 
-    def __init__(self, worn, start, spare=0):
-        self.worn, self.start, self.skills = worn, start, len(config.SKILLS)
+    def __init__(self, points):
+        self.points = points  # per element: [(resistance, log EHP)] with nothing else changed
+
+    @staticmethod
+    def elements():
+        return range(len(config.SKILLS) + 4, len(config.SKILLS) + 7)  # where LIMITS has them in a row
+
+    def of(self, row):
+        return sum(_between(points, max(min(row[i], CAP), points[0][0]))[0] - points[0][1][0]
+                   for i, points in zip(self.elements(), self.points) if len(points) > 1)
+
+    def without(self, row):
+        at = len(config.SKILLS)
+        return row[:at] + [row[at] - self.of(row)] + row[at + 1:]
+
+
+class Judge:
+    """Scores a set of modifiers against the worn item, adding up the measured effects. With a shield, totals leave out what
+    resistances do for EHP and score() adds it."""
+
+    def __init__(self, worn, start, spare=0, shield=None):
+        self.worn, self.start, self.skills, self.shield = worn, start, len(config.SKILLS), shield
         limits = worn[self.skills + 1:]
         self.need = ([min(0, v) - spare for v in limits[:3]] + [min(CAP, v) for v in limits[3:6]]
                      + [limits[6], min(0, limits[7])])
@@ -242,6 +264,8 @@ class Judge:
         return [sum(column) for column in zip(self.start, *(m.effect for m in mods))]
 
     def score(self, total):
+        if self.shield:
+            total = total[:self.skills] + [total[self.skills] + self.shield.of(total)] + total[self.skills + 1:]
         change = [(math.exp(t - w) - 1) * 100 for t, w in zip(total, self.worn[:self.skills + 1])]
         return sum(change[:-1]) / self.skills + config.EHP_WEIGHT * change[-1]
 
@@ -299,15 +323,19 @@ def study(engine, xml, market, text, slot, runes, conditions):
     slot, base, type_, rarity, level, corrupted = kind("item")[0]
     if corrupted == "1":
         raise ValueError("this item is corrupted: orbs and essences cannot change it")
-    if rarity != "RARE":
-        raise ValueError("this item is not Rare: Chaos Orbs need a Rare item (Regal Orb on a Magic one, Alchemy on a Normal one)")
+    if rarity not in ("NORMAL", "MAGIC", "RARE"):
+        raise ValueError("a %s item cannot be crafted with orbs" % rarity.capitalize())
     level, limit = int(level), 2 if type_ == "Jewel" else 3
     if not level:
         raise ValueError("the item text has no item level: copy it with Ctrl+C in the game")
     head = kind("head")[0][0].replace("\x1f", "\n").rstrip()
+    if rarity != "RARE":  # measured as the Rare item it will be
+        body = head.split("\n")
+        head = "\n".join(["Rarity: RARE", "New Item", base] + body[next(i for i, line in enumerate(body) if base in line) + 1:])
     build = lambda lines: "\n".join([head] + lines)
     weights = spawn_weights(market, base)
     affixes = sorted(((a[0], a[1], int(a[2]), a[3], a[4]) for a in kind("affix")), key=lambda a: a[4] != "roll")
+    tags = {(a[1], int(a[2]), a[3]): tuple(a[5].split(",")) for a in kind("affix") if len(a) > 5}
     own = identify([tuple(line) for line in kind("line")], affixes, limit, notes)
 
     # three tiers of each group are measured, the others lie between them
@@ -322,17 +350,29 @@ def study(engine, xml, market, text, slot, runes, conditions):
     for i in range(len(own)):
         texts.append(build([line for j, (_, lines, _) in enumerate(own) if j != i for line in lines]))
     essences = [(e[0], e[1], int(e[2]), e[3], e[4]) for e in kind("essence")]
+    upgrades = [(e[0], e[1], int(e[2]), e[3], e[4]) for e in kind("upgrade") if int(e[2]) <= level] if rarity != "RARE" else []
     abyss = [(d[0], d[1], int(d[2]), d[3], d[4]) for d in kind("desecrated") if int(d[2]) <= level]
+    blood = [(b[0], b[1], int(b[2]), b[3]) for b in kind("bloodforged") if int(b[2]) <= level]
     for tiers in groups.values():
         tiers.sort(key=lambda a: a[2])
         asked += [tiers[i] for i in sorted({0, len(tiers) // 2, len(tiers) - 1})]
-    for a in asked + essences + abyss:
+    special = essences + abyss + blood + upgrades
+    for a in asked + special:
         texts.append(build(without(a[1]) + middle(a[3]).split("\x1f")))
+    names = ("Fire", "Cold", "Lightning")
+    texts += [build([])] + [build(["+%d%% to %s Resistance" % (more, name)]) for name in names for more in RESISTED]
     rows = _measure(engine, xml, texts, slot, runes, conditions)
+    probes, bare = rows[-len(names) * len(RESISTED):], rows[-len(names) * len(RESISTED) - 1]
+    points = []
+    for n, at in enumerate(Shield.elements()):
+        own_probes = [bare] + probes[n * len(RESISTED):(n + 1) * len(RESISTED)]
+        points.append(sorted({min(row[at], CAP): (row[len(config.SKILLS)],) for row in own_probes}.items()))
+    shield = Shield(points)
+    rows = [rows[0]] + [shield.without(row) for row in rows[1:]]
     worn, now = rows[0], rows[1]
     removed = rows[2:2 + len(own)]
     before = {a[1]: removed[i] for i, (a, _, _) in enumerate(own) if a}  # the item without the modifier of that group
-    effects = {a: _less(row, before.get(a[1], now)) for a, row in zip(asked + essences + abyss, rows[2 + len(own):])}
+    effects = {a: _less(row, before.get(a[1], now)) for a, row in zip(asked + special, rows[2 + len(own):])}
 
     mods = []
     for i, (a, lines, flags) in enumerate(own):
@@ -345,17 +385,19 @@ def study(engine, xml, market, text, slot, runes, conditions):
     pool = []
     for tiers in groups.values():
         points = [(size(a), effects[a]) for a in tiers if a in effects]
-        pool += [Mod(a[0], a[1], a[2], weight(a), tuple(middle(a[3]).split("\x1f")), _between(points, size(a)), False) for a in tiers]
+        pool += [Mod(a[0], a[1], a[2], weight(a), tuple(middle(a[3]).split("\x1f")), _between(points, size(a)), False, "", tags.get((a[1], a[2], a[3]), ())) for a in tiers]
     if not pool:
         raise ValueError("craftofexile.com has no spawn weights that match " + base)
     start = [n - sum(column) for n, column in zip(now, zip(*(m.effect for m in mods)))] if mods else now
     extra = [(e[4], Mod(e[0], e[1], e[2], 0, tuple(middle(e[3]).split("\x1f")), effects[e], False, "crafted")) for e in essences]
+    first = [(e[4], Mod(e[0], e[1], e[2], 0, tuple(middle(e[3]).split("\x1f")), effects[e], False, "crafted")) for e in upgrades]
     # a desecrated modifier that starts like an ordinary one excludes it (attack speed with attack speed)
     plain = {key[2]: key[1] for key in groups}
     hidden = [(d[4], Mod(d[0], plain.get(template(d[3].split("\x1f")[0]), d[1]), d[2], 1, tuple(middle(d[3]).split("\x1f")), effects[d],
                          False, "desecrated")) for d in abyss]
-    return {"slot": slot, "base": base, "class": type_, "desecrated": hidden, "level": level, "limit": limit, "worn name": kind("worn")[0][0], "worn": worn,
-            "start": start, "mods": mods, "pool": pool, "essences": extra, "build": build, "notes": notes}
+    marked = [Mod(b[0], b[1], b[2], 1, tuple(middle(b[3]).split("\x1f")), effects[b], True, "bloodforged") for b in blood]
+    return {"slot": slot, "rarity": rarity, "upgrades": first, "bloodforged": marked, "base": base, "class": type_, "desecrated": hidden, "level": level, "limit": limit, "worn name": kind("worn")[0][0], "worn": worn,
+            "start": start, "shield": shield, "mods": mods, "pool": pool, "essences": extra, "build": build, "notes": notes}
 
 
 def confirm(engine, xml, item, judge, results, goal, runes, conditions, most=10):
@@ -364,6 +406,7 @@ def confirm(engine, xml, item, judge, results, goal, runes, conditions, most=10)
     if not tried:
         return 0, 0, 0.0
     rows = _measure(engine, xml, [item["build"]([line for m in mods for line in m.lines]) for mods in tried], item["slot"], runes, conditions)[1:]
+    rows = [item["shield"].without(row) for row in rows]  # the way the judge counts
     error = sum(abs(judge.score(row) - judge.score(judge.total(mods))) for row, mods in zip(rows, tried)) / len(tried)
     return sum(judge.score(row) >= goal and not judge.missing(row) for row in rows), len(tried), error
 
@@ -386,7 +429,8 @@ def report(item, judge, bench, found, known, goal, checked, plans, conditions):
         lines.append("  %-16s %s | %+.1f | %s%s" % (verdict, mod.side, loss, " / ".join(mod.lines),
                                                   " | without it missing: " + ", ".join(worse) if worse else ""))
     room = {side: item["limit"] - sum(m.side == side for m in mods) for side in ("Prefix", "Suffix")}
-    if any(room.values()):
+    rare = item["rarity"] == "RARE"
+    if any(room.values()) and rare:
         lines.append("Room for %d prefix, %d suffix: Exalted Orb (%s) adds without removing. Below, those are used first." % (
             room["Prefix"], room["Suffix"], cost(price("Exalted Orb") or 1)))
 
@@ -401,9 +445,19 @@ def report(item, judge, bench, found, known, goal, checked, plans, conditions):
             share = sum(m.weight for m in side if m.group == mod.group and gain(m.effect) >= gain(mod.effect) / 2)
             lines.append("  %+5.1f | %s | %.1f%% | %s" % (gain(mod.effect), mod.side, 100 * share / sum(m.weight for m in side), " / ".join(mod.lines)))
 
+    if item["bloodforged"] and rare:
+        values = sorted(((gain(m.effect), " / ".join(m.lines)) for m in item["bloodforged"]), reverse=True)
+        lines += ["", "A Bloodvial replaces a suffix with one of %d Bloodforged modifiers (fractured; on average %+.1f, before the lost suffix):" % (
+            len(values), sum(v for v, _ in values) / len(values))] + ["  %+5.1f | %s" % row for row in values]
+        lines += [] if price("Bloodvial") else ["  poe.ninja has no price for it: give bloodvial=<exalted> to have it in the plans."]
     lines += ["", "Goal: score %+g or more over the worn item, nothing missing" % goal]
     if score >= goal and not judge.missing(now):
         return "\n".join(lines + ["The item already reaches the goal: wear it, or give a higher goal."] + item["notes"])
+    if not rare:
+        lines.append("  It is %s: every plan first makes it Rare. A failed item is thrown away: start again on another base, so look at the "
+                     "cost per success and add the price of the bases." % item["rarity"].capitalize())
+        return "\n".join(lines + [""] + plans + item["notes"] + [
+            "Chances use craftofexile.com spawn weights (community estimates, not official); treat them as rough.", legend(conditions, "", 0)])
     if any(room.values()):
         lines.append("  Exalted Orbs alone: %.1f%%" % (100 * odds(found[CHAOS[0][0]], 0)[0]))
     for name, runs in found.items():
@@ -443,15 +497,15 @@ def report(item, judge, bench, found, known, goal, checked, plans, conditions):
         legend(conditions, "", 0)])
 
 
-def value(engine, xml, market, text, slot=None, goal=5, runes="", spare=0, conditions="", budget=300):
+def value(engine, xml, market, text, slot=None, goal=5, runes="", spare=0, conditions="", budget=300, bloodvial=None):
     item = study(engine, xml, market, text, slot, runes, conditions)
-    judge, bench = Judge(item["worn"], item["start"], spare), Bench(item["pool"], item["limit"])
+    judge, bench = Judge(item["worn"], item["start"], spare, item["shield"]), Bench(item["pool"], item["limit"])
     good = judge.good(goal)
-    found = {name: bench.attempts(item["mods"], minimum, good, STEPS[-1]) for name, minimum in CHAOS}
+    found = {name: bench.attempts(item["mods"], minimum, good, STEPS[-1]) for name, minimum in (CHAOS if item["rarity"] == "RARE" else ())}
     wins = [mods for runs in found.values() for used, mods in runs if used is not None]
     checked = confirm(engine, xml, item, judge, random.Random(1).sample(wins, min(len(wins), 30)), goal, runes, conditions)
     try:
-        known, problem = market.ninja(), ""
+        known, problem = dict(market.ninja(), **({"bloodvial": float(bloodvial)} if bloodvial else {})), ""
     except MarketError as error:
         known, problem = {}, "\nNo prices, so no plans: %s" % error
     plans = []
@@ -470,13 +524,14 @@ def main():
     parser.add_argument("--worth", type=float, default=300, help="exalted that reaching the goal is worth, default 300")
     parser.add_argument("--runes", default="", help="augments to put in both items, comma separated")
     parser.add_argument("--spare-attributes", type=float, default=0, help="missing attribute points that can be fixed elsewhere")
+    parser.add_argument("--bloodvial", type=float, help="price of the Bloodvial for this item in exalted, to plan with it")
     parser.add_argument("--conditions", default="", help="PoB config flags, comma separated")
     parser.add_argument("--build", default=config.BUILD)
     args = parser.parse_args()
     with open(args.item, encoding="utf-8-sig") as file:
         text = file.read()
     cli.run(lambda: value(Engine(), builds.load(args.build), Market(), text, args.slot, args.goal, args.runes,
-                          args.spare_attributes, args.conditions, args.worth))
+                          args.spare_attributes, args.conditions, args.worth, args.bloodvial))
 
 
 if __name__ == "__main__":

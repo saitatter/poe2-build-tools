@@ -16,6 +16,12 @@ BONES = {"Jewel": "Cranium", "Amulet": "Collarbone", "Ring": "Collarbone", "Belt
          "Boots": "Rib", "Body Armour": "Rib", "Shield": "Rib", "Buckler": "Rib", "Focus": "Rib"}  # the others: Jawbone
 METALS = {"Jawbone": ("Crimson Iron", "Sanguine Iron", "Sovereign Iron"), "Rib": ("Scarlet Hide", "Incurable Hide", "Undying Hide"),
           "Collarbone": ("Vermilion Gold", "Auric Gold", "Eternal Gold")}
+# catalyst -> tag of the modifiers it favours; "Refined ..." for jewels
+CATALYSTS = {"Flesh": "life", "Neural": "mana", "Carapace": "defences", "Uul-Netol's": "physical", "Xoph's": "fire", "Tul's": "cold",
+             "Esh's": "lightning", "Chayula's": "chaos", "Reaver": "attack", "Sibilant": "caster", "Skittering": "speed",
+             "Adaptive": "attribute", "Necrotic": "minion"}
+FAVOUR = 5  # how much 20% quality raises the weight of such modifiers with Omen of Catalysing Exaltation (one wiki, not official)
+CHAOS_AFTER = (5, 15)  # Chaos Orbs used after a Fracturing Orb
 PARTICLES, WIDTH, LENGTH, FINAL = 150, 16, 5, 4000
 LEAST = 0.01  # a plan that works less often is not worth naming
 LOST = -1000.0
@@ -27,6 +33,7 @@ Step = collections.namedtuple("Step", "name cost act")
 class Steps:
     def __init__(self, item, judge, bench, known):
         self.item, self.judge, self.bench, self.known, self.random = item, judge, bench, known, bench.random
+        self.good = lambda mods: False  # set by search(): when a step of several orbs can stop
         self.most = len(judge.missing(judge.total(item["mods"])))
         self._worth, self._made = {}, {}
 
@@ -140,14 +147,114 @@ class Steps:
             return mods
         return act
 
+    def catalysed(self, tag, minimum, only=None):
+        """An Exalted Orb with Omen of Catalysing Exaltation and 20% quality of the catalyst for this tag."""
+        kept = {}
+
+        def act(mods):
+            fit, sums = self.bench.choices(mods, minimum, only)
+            if not fit:
+                return None
+            if id(sums) not in kept:  # choices() keeps its lists, so they can be told apart by object
+                kept[id(sums)] = list(itertools.accumulate(m.weight * (FAVOUR if tag in m.tags else 1) for m in fit))
+            return mods + self.random.choices(fit, cum_weights=kept[id(sums)])
+        return act
+
+    def favoured(self, most=3):
+        """The catalysts that raise the average worth of an added modifier most."""
+        if self.item["class"] not in ("Ring", "Amulet", "Jewel"):
+            return []
+        zero = self.judge.total(self.item["mods"])
+        value = [self.judge.score([a + b for a, b in zip(zero, m.effect)]) for m in self.bench.pool]
+        plain = sum(m.weight * max(0, v) for m, v in zip(self.bench.pool, value)) / sum(m.weight for m in self.bench.pool)
+
+        def mean(tag):
+            weights = [m.weight * (FAVOUR if tag in m.tags else 1) for m in self.bench.pool]
+            return sum(w * max(0, v) for w, v in zip(weights, value)) / sum(weights)
+        return [name for name in sorted(CATALYSTS, key=lambda n: -mean(CATALYSTS[n])) if mean(CATALYSTS[name]) > plain][:most]
+
+    def fracture(self, mods):
+        """Fracturing Orb: at least four modifiers that can be fractured (not desecrated ones), none fractured yet."""
+        loose = [i for i, m in enumerate(mods) if m.made != "desecrated"]
+        if len(loose) < 4 or any(m.fractured for m in mods):
+            return None
+        at = self.random.choice(loose)
+        locked = mods[at]._replace(fractured=True)
+        return mods[:at] + [self._made.setdefault(locked, locked)] + mods[at + 1:]
+
+    def fracture_then(self, minimum, orbs):
+        """Fracture, then Chaos Orbs until the goal: alone the fracture changes no number, so a search would never keep it."""
+        chaos = self.chaos(minimum)
+
+        def act(mods):
+            mods = self.fracture(mods)
+            for _ in range(orbs if mods else 0):
+                if self.good(mods) or self.worth(mods) == LOST:
+                    break
+                mods = chaos(mods)
+            return mods
+        return act
+
+    def openings(self):
+        """[(step, ...)] that make the Normal or Magic item Rare, priced or not: (names, act)."""
+        start, one = self.item["mods"], self.bench
+
+        def magic(mods, minimum):  # one prefix and one suffix at most
+            sides = [s for s in SIDES if all(m.side != s for m in mods)]
+            return one.add(mods, minimum, sides[0] if len(sides) == 1 else None) if sides else mods
+
+        def upgrade(mods, essence):
+            return mods + [essence] if one.room(mods, essence.side) > 0 and all(m.group != essence.group for m in mods) else None
+        found = []
+        for grade, low, high in (("", 0, 0), ("Greater ", 44, 35), ("Perfect ", 70, 50)):
+            names, first = [], []
+            if self.item["rarity"] == "NORMAL":
+                names.append(grade + "Orb of Transmutation")
+                first.append(lambda mods, low=low: one.add(mods, low))
+            if len(start) < 2:
+                names.append(grade + "Orb of Augmentation")
+                first.append(lambda mods, low=low: magic(mods, low))
+            ends = [([grade + "Regal Orb"], lambda mods, high=high: one.add(mods, high))]
+            ends += [([name], lambda mods, essence=essence: upgrade(mods, essence)) for name, essence in self.item["upgrades"]]
+            for last, end in ends:
+                def act(mods, first=tuple(first), end=end):
+                    if mods is not start:
+                        return None
+                    for do in first:
+                        mods = do(mods)
+                    return end(mods)
+                found.append((names + last, act))
+        if self.item["rarity"] == "NORMAL":  # sources disagree on Magic items, so only this
+            found.append((["Orb of Alchemy"], lambda mods: one.add(one.add(one.add(one.add(mods)))) if mods is start else None))
+        return found
+
+    def bloodvial(self, mods):
+        """Replaces a suffix with a random Bloodforged modifier, which is fractured. Which suffix goes is taken as random."""
+        fits = [m for m in self.item["bloodforged"] if all(m.group != o.group for o in mods)]
+        rest = self.remove(mods, "Suffix")
+        if rest is None or not fits or any(m.made == "bloodforged" for m in mods):
+            return None
+        return self.same(rest + [self.random.choice(fits)])
+
     def every(self, budget):
         """Every step whose currency has a known price within the budget."""
         found = []
 
-        def step(act, *names, count=1):
+        rare = "upgrades" not in self.item or self.item["rarity"] == "RARE"  # sell_plan makes Magic items Rare itself
+
+        def step(act, *names, count=1, counts=None, name=None):
+            """count: how many of everything; counts: how many of each"""
+            prices = [self.known.get(n.lower()) for n in names]
+            cost = None if None in prices else sum(p * n for p, n in zip(prices, counts or [count] * len(names)))
+            if cost is not None and cost <= budget:
+                # orbs for Rare items do nothing before the item is one
+                use = act if rare else lambda mods: None if mods is self.item["mods"] else act(mods)
+                found.append(Step(name or ("%d x " % count if count > 1 else "") + " + ".join(names), cost, use))
+        for names, act in [] if rare else self.openings():
             prices = [self.known.get(name.lower()) for name in names]
-            if None not in prices and sum(prices) * count <= budget:
-                found.append(Step(("%d x " % count if count > 1 else "") + " + ".join(names), sum(prices) * count, act))
+            if None not in prices and sum(prices) <= budget:
+                found.append(Step(", ".join(names), sum(prices), act))
+        favoured, refined = self.favoured(), "Refined " if self.item["class"] == "Jewel" else ""
         for grade, minimum in GRADES:
             step(self.chaos(minimum), grade + "Chaos Orb")
             step(self.exalt(minimum), grade + "Exalted Orb")
@@ -157,6 +264,15 @@ class Steps:
                 step(self.chaos(minimum, side), grade + "Chaos Orb", "Omen of %s Erasure" % omen)
                 step(self.exalt(minimum, side), grade + "Exalted Orb", "Omen of %s Exaltation" % omen)
                 step(self.exalt_twice(minimum, side), grade + "Exalted Orb", "Omen of Greater Exaltation", "Omen of %s Exaltation" % omen)
+            for name in favoured:
+                for side, omen in [(None, None)] + list(SIDES.items()):
+                    names = [grade + "Exalted Orb", "Omen of Catalysing Exaltation"] + (["Omen of %s Exaltation" % omen] if omen else [])
+                    catalyst = "%s%s Catalyst" % (refined, name)
+                    step(self.catalysed(CATALYSTS[name], minimum, side), *names + [catalyst], counts=[1] * len(names) + [20],
+                         name=" + ".join(names) + " after 20 x " + catalyst)
+            for orbs in CHAOS_AFTER:
+                step(self.fracture_then(minimum, orbs), "Fracturing Orb", grade + "Chaos Orb", counts=[1, orbs],
+                     name="Fracturing Orb, then up to %d x %sChaos Orb" % (orbs, grade))
         step(self.remove, "Orb of Annulment")
         step(lambda mods: self.remove(mods, made="desecrated"), "Orb of Annulment", "Omen of Light")
         for side, omen in SIDES.items():
@@ -165,6 +281,8 @@ class Steps:
             step(self.essence(essence, None), name)
             for side, omen in SIDES.items():
                 step(self.essence(essence, side), name, "Omen of %s Crystallisation" % omen)
+        if self.item.get("bloodforged"):  # its price is not on poe.ninja: it counts when the user gives one
+            step(self.bloodvial, "Bloodvial")
         kind = BONES.get(self.item["class"], "Jawbone")
         for bone, minimum in (("Preserved ", 0), ("Ancient ", 40)):
             for side, omen in [(None, None)] + list(SIDES.items()):
@@ -260,6 +378,7 @@ def race(plans, judge, values, runs, keep):
 def search(tools, goal, budget):
     """The best plans, highest chance first, each cheaper than the one before."""
     good, start = tools.judge.good(goal), tools.item["mods"]
+    tools.good = good
     steps, floor = tools.every(budget), tools.worth(start) - 15
     worth, lost = tools.worth, LOST
 
@@ -309,7 +428,8 @@ def search(tools, goal, budget):
         return []
     picked = [max(plans, key=v) for v in values]
     picked = {tuple(s.name for s in p.steps): p for p in picked if p.chance >= LEAST}
-    return sorted((judge_plan(p.steps, tools, start, goal, budget, FINAL) for p in picked.values()), key=value, reverse=True)
+    final = [judge_plan(p.steps, tools, start, goal, budget, FINAL) for p in picked.values()]
+    return sorted((p for p in final if p.chance >= LEAST), key=value, reverse=True)
 
 
 def report(plans, start, goal, budget, confirmed):

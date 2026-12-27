@@ -186,7 +186,7 @@ def craft_odds(arguments):
     return crafting.value(engine(), builds.load(arguments.get("build")), Market(), arguments["item"], arguments.get("slot"),
                           5 if goal is None else float(goal), ",".join(arguments.get("runes") or []),
                           float(arguments.get("spare_attributes") or 0), arguments.get("conditions") or "",
-                          float(arguments.get("worth") or 300))
+                          float(arguments.get("worth") or 300), arguments.get("bloodvial"))
 
 
 def spirit_options(arguments):
@@ -369,8 +369,8 @@ TOOLS = {
                       schema({"slot": {"type": "string", "enum": ["weapon", "helmet", "body", "gloves", "boots"]},
                               "build": COMMON["build"], "conditions": CONDITIONS,
                               "max_price": {"type": "number", "description": "Highest price in exalted"}}, ["slot"])),
-    "craft_odds": (craft_odds, "Is a Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
-                   "the worn item, plans that combine every orb, omen, essence, bone and reforging material, when to stop. Odds are rough "
+    "craft_odds": (craft_odds, "Is a Normal, Magic or Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
+                   "the worn item, plans that combine every orb (Fracturing too), omen, essence, bone, catalyst and reforging material, when to stop. Odds are rough "
                    "(community weights). Takes about a minute.",
                    schema({"item": text_property("Item text with its item level; best the advanced copy (Ctrl+Alt+C), which lists every modifier apart"),
                            "slot": text_property("Slot to compare with, e.g. Ring 1; default the first that fits"),
@@ -380,6 +380,7 @@ TOOLS = {
                                      "default 300"},
                            "runes": {"type": "array", "items": {"type": "string"}, "description": "Augments to put in the "
                                      "sockets of both items, for a fair comparison"},
+                           "bloodvial": {"type": "number", "description": "Price in exalted of the Bloodvial for this item, to plan with it"},
                            "spare_attributes": {"type": "number", "description": "Missing attribute points that can be fixed "
                                                 "elsewhere, default 0"},
                            "conditions": CONDITIONS, "build": COMMON["build"]}, ["item"])),

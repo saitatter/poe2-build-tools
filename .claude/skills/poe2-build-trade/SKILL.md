@@ -92,7 +92,10 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 - Its odds rest on community spawn weights and an added-up PoB estimate: give rounded numbers, name them as estimates and quote
   the "PoB check" line. Nothing is guaranteed except the modifier of an essence: never promise a result.
 - It plans with every orb, omen, Perfect Essence, bone and reforging material that has a price (`worth` limits the cost). Left out:
-  Fracturing Orb, Bloodvials, Vaal, Divine, Hinekora's Lock, and starting from a Normal or Magic base.
+  Vaal, Divine, Hinekora's Lock. A Normal or Magic item can be given too: its plans start by making it Rare, and the cost per success then
+  needs the price of the bases added. A Fracturing Orb costs over 1000 ex, so plans have it only when `worth` allows.
+- Catalysing Exaltation is planned with five times the weight at 20% quality: one wiki says so, nothing official. Say it when a plan uses it.
+- A Bloodvial has no price on poe.ninja: `craft_odds` lists its modifiers, and plans with it only when `bloodvial=<exalted>` is given.
 - Ask for the advanced copy (Ctrl+Alt+C) before the first advice, not after it: the normal one adds two modifiers up (140% physical can be 63% + a 77% hybrid with
   accuracy), and the hybrid then looks like junk.
 - A plan is fixed; the user is not. Let them do the first step, paste the item again and run it again.

@@ -36,7 +36,7 @@ items and can no longer be measured again. Present any odds computed from them a
 | Chance | Normal becomes Unique or is destroyed | - |
 | Vaal | corrupts: nothing, 1-3 modifiers replaced, an enchantment, or a socket; see below | - |
 | Artificer's | adds an augment socket (martial weapon, wand, staff, armour) | - |
-| Fracturing | locks 1 random modifier; needs 4+ fracturable ones (desecrated do not count) | - |
+| Fracturing | locks 1 random modifier; needs 4+ fracturable ones (desecrated do not count; wording of 1.0.0b, metabot.gg, 2026-12-28) | - |
 
 Fractured modifiers survive Chaos, Annulment, Perfect Essences and Divine. Odds of fracturing the wanted one: 1/4,
 1/5, 1/6 with 4, 5, 6 modifiers.
@@ -73,8 +73,9 @@ dated 2026-08-25 for patch 0.5.4, read 2026-12-27). GGG publishes no odds and no
 Most come from Ritual; the Abyss ones need area level 65+. Reported as no longer obtainable: Corruption,
 Homogenising (Exaltation, Coronation), Greater Annulment, the Alchemy side omens, Recombination.
 
-The planner (`craft_plan.py`) uses every omen above except Catalysing Exaltation (how much the quality raises the chance is not
-published), the Divine and Chance ones, and Putrefaction (it replaces the whole item). With Greater Exaltation it assumes that the minimum level
+The planner (`craft_plan.py`) uses every omen above except the Divine and Chance ones and Putrefaction (it replaces the whole item).
+Catalysing Exaltation: 20% quality is taken as five times the weight of the favoured modifiers (poe2wiki.net as quoted by a web search,
+2026-12-28; the page itself was not read, and the game gives no number). With Greater Exaltation it assumes that the minimum level
 of a Greater or Perfect Exalted Orb applies to both modifiers; players discussed it without an official answer
 (pathofexile.com/forum/view-thread/3851632, 2025, read 2026-12-27).
 

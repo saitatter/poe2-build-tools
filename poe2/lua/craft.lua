@@ -3,8 +3,10 @@
 -- Lines: "item", slot, base, class, rarity, item level, corrupted (0/1)   "worn", name
 --        "head", item text above its explicit modifiers (lines separated by \31)
 --        "line", flags, text          an explicit modifier line
---        "affix", side, group, level, text (lines separated by \31), Item/other
+--        "affix", side, group, level, text (lines separated by \31), roll/other, tags (for catalysts)
+--        "upgrade", side, group, level, text, name       essences that make a Magic item Rare
 --        "essence", side, group, level, text, name       essences that change a Rare
+--        "bloodforged", side, group, level, text            what a Bloodvial can add
 --        "desecrated", side, group, level, text, lord (ulaman, amanamu, kurgal or "")
 prepare()
 local item = new("Item"):Item(ARGS.item)
@@ -38,7 +40,7 @@ local function affix(kind, mod, ...)
   end
 end
 for _, mod in pairs(item.affixes or {}) do
-  if item:GetModSpawnWeight(mod) > 0 then affix("affix", mod, "roll") end
+  if item:GetModSpawnWeight(mod) > 0 then affix("affix", mod, "roll", table.concat(mod.modTags or {}, ",")) end
 end
 -- desecrated and essence modifiers cannot roll with an orb, but the item may have one
 for _, name in ipairs({ "Item", "Veiled", "Desecrated" }) do
@@ -53,9 +55,14 @@ for _, mod in pairs(data.itemMods.Desecrated) do
     affix("desecrated", mod, lord)
   end
 end
+for _, mod in pairs(data.itemMods.Bloodmarked or {}) do
+  if item:GetModSpawnWeight(mod) > 0 then affix("bloodforged", mod) end
+end
 for _, essence in pairs(data.essences) do
   local mod = essence.mods[item.type] and data.itemMods.Item[essence.mods[item.type]]
   if mod and (essence.name:match("^Perfect") or essence.name:match("Hysteria$") or essence.name:match("Horror$")) then
     affix("essence", mod, essence.name)
+  elseif mod then
+    affix("upgrade", mod, essence.name)
   end
 end

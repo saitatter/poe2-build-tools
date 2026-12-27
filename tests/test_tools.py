@@ -95,6 +95,12 @@ check("augments that break something are marked", "BREAKS: fire res" in text and
 check("augments PoB cannot count are listed apart", "judge the text" in text and "Silent" in text.split("judge the text")[1])
 
 row = dict.fromkeys(measure.FIELDS, 75)
+skills = len(config.SKILLS)
+numbers = lambda light, pool_: [0.0] * skills + [pool_, 0.0, 0.0, 0.0, 75.0, 75.0, light, 0.0, 0.0]
+shield = crafting.Shield([[(75, (1.0,))], [(75, (1.0,))], [(45, (1.0,)), (60, (1.1,)), (75, (1.2,))]])
+capped = crafting.Judge(numbers(75.0, 1.2), shield.without(numbers(45.0, 1.0)), 0, shield)
+gem = lambda: crafting.Mod("Suffix", "L", 1, 1, ("+30% to Lightning Resistance",), tuple(a - b for a, b in zip(shield.without(numbers(75.0, 1.2)), shield.without(numbers(45.0, 1.0)))), False)
+check("resistance over the cap adds no EHP", abs(capped.score(capped.total([gem()]))) < 1e-9 and abs(capped.score(capped.total([gem(), gem()]))) < 1e-9)
 check("a complete set has nothing missing", simulate.missing(dict(row, short=0, spirit=0, charms=2, charmslots=3)) == [])
 check("missing resistance, attributes and spirit are named", len(simulate.missing(
     dict(row, cold=25, short=12, spirit=-152, charms=2, charmslots=3))) == 3)
@@ -185,6 +191,28 @@ check("with a side omen both have to fit on that side", craft.exalt_twice(0, "Su
 omens = dict(prices, **{"exalted orb": 1, "omen of greater exaltation": 5, "omen of dextral exaltation": 11})
 check("the price of every omen counts", {s.name: s.cost for s in craft_plan.Steps(item, judge, bench, omens).every(100)}.get(
     "Exalted Orb + Omen of Greater Exaltation + Omen of Dextral Exaltation") == 17)
+blood = rolls("Suffix", "V", 65, 1, 0.5, True)._replace(made="bloodforged")
+vial = craft_plan.Steps(dict(item, bloodforged=[blood]), judge, bench, dict(prices, bloodvial=50))
+check("a Bloodvial replaces a suffix once", vial.bloodvial([kept, pool[3]]) == [kept, blood] and vial.bloodvial([kept, blood]) is None
+      and vial.bloodvial([kept]) is None)
+check("a Bloodvial needs a price", "Bloodvial" in [s.name for s in vial.every(100)] and "Bloodvial" not in [s.name for s in craft.every(100)])
+four = [pool[0], pool[2], pool[3], rolls("Suffix", "D", 1, 1, 0.0)]
+broken = craft.fracture(four)
+check("a Fracturing Orb locks one of at least four modifiers, once", sum(m.fractured for m in broken) == 1 and len(broken) == 4
+      and craft.fracture(broken) is None and craft.fracture(four[:3]) is None and craft.fracture(four[:3] + [hidden]) is None)
+check("Chaos after fracturing stops at the goal", (lambda c: setattr(c, "good", lambda mods: True) or sorted(m.group for m in c.fracture_then(0, 5)(four)))(
+    craft_plan.Steps(item, judge, bench, prices)) == ["A", "B", "C", "D"])
+tagged = crafting.Bench([rolls("Prefix", "F", 1, 100, 0.1)._replace(tags=("fire",)), rolls("Prefix", "G", 1, 100, 0.0)], 1, seed=3)
+warm = craft_plan.Steps(dict(item, **{"class": "Ring"}), judge, tagged, prices)
+share = sum(warm.catalysed("fire", 0)([])[0].group == "F" for _ in range(2000)) / 2000
+check("a catalyst makes its modifiers five times as likely", abs(share - 5 / 6) < 0.04 and warm.favoured() == ["Xoph's"] and craft.favoured() == [])
+plain = dict(item, mods=[], rarity="NORMAL", upgrades=[("Greater E", essence)])
+white = craft_plan.Steps(plain, judge, crafting.Bench(pool, 3), dict(prices, **{"orb of transmutation": 1, "orb of augmentation": 1, "regal orb": 2, "greater e": 3}))
+opens = {s.name: s for s in white.every(100)}
+made = opens["Orb of Transmutation, Orb of Augmentation, Regal Orb"]
+check("a Normal item becomes Rare first", made.cost == 4 and len(made.act(plain["mods"])) == 3 and opens["Chaos Orb"].act(plain["mods"]) is None
+      and essence in (opens["Orb of Transmutation, Orb of Augmentation, Greater E"].act(plain["mods"]) or [essence]))
+check("only the untouched item is made Rare", made.act([kept]) is None)
 names = [s.name for s in craft.every(100)]
 check("steps need a known price", "Chaos Orb" in names and "Greater Chaos Orb" not in names and "Chaos Orb" not in [s.name for s in craft.every(0.5)])
 check("Crimson Iron is left out over item level 64", not any("Crimson" in n for n in names))
