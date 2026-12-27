@@ -179,6 +179,12 @@ check("a bone on a full item replaces a modifier that is not fractured", craft.d
 check("only one desecrated modifier fits on an item", craft.desecrate(0)([kept, hidden]) is None)
 check("a lord without a modifier for that side is no step", craft.desecrate(0, "Prefix", "amanamu")([pool[3]]) is None)
 check("fractured items cannot be reforged", craft.reforge(0, 1)([kept]) is None and craft.reforge(0, 1)([pool[3]])[0].fractured)
+twice = craft.exalt_twice(0)([])
+check("Greater Exaltation adds two modifiers, or is no step with one free place", len(twice) == 2 and craft.exalt_twice(0)([pool[0]]) is None)
+check("with a side omen both have to fit on that side", craft.exalt_twice(0, "Suffix")([]) is None)
+omens = dict(prices, **{"exalted orb": 1, "omen of greater exaltation": 5, "omen of dextral exaltation": 11})
+check("the price of every omen counts", {s.name: s.cost for s in craft_plan.Steps(item, judge, bench, omens).every(100)}.get(
+    "Exalted Orb + Omen of Greater Exaltation + Omen of Dextral Exaltation") == 17)
 names = [s.name for s in craft.every(100)]
 check("steps need a known price", "Chaos Orb" in names and "Greater Chaos Orb" not in names and "Chaos Orb" not in [s.name for s in craft.every(0.5)])
 check("Crimson Iron is left out over item level 64", not any("Crimson" in n for n in names))

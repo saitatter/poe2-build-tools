@@ -54,7 +54,7 @@ dated 2026-08-25 for patch 0.5.4, read 2026-12-27). GGG publishes no odds and no
 | Omen | With | Effect |
 |---|---|---|
 | Sinistral / Dextral Exaltation | Exalted | prefix only / suffix only |
-| Greater Exaltation | Exalted | adds 2 modifiers |
+| Greater Exaltation | Exalted | adds 2 modifiers; works together with a side omen |
 | Catalysing Exaltation | Exalted | consumes catalyst quality to favour that modifier type |
 | Sinistral / Dextral Coronation | Regal | reported as no longer obtainable (one guide still lists them) |
 | Sinistral / Dextral Erasure | Chaos | removes only a prefix / suffix |
@@ -72,6 +72,11 @@ dated 2026-08-25 for patch 0.5.4, read 2026-12-27). GGG publishes no odds and no
 
 Most come from Ritual; the Abyss ones need area level 65+. Reported as no longer obtainable: Corruption,
 Homogenising (Exaltation, Coronation), Greater Annulment, the Alchemy side omens, Recombination.
+
+The planner (`craft_plan.py`) uses every omen above except Catalysing Exaltation (how much the quality raises the chance is not
+published), the Divine and Chance ones, and Putrefaction (it replaces the whole item). With Greater Exaltation it assumes that the minimum level
+of a Greater or Perfect Exalted Orb applies to both modifiers; players discussed it without an official answer
+(pathofexile.com/forum/view-thread/3851632, 2025, read 2026-12-27).
 
 ## Desecration
 - A bone adds one hidden modifier to a Rare with room; at the Well of Souls pick 1 of 3.

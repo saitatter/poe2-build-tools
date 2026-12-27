@@ -58,6 +58,15 @@ class Steps:
             return more if len(more) > len(mods) else None
         return act
 
+    def exalt_twice(self, minimum, only=None):
+        """Omen of Greater Exaltation. With one free place it would be wasted, so that is no step."""
+        one = self.exalt(minimum, only)
+
+        def act(mods):
+            first = one(mods)
+            return first and one(first)
+        return act
+
     def essence(self, essence, omen):
         def act(mods):
             if any(m.made == "crafted" for m in mods):
@@ -142,10 +151,12 @@ class Steps:
         for grade, minimum in GRADES:
             step(self.chaos(minimum), grade + "Chaos Orb")
             step(self.exalt(minimum), grade + "Exalted Orb")
+            step(self.exalt_twice(minimum), grade + "Exalted Orb", "Omen of Greater Exaltation")
             step(self.chaos(minimum, lowest=True), grade + "Chaos Orb", "Omen of Whittling")
             for side, omen in SIDES.items():
                 step(self.chaos(minimum, side), grade + "Chaos Orb", "Omen of %s Erasure" % omen)
                 step(self.exalt(minimum, side), grade + "Exalted Orb", "Omen of %s Exaltation" % omen)
+                step(self.exalt_twice(minimum, side), grade + "Exalted Orb", "Omen of Greater Exaltation", "Omen of %s Exaltation" % omen)
         step(self.remove, "Orb of Annulment")
         step(lambda mods: self.remove(mods, made="desecrated"), "Orb of Annulment", "Omen of Light")
         for side, omen in SIDES.items():

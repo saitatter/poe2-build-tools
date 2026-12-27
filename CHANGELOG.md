@@ -28,6 +28,7 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- `craft_odds` and `sell_plan` also plan with Omen of Greater Exaltation, alone or with a side omen.
 - `find_upgrades` searches any kind of item (35, from foci to charms) or any base by name, and tries rings two at a time. It replaces `find_bows`, `find_rings` and `find_flasks`.
 - Weapon searches start from the DPS of the worn weapon instead of fixed numbers.
 - A search for one base no longer replaces the saved results of the whole slot.
