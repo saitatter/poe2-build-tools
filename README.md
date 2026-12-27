@@ -41,6 +41,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `price_item` | what people ask for an item like yours; corrupted and not corrupted apart |
 | `gem_quality` | what 20% quality is worth per skill gem, and what PoB does not count |
 | `corrupt_value` | what a Vaal Orb could add to an item or take away (community odds) |
+| `what_next` | everything to improve now in one list, with the best steps measured together |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
 | `rebuild_guide` | rebuild the guide build from the Maxroll planner |
 | `list_builds` | builds saved in PoB |
@@ -49,6 +50,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | Question | Tools used |
 |---|---|
 | "Find me better gear, I have 100 exalted" | `import_character`, `find_upgrades` per slot, `check_set` |
+| "What should I improve next?" | `import_character`, `what_next` |
 | "Can I buy both of these?" | `check_set` |
 | "Find a helmet with evasion and energy shield" | `find_upgrades` with `min_es`, `min_ev` |
 | "Which passives should I take next?" | `passive_value` |

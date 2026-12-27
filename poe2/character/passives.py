@@ -132,6 +132,17 @@ def plan(tree, points):
     return steps
 
 
+def best_swaps(tree):
+    """[(passive to take, branches to refund, their ids, measured row)], best first, one per passive."""
+    tried, best, named = pairs(tree), [], set()
+    rows = tree.together([(new["ids"], ids) for new, _, ids in tried]) if tried else []
+    for (new, removed, ids), row in sorted(zip(tried, rows), key=lambda r: -tree.score(r[1])):
+        if tree.allowed(row) and tree.score(row) > 0.5 and new["name"] not in named:
+            named.add(new["name"])
+            best.append((new, removed, ids, row))
+    return best
+
+
 def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPTIME):
     tree = Tree(engine, xml, near, conditions, sometimes, uptime)
     lines = ["Level %d, %d passive points used. Notables up to %d points away." % (tree.level, tree.used, near)]
@@ -146,16 +157,9 @@ def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPT
             used += cost
             lines.append("  %d points (%d in total): %s -> damage %s, EHP %+.1f%%" % (
                 cost, used, node["name"], percent(row["damage"]), row["ehp"]))
-    tried = pairs(tree)
-    rows = tree.together([(new["ids"], ids) for new, _, ids in tried]) if tried else []
-    best, named = [], set()
-    for (new, removed, ids), row in sorted(zip(tried, rows), key=lambda r: -tree.score(r[1])):
-        if tree.allowed(row) and tree.score(row) > 0.5 and new["name"] not in named:
-            named.add(new["name"])
-            best.append("  damage %s, EHP %+.1f%% | take %s (%d points) | refund %s (%d points)" % (
-                percent(row["damage"]), row["ehp"], new["name"], len(new["ids"]),
-                " and ".join(r["name"] for r in removed), len(ids)) + "".join(
-                    "\n      lost: " + r["effect"] for r in removed if r["effect"]))
+    best = ["  damage %s, EHP %+.1f%% | take %s (%d points) | refund %s (%d points)" % (
+        percent(row["damage"]), row["ehp"], new["name"], len(new["ids"]), " and ".join(r["name"] for r in removed), len(ids)) + "".join(
+            "\n      lost: " + r["effect"] for r in removed if r["effect"]) for new, removed, ids, row in best_swaps(tree)]
     lines.append("Swaps without new points, each measured as a whole:")
     lines += best[:10] or ["  none gains anything"]
     lines += ["Before refunding, read what the passive does: PoB gives nothing for pierce, ailment chance and many conditional "

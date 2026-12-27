@@ -7,5 +7,5 @@
 | `test_tools.py` | nothing; comparisons, crafting, builds |
 | `test_pob_mcp.py` | Path of Building, your `config.json`, your build and `data/current_gear.txt` |
 
-Run a file directly: `python tests/test_tools.py`. `test_pob_mcp.py` has parts (`quick`, `gear`, `swaps`, `instills`, `supports`, `craft`) that can
+Run a file directly: `python tests/test_tools.py`. `test_pob_mcp.py` has parts (`quick`, `gear`, `swaps`, `instills`, `supports`, `craft`, `everything`) that can
 run at the same time.

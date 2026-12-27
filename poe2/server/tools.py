@@ -250,6 +250,13 @@ def price_item(arguments):
     return pricer.value(Market(), arguments["item"])
 
 
+def what_next(arguments):
+    from poe2.character import what_next as planner
+    from poe2.trade.market import Market
+    return planner.value(engine(), arguments.get("build"), Market(), arguments.get("budget"), arguments.get("conditions") or "",
+                         arguments.get("sometimes") or "", uptime(arguments), bool(arguments.get("damage_first")))
+
+
 def import_character(arguments):
     name = arguments.get("build") or DEFAULT_BUILD
     done = subprocess.run([sys.executable, "-m", "poe2.character.pob_sync", "--build", name,
@@ -384,6 +391,11 @@ TOOLS = {
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
     "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
+    "what_next": (what_next, "Everything to improve now in one list: passives, instill, runes, gem quality and the results of the last "
+                  "find_upgrades, with the best ones measured together. Makes no trade search. Takes 1-3 minutes.",
+                  schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
+                          "budget": {"type": "number", "description": "Exalted, default the highest budget in config.json"},
+                          "damage_first": {"type": "boolean", "description": "true = order by damage, EHP hardly counts"}})),
     "fix_requirements": (fix_requirements, "Attributes an item (or the worn gear) lacks and how to get them: passives to switch, runes and "
                          "what they cost, a spare amulet for equipping. Use before recommending an item with an attribute requirement.",
                          schema({"item": text_property("Item text, or the name of a listing found by find_upgrades; default: what is worn"),

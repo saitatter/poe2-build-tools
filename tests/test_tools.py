@@ -3,7 +3,7 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear
+from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear, what_next
 from poe2.core import builds, config, measure
 from poe2.crafting import corruption, craft_plan, crafting
 from poe2.trade import listings, report
@@ -243,6 +243,21 @@ outcomes = {"enchant": [row("a", 6), row("b", 0)], "socket": [row("rune", 2)], "
 check("the four outcomes are averaged", corruption.expected(outcomes) == (0.0, 3.0, 2.0, -30.0))
 text = corruption.report({"name": "N", "slot": "S"}, outcomes)
 check("the odds are named as unofficial", "about -6.2" in text and "GGG publishes no numbers" in text)
+
+# everything in one list
+def step(kind, name, damage, price, *place, ehp=0.0):
+    return {"kind": kind, "name": name, "score": damage + ehp / 2, "damage": damage, "ehp": ehp, "price": price, "how": "", "step": (kind,) + (place or ("", ""))}
+
+
+offers = [step("instill", "Cheap", 1.6, 20), step("instill", "Chakra", 4, 90), step("passives", "Chakra #7", 2.4, 0), step("passives", "Other #8", 2, 0),
+          step("augment", "Rune", 5, 30, "Helmet", "1 Rune"), step("augment", "Rune", 4, 30, "Boots", "1 Rune"), step("quality", "Gem", 2, 500)]
+names = [(r["kind"], r["name"]) for r in what_next.choose(offers, 1000)]
+check("the better gain after its price is taken, not the cheapest", ("instill", "Chakra") in names and ("instill", "Cheap") not in names)
+check("a notable is not taken twice", ("passives", "Other #8") in names and ("passives", "Chakra #7") not in names)
+check("a unique rune is used once and a poor deal is left", names.count(("augment", "Rune")) == 1 and ("quality", "Gem") not in names)
+check("the budget holds", sum(r["price"] for r in what_next.choose(offers, 100)) <= 100)
+tank = [step("passives", "Tank #1", 0, 0, ehp=20), step("passives", "Hit #2", 5, 0)]
+check("damage first ignores a purely defensive step", [what_next.choose(tank, 0, first)[0]["name"] for first in (False, True)] == ["Tank #1", "Hit #2"])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

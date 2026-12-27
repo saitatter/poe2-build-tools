@@ -1,6 +1,6 @@
 """Talk to pob_mcp.py the way an MCP client does and check its answers.
 
-Usage: python test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft]
+Usage: python test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft] [everything]
 Without a name only the quick part runs. The others take up to a few minutes; start them in parallel.
 """
 import json, os, re, subprocess, sys, time
@@ -164,12 +164,17 @@ def craft(first):
     check("a Magic item is refused", error and "not Rare" in text)
 
 
+def everything(first):
+    text, error = tool("what_next", {"budget": 100})
+    check("everything is ranked in one list", not error and "best first" in text and "PoB counts nothing for" in text)
+
+
 def supports(first):
     text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
     check("supports search", "BEST 5 sockets" in text and not error)
 
 
-PARTS = {"quick": quick, "gear": gear, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft}
+PARTS = {"quick": quick, "gear": gear, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft, "everything": everything}
 wanted = sys.argv[1:] or ["quick"]
 unknown = [name for name in wanted if name not in PARTS]
 if unknown:
@@ -177,7 +182,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 24)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 25)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
