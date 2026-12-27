@@ -40,6 +40,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `fix_requirements` | attributes an item lacks and the cheapest ways to get them |
 | `price_item` | what people ask for an item like yours; corrupted and not corrupted apart |
 | `gem_quality` | what 20% quality is worth per skill gem, and what PoB does not count |
+| `corrupt_value` | what a Vaal Orb could add to an item or take away (community odds) |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
 | `rebuild_guide` | rebuild the guide build from the Maxroll planner |
 | `list_builds` | builds saved in PoB |

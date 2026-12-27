@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear
 from poe2.core import builds, config, measure
-from poe2.crafting import craft_plan, crafting
+from poe2.crafting import corruption, craft_plan, crafting
 from poe2.trade import listings, report
 
 failures = []
@@ -236,6 +236,13 @@ gem = {"skill": "A", "gem": "A", "level": "18", "quality": 0, "damage": 6.0, "eh
 check("a prism gives 5% quality", [gems.prisms(dict(gem, quality=q)) for q in (0, 5, 18, 20)] == [4, 3, 1, 0])
 text = gems.report([gem, dict(gem, gem="Rod", damage=0.0, effect="more bursts")], 4)
 check("an effect PoB does not count is not called worthless", "~16 ex" in text and "more bursts" in text.split("No effect in PoB")[1])
+
+# corruption
+row = lambda text, score: (text, [score], 0.0, score, 0)
+outcomes = {"enchant": [row("a", 6), row("b", 0)], "socket": [row("rune", 2)], "without": [row("x", -20), row("y", -10)]}
+check("the four outcomes are averaged", corruption.expected(outcomes) == (0.0, 3.0, 2.0, -30.0))
+text = corruption.report({"name": "N", "slot": "S"}, outcomes)
+check("the odds are named as unofficial", "about -6.2" in text and "GGG publishes no numbers" in text)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

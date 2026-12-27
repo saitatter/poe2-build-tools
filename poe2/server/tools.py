@@ -238,6 +238,12 @@ def gem_quality(arguments):
     return gems.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("conditions") or "")
 
 
+def corrupt_value(arguments):
+    from poe2.crafting import corruption
+    return corruption.value(engine(), builds.load(arguments.get("build")), arguments.get("item"), arguments.get("slot"),
+                            arguments.get("augment"), arguments.get("conditions") or "")
+
+
 def price_item(arguments):
     from poe2.trade import price_item as pricer
     from poe2.trade.market import Market
@@ -393,6 +399,10 @@ TOOLS = {
     "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
                    "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
                    schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),
+    "corrupt_value": (corrupt_value, "What a Vaal Orb could add to an item and what it could take away, measured in PoB.",
+                      schema({"item": text_property("Item text, or the name of a found listing; default: the item worn in slot"),
+                              "slot": text_property("e.g. Weapon 1"), "augment": text_property("Augment for the extra socket"),
+                              "conditions": CONDITIONS, "build": COMMON["build"]})),
     "rebuild_guide": (rebuild_guide, "Rebuild the Maxroll guide loadouts as a PoB build and check every tree node.",
                       schema({"planner": text_property("Maxroll planner id"),
                               "name": text_property("Build file name, default " + config.GUIDE_BUILD),

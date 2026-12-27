@@ -138,6 +138,10 @@ def gear(first):
     check("only an item can be priced", error and "Ctrl+Alt+C" in text)
     text, error = tool("gem_quality", {}, show=False)
     check("gem quality is measured", not error and "Quality PoB can measure" in text)
+    text, error = tool("corrupt_value", {"item": "Rarity: Rare\nX\nGemini Bow\n--------\nItem Level: 80\n--------\n100% increased Physical Damage"}, show=False)
+    check("corruption outcomes are measured", not error and "increased Attack Speed" in text and "All outcomes together" in text)
+    text, error = tool("corrupt_value", {"item": "Rarity: Rare\nX\nGemini Bow\n--------\nItem Level: 80\n--------\nCorrupted"}, show=False)
+    check("a corrupted item cannot be corrupted", error and "corrupted already" in text)
 
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
@@ -173,7 +177,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 23)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 24)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

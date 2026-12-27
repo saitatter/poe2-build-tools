@@ -9,7 +9,7 @@ returns a line. The comment at the top of each file lists its arguments and the 
 | core | `stats`, `item`, `supports`, `upgrades` |
 | character | `sync`, `nodes`, `combos`, `campaign`, `instills`, `augments`, `spirit`, `fit_attributes`, `gems`, `requirements`, `wear` |
 | trade | `mods`, `set`, `bows`, `rings`, `flasks`, `trade`, `login` |
-| crafting | `craft`, `craft_measure` |
+| crafting | `craft`, `craft_measure`, `corruption` |
 | items | `triage` |
 
 Nothing is written to PoB's folders, except the character import, which PoB's own code prepares.
