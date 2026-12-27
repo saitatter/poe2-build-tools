@@ -1,6 +1,6 @@
 """Talk to pob_mcp.py the way an MCP client does and check its answers.
 
-Usage: python test_pob_mcp.py [quick] [swaps] [instills] [supports] [craft]
+Usage: python test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft]
 Without a name only the quick part runs. The others take up to a few minutes; start them in parallel.
 """
 import json, os, re, subprocess, sys, time
@@ -8,7 +8,7 @@ import json, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from poe2.core import config
+from poe2.core import builds, config
 server = subprocess.Popen([sys.executable, "-m", "poe2.server.pob_mcp"], cwd=ROOT, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 counter = 0
@@ -112,6 +112,12 @@ def quick(first):
     check("still answering", call("ping")["result"] == {})
 
 
+def gear(first):
+    engine_text = subprocess.run([sys.executable, "-m", "poe2.core.pob_eval", "stats.lua", builds.build_path(), "off="], cwd=ROOT,
+                                 capture_output=True, encoding="utf-8").stdout
+    needs = lambda t: re.findall(r"(?:Str|Dex|Int) \d+/(\d+)", t)
+    check("a disabled skill keeps its attribute requirements", needs(engine_text) == needs(first) != [])
+
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
     check("passive swaps are searched", not error and "Plan for 3 points" in text and "Swaps without new points" in text)
@@ -138,7 +144,7 @@ def supports(first):
     check("supports search", "BEST 5 sockets" in text and not error)
 
 
-PARTS = {"quick": quick, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft}
+PARTS = {"quick": quick, "gear": gear, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft}
 wanted = sys.argv[1:] or ["quick"]
 unknown = [name for name in wanted if name not in PARTS]
 if unknown:
@@ -146,7 +152,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("nineteen tools", len(call("tools/list")["result"]["tools"]) == 19)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 19)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

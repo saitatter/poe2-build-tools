@@ -11,7 +11,7 @@ out(string.format("Life %d  ES %d  Mana %d (regen %.1f/s)  Spirit %d (free %d)",
 out(string.format("Res fire %d (%d)  cold %d (%d)  lightning %d (%d)  chaos %d   [capped (before cap)]",
   o.FireResist, o.FireResistTotal, o.ColdResist, o.ColdResistTotal, o.LightningResist, o.LightningResistTotal, o.ChaosResist))
 out(string.format("Str %d/%d  Dex %d/%d  Int %d/%d   [have/required]   Evasion %d  EHP %d",
-  o.Str, o.ReqStr or 0, o.Dex, o.ReqDex or 0, o.Int, o.ReqInt or 0, o.Evasion or 0, o.TotalEHP or 0))
+  o.Str, neededAttribute(o, "Str"), o.Dex, neededAttribute(o, "Dex"), o.Int, neededAttribute(o, "Int"), o.Evasion or 0, o.TotalEHP or 0))
 for _, name in ipairs(itemSlots()) do
   local item = build.itemsTab.items[build.itemsTab.slots[name].selItemId]
   if item then

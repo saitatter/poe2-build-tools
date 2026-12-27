@@ -135,6 +135,15 @@ function prepare()
     end
   end
   if ARGS.boss or ARGS.conditions or ARGS.mods then config:BuildModList() end
+  gemNeeds = { Str = 0, Dex = 0, Int = 0 }
+  if ARGS.off then
+    -- a skill that is only left out of the numbers still has to be usable, so its requirements stay
+    build.buildFlag = true
+    recalc()
+    for _, need in ipairs(build.calcsTab.mainEnv.requirementsTableGems or {}) do
+      for a, most in pairs(gemNeeds) do gemNeeds[a] = math.max(most, tonumber(need[a]) or 0) end
+    end
+  end
   local off = {}
   for name in (ARGS.off or ""):gmatch("[^,]+") do off[name] = true end
   local group, index
@@ -239,9 +248,11 @@ function supportConflicts(group)
   return found
 end
 
+gemNeeds = { Str = 0, Dex = 0, Int = 0 }
+function neededAttribute(o, a) return math.max(o["Req" .. a] or 0, gemNeeds[a]) end
 function missingAttributes(o)
   local short = 0
-  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, (o["Req" .. a] or 0) - (o[a] or 0)) end
+  for _, a in ipairs({ "Str", "Dex", "Int" }) do short = short + math.max(0, neededAttribute(o, a) - (o[a] or 0)) end
   return short
 end
 
@@ -267,6 +278,7 @@ end
 
 function __run()
   lines, errors = {}, {}
+  gemNeeds = { Str = 0, Dex = 0, Int = 0 }
   launch.main:SetMode("BUILD", false, "headless", BUILD_XML)
   runCallback("OnFrame")
   runCallback("OnFrame")
