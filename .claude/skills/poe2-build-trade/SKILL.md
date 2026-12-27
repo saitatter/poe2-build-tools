@@ -21,6 +21,7 @@ requirements, passive values, crafting and trials. Add dated facts with their so
 Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 
 ## What to advise first
+Start with `what_next` (after `import_character`): everything in one list, the best steps measured together. Then, in this order:
 1. What costs nothing: `campaign_rewards`, `passive_value`, `passive_swaps`, empty sockets (`stats`), unspent ascendancy points.
 2. Cheap purchases with a clear gain, checked together with `check_set`.
 3. Expensive items last. Compare crafting with buying: a finished item is often cheaper than the attempts.
@@ -53,13 +54,25 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 
 ## Headless PoB (no GUI, no screenshots)
 - Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
-  `instill_value`, `augment_value`, `craft_odds`, `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
-  Test with `python tests/test_pob_mcp.py [quick] [swaps] [instills] [supports] [craft]`.
+  `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `corrupt_value`, `fix_requirements`, `price_item`, `wear_items`, `what_next`,
+  `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
+  Test with `python tests/test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft] [everything]`.
 - PoE2 has no stash API (developer docs, checked 2026-12-26: stash and public stash endpoints are PoE1 only; a PoE2 character returns equipment, skills and jewels, no inventory).
 - `python -m poe2.core.pob_eval <script.lua> <build.xml | code.txt> [key=value]` runs the installed engine; it writes nothing to PoB or user folders. `POB_DIR` points it at another copy.
 - Script names are looked up in `poe2/lua`. `stats.lua`: headline numbers, to compare with the in-game character sheet.
 - `supports.lua skill="Lightning Arrow" sockets=5 off=Barrage "exclude=Hit and Run,Ambrosia"`: best supports. Takes several minutes.
 - Read the results critically: `Barrage` enabled doubles DPS as if always active; extra projectiles/rods count as one (keep Multishot on Lightning Rod); support capacity is shared by all skills (run one skill at a time and check the combination).
+
+## Before saying something about an item
+- Bought but not in the import: `import_character` says "NOTHING CHANGED" when the server is behind. Put the item on with `wear_items`
+  and use `build=working` in every tool; never advise on the old gear.
+- Attributes: run `fix_requirements` before recommending an item with a requirement. The item's own attributes may not count while it is
+  being put on (players report it, GGG does not say), so name the spare amulet too.
+- Runes: a fair comparison has good runes in both items. A bare new item against a worn one with runes says nothing.
+- Prices: `price_item`, with the text from Ctrl+Alt+C. Corrupted and not corrupted copies of a unique can differ many times over, and so
+  can copies with and without a special modifier. They are asking prices, not sales.
+- "Nothing better exists": look at "Strongest listings not offered" and its reasons first, and at the warning about copies of one item.
+- Corrupting: `corrupt_value` first. Say what is lost, and that the odds come from one community guide.
 
 ## Crafting on an item
 - Run `craft_odds` before advising Chaos Orbs or essences. Put the same `runes` in both items, and pass `spare_attributes` only when
@@ -68,7 +81,7 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
   the "PoB check" line. Nothing is guaranteed except the modifier of an essence: never promise a result.
 - It plans with every orb, omen, Perfect Essence, bone and reforging material that has a price (`worth` limits the cost). Left out:
   Fracturing Orb, Bloodvials, Vaal, Divine, Hinekora's Lock, and starting from a Normal or Magic base.
-- Ask for the advanced copy (Ctrl+Alt+C): the normal one adds two modifiers up (140% physical can be 63% + a 77% hybrid with
+- Ask for the advanced copy (Ctrl+Alt+C) before the first advice, not after it: the normal one adds two modifiers up (140% physical can be 63% + a 77% hybrid with
   accuracy), and the hybrid then looks like junk.
 - A plan is fixed; the user is not. Let them do the first step, paste the item again and run it again.
 - The original item can be lost: compare with its sale price first.

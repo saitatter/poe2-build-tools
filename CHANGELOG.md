@@ -54,6 +54,7 @@
 - Build loading, scoring and command line handling are shared by all programs.
 
 ### Docs
+- The skill says what to check before advising on an item, with dated notes on Mirage Deadeye, Electrocuting Arrow and the Vaal Orb.
 - The skill lists what PoB does not calculate and how to report conditional bonuses.
 - Build knowledge notes for the skill, example questions in the README.
 - Crafting reference for the skill: orbs, essences, omens, desecration, reforging and where to read odds.

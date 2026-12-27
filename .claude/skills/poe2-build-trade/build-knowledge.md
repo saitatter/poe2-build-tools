@@ -47,3 +47,12 @@ Source: https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye and the pla
 - The sources disagree on the Ultimatum's level: https://maxroll.gg/poe2/getting-started/trials-of-ascendancy says
   75+ in one place and 65+ in another, https://www.minmaxdb.com/poe-2/3rd-4th-ascension/ says 65+.
 - Find keys with `search_item` (name "Inscribed Ultimatum" or "Djinn Barya", min_ilvl 75).
+
+## Mirage Deadeye and Electrocuting Arrow (read 2026-12-27)
+- Mirage Deadeye is a meta gem: the mirage uses the attack socketed in it, so supports that need a hit do nothing until an attack is in it.
+- Guides socket Lightning Arrow (https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye, an older 0.5 page, and builds on mobalytics.gg);
+  Electrocuting Arrow keeps its own slot for bosses. No source says whether the mirage's Electrocuting Arrow places rods.
+- Several skills can be socketed, but how the mirage chooses between them was not found: do not promise that it alternates.
+- PoB counts Electrocuting Arrow's extra lightning all the time, for every skill, although it needs the rod on the target. Its quality is
+  worth about +6% there, with the same limit.
+- Lightning Rod's quality (more bursts) counts as nothing in PoB: judge the text.

@@ -34,12 +34,15 @@ items and can no longer be measured again. Present any odds computed from them a
 | Annulment | removes 1 random | - |
 | Divine | rerolls values | - |
 | Chance | Normal becomes Unique or is destroyed | - |
-| Vaal | corrupts, unpredictable change; odds not published | - |
+| Vaal | corrupts: nothing, 1-3 modifiers replaced, an enchantment, or a socket; see below | - |
 | Artificer's | adds an augment socket (martial weapon, wand, staff, armour) | - |
 | Fracturing | locks 1 random modifier; needs 4+ fracturable ones (desecrated do not count) | - |
 
 Fractured modifiers survive Chaos, Annulment, Perfect Essences and Divine. Odds of fracturing the wanted one: 1/4,
 1/5, 1/6 with 4, 5, 6 modifiers.
+
+Vaal Orb: about 25% for each of the four outcomes, according to one guide (https://www.switchbladegaming.com/path-of-exile-2/vaal-orb-outcomes/,
+dated 2026-08-25 for patch 0.5.4, read 2026-12-27). GGG publishes no odds and nothing newer was found. `corrupt_value` measures the outcomes.
 
 ## Essences
 - Lesser, normal, Greater: Magic -> Rare with a guaranteed modifier.
