@@ -14,6 +14,8 @@
 - Run `ruff check .`, `python tests/test_market.py`, `python tests/test_upgrades.py` and `python tests/test_tools.py`; run
   `python tests/test_pob_mcp.py` when Path of Building behaviour changes (parts `gear`, `swaps`, `instills`, `supports`, `craft`, `everything` for those tools).
   Report checks actually performed and their limits.
+- When advice or a number turns out wrong, fix the cause: a test, or a check or warning in the tool that gave it. A note alone is
+  not enough, and the same mistake must not need a second correction from the user.
 - Never commit `config.json`, `data/`, `builds/`, logs or login tokens.
 
 ## Path of Exile rules
