@@ -39,7 +39,7 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 2. Copy `.build` files to `Documents\My Games\Path of Exile 2\BuildPlanner` and to `builds\`.
 3. Save the copied items to `data\current_gear.txt` (`===== slot =====` headers).
 4. `python scripts/build_to_pob.py --out <raw.xml> [--level N] [--planner <id>]` (planner data supplies attribute choices, Point Blank/Far Shot and jewels, which `.build` files lack).
-5. `python scripts/pob_eval.py scripts/pob_fit_attributes.lua <raw.xml> keep=<tsv> out=<final.xml>` to fill the open attribute nodes. `keep` = one `title<TAB>nodeId,nodeId` line per variant with the planner's explicit choices.
+5. `python scripts/pob_eval.py scripts/lua/fit_attributes.lua <raw.xml> keep=<tsv> out=<final.xml>` to fill the open attribute nodes. `keep` = one `title<TAB>nodeId,nodeId` line per variant with the planner's explicit choices.
 6. Verify every tree against the planner node by node before saying it matches. Back up an existing XML before replacing it, and check in PoB that `Save` is greyed out (no unsaved work).
 
 ## Triage (what to sell, keep, break down)
@@ -52,17 +52,17 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 - poe2wiki.net has a bot check: do not pass it yourself; ask the user to open the page.
 
 ## Headless PoB (no GUI, no screenshots)
-- Prefer the `pob` MCP server (`.mcp.json` -> `scripts/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `campaign_rewards`, `rebuild_guide`, `import_character`. Test with `python scripts/test_pob_mcp.py [--slow]`.
+- Prefer the `pob` MCP server (`.mcp.json` -> `scripts/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `campaign_rewards`, `rebuild_guide`, `import_character`. Test with `python tests/test_pob_mcp.py [--slow]`.
 - PoE2 has no stash API (developer docs, checked 2026-12-26: stash and public stash endpoints are PoE1 only; a PoE2 character returns equipment, skills and jewels, no inventory).
 - `python scripts/pob_eval.py <script.lua> <build.xml | code.txt> [key=value]` runs the installed engine; it writes nothing to PoB or user folders. `POB_DIR` points it at another copy.
-- `scripts/pob_stats.lua`: headline numbers, to compare with the in-game character sheet.
-- `scripts/pob_supports.lua skill="Lightning Arrow" sockets=5 off=Barrage "exclude=Hit and Run,Ambrosia"`: best supports. Takes several minutes.
+- `scripts/lua/stats.lua`: headline numbers, to compare with the in-game character sheet.
+- `scripts/lua/supports.lua skill="Lightning Arrow" sockets=5 off=Barrage "exclude=Hit and Run,Ambrosia"`: best supports. Takes several minutes.
 - Read the results critically: `Barrage` enabled doubles DPS as if always active; extra projectiles/rods count as one (keep Multishot on Lightning Rod); support capacity is shared by all skills (run one skill at a time and check the combination).
 
 ## Known limits of the converter
 - Gem levels are assumed (18), quality 0, so guide variants can show requirement warnings. Items are the user's, not the guide's, so guide-variant DPS and spirit are not Maxroll's.
 - For the real tree, gear and skills run `python scripts/pob_sync.py` (MCP `import_character`) before any advice: no GUI,
-  PoB's own download and import code, old build backed up. Never print or copy PoB's token. Only PoB's own code may send it (`pob_login.lua`), for the import and,
+  PoB's own download and import code, old build backed up. Never print or copy PoB's token. Only PoB's own code may send it (`lua/login.lua`), for the import and,
   if the user turned on `trade_login`, for trade searches.
   If it says the login expired, the user authorizes in PoB (Import/Export tab); do not log in for them.
 

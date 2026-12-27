@@ -61,13 +61,13 @@ def list_builds(arguments):
 
 
 def stats(arguments):
-    return run("pob_stats.lua", arguments, ("loadout", "skill", "off", "boss"))
+    return run(os.path.join("lua", "stats.lua"), arguments, ("loadout", "skill", "off", "boss"))
 
 
 def best_supports(arguments):
     arguments.setdefault("off", config.DISABLED)
     arguments.setdefault("exclude", "Hit and Run,Ambrosia")
-    text = run("pob_supports.lua", arguments,
+    text = run(os.path.join("lua", "supports.lua"), arguments,
                ("skill", "sockets", "lineage", "off", "exclude", "top", "loadout", "boss"))
     return text + ("\nDisabled for the comparison: %s. Excluded: %s. Extra projectiles or Lightning Rods are "
                    "counted as one, so judge Multishot yourself. Support capacity is shared by all skills: two "
@@ -76,7 +76,7 @@ def best_supports(arguments):
 
 def compare_item(arguments):
     arguments.setdefault("off", config.DISABLED)
-    return run("pob_item.lua", arguments, ("item", "slot", "loadout", "skill", "off", "boss"))
+    return run(os.path.join("lua", "item.lua"), arguments, ("item", "slot", "loadout", "skill", "off", "boss"))
 
 
 def rebuild_guide(arguments):
@@ -104,7 +104,7 @@ def rebuild_guide(arguments):
         with open(keep, "w", encoding="utf-8") as f:
             for title, variant in profiles.items():
                 f.write("%s\t%s\n" % (title, ",".join(k for k, c in variant["attributes"].items() if c)))
-        fit = engine().run(os.path.join(HERE, "pob_fit_attributes.lua"), pob_engine.load_build(raw),
+        fit = engine().run(os.path.join(HERE, "lua", "fit_attributes.lua"), pob_engine.load_build(raw),
                            {"keep": keep, "out": fitted, "active": arguments.get("active")})
         checks = []
         for spec in ET.parse(fitted).getroot().iter("Spec"):

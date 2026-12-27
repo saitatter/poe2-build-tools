@@ -44,7 +44,7 @@ def table(rows):
 
 def value(engine, xml, guide_xml=None, loadout=None, conditions="", skill=None):
     title, nodes = guide_nodes(guide_xml, loadout) if guide_xml else (None, "")
-    text = engine.run(os.path.join(HERE, "pob_nodes.lua"), xml, {
+    text = engine.run(os.path.join(HERE, "lua", "nodes.lua"), xml, {
         "guide": nodes, "cond": conditions, "skill": skill or config.SKILLS[0], "off": config.DISABLED, "boss": "Pinnacle"})
     rows = []
     for line in text.splitlines():
@@ -54,7 +54,7 @@ def value(engine, xml, guide_xml=None, loadout=None, conditions="", skill=None):
 
 
 def campaign(engine, xml):
-    rows = [line.split("\t") for line in engine.run(os.path.join(HERE, "pob_campaign.lua"), xml).splitlines()]
+    rows = [line.split("\t") for line in engine.run(os.path.join(HERE, "lua", "campaign.lua"), xml).splitlines()]
     missing = ["  %s: %s" % (name, gives) for state, name, gives in rows if state == "missing"]
     if not rows:
         return "This version of PoB's tree data has no campaign rewards."

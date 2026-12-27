@@ -1,7 +1,7 @@
 -- Import the live character into the loaded build with PoB's own API and import code, without its window.
--- ARGS: character, out (where the updated build goes), and those of pob_login.lua
+-- ARGS: character, out (where the updated build goes), and those of login.lua
 local dkjson = require("dkjson")
-assert(loadfile((SCRIPT:gsub("[^/]+$", "pob_login.lua"))))()
+assert(loadfile((SCRIPT:gsub("[^/]+$", "login.lua"))))()
 
 local response, failure
 withLogin(function(finish)

@@ -1,8 +1,8 @@
 -- One request to the trade site with the user's PoB login, sent by PoB's own download code.
--- ARGS: url, body (JSON or nothing), out (file for the reply), and those of pob_login.lua
+-- ARGS: url, body (JSON or nothing), out (file for the reply), and those of login.lua
 -- Lines: "status", code  and  "header", name, value (rate limits only: other headers may hold session cookies)
 assert(ARGS.url:match("^https://www%.pathofexile%.com/api/trade2/[%w]+/"), "not a trade site address")
-assert(loadfile((SCRIPT:gsub("[^/]+$", "pob_login.lua"))))()
+assert(loadfile((SCRIPT:gsub("[^/]+$", "login.lua"))))()
 withLogin(function(finish)
   local valid
   main.api:ValidateAuth(function(ok) valid = ok end)

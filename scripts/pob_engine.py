@@ -2,7 +2,7 @@
 
 The installed PoB and its lua51.dll are loaded once; each run() reloads the build from XML, so calls do not
 affect each other. Nothing is written to the PoB or user folders (settings go to a temporary folder) and no
-update check or network call is made (except by pob_sync.lua,
+update check or network call is made (except by sync.lua,
 which downloads the character on request). The process changes its working directory to the PoB folder.
 """
 import base64, ctypes, os, tempfile, zlib
@@ -67,7 +67,7 @@ function PLoadModule(n, ...)
   return PCall(f, ...)
 end
 local realRequire = require
-REAL_REQUIRE = require  -- pob_sync.lua needs lcurl for PoB's own download code
+REAL_REQUIRE = require  -- sync.lua needs lcurl for PoB's own download code
 function require(n) if n == "lcurl.safe" then return nil end return realRequire(n) end
 package.path = "lua/?.lua;lua/?/init.lua;" .. package.path
 package.cpath = "./?.dll;" .. package.cpath

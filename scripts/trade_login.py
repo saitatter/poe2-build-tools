@@ -2,7 +2,7 @@
 
 With a login the site accepts bigger queries, so one search by total value replaces several. Rate limits stay: market.py
 paces these requests like all others. The token stays in PoB's settings file and in the request; it is never printed.
-Read-only: only searches and downloads of listings are possible (see the address check in pob_trade.lua).
+Read-only: only searches and downloads of listings are possible (see the address check in trade.lua).
 """
 import os, tempfile
 from email.message import Message
@@ -25,7 +25,7 @@ class Login:
             path = os.path.join(folder, "reply.json")
             try:
                 with login() as args:
-                    text = self.engine.run(os.path.join(HERE, "pob_trade.lua"), self.xml,
+                    text = self.engine.run(os.path.join(HERE, "lua", "trade.lua"), self.xml,
                                            dict(args, url=url, body=body, out=path.replace("\\", "/")))
             except PobError as error:
                 raise MarketError("PoB login: %s" % error)

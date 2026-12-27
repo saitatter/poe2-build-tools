@@ -11,8 +11,8 @@
   push, rewrite history or replace tags unless the user requests it.
 - Prefer rebase merges for PRs with several focused commits; squash a PR only
   when it represents one change.
-- Run `ruff check .`, `python scripts/test_market.py` and `python scripts/test_upgrades.py`; run
-  `python scripts/test_pob_mcp.py` when Path of Building behaviour changes.
+- Run `ruff check .`, `python tests/test_market.py` and `python tests/test_upgrades.py`; run
+  `python tests/test_pob_mcp.py` when Path of Building behaviour changes.
   Report checks actually performed and their limits.
 - Never commit `config.json`, `data/`, `builds/`, logs or login tokens.
 

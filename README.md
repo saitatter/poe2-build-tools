@@ -67,7 +67,7 @@ If the login does not work, the search goes on without it.
 - The trade site limits requests; the tools pace themselves, so a full search takes minutes.
 - PoB numbers are for comparing items, not exact in-game damage.
 - `find_upgrades` measures each listing alone: use `check_set` before buying several items.
-- Tests: `python scripts/test_market.py` and `test_upgrades.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
+- Tests: `python tests/test_market.py` and `test_upgrades.py` (offline); `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).

@@ -36,6 +36,6 @@ jobs:
       - name: Run offline tests
         run: |
           Copy-Item config.example.json config.json
-          python scripts/test_market.py
+          python tests/test_market.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python scripts/test_upgrades.py
+          python tests/test_upgrades.py

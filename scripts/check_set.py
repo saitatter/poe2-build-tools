@@ -79,7 +79,7 @@ def check(engine, xml, texts, market=None):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\x1e".join("%s\n%s" % (slot, body) for _, slot, body, _ in items))
         for skill in config.SKILLS:
-            text = engine.run(os.path.join(HERE, "pob_set.lua"), xml, {
+            text = engine.run(os.path.join(HERE, "lua", "set.lua"), xml, {
                 "items": path.replace("\\", "/"), "skill": skill, "off": config.DISABLED, "boss": "Pinnacle"})
             for line in text.splitlines():
                 parts = line.split("\t")

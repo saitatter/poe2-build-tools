@@ -83,7 +83,7 @@ def measure(engine, xml, texts, slots):
         with open(path, "w", encoding="utf-8") as f:
             f.write("\x1e".join(texts))
         for skill in config.SKILLS:
-            text = engine.run(os.path.join(HERE, "pob_upgrades.lua"), xml, {
+            text = engine.run(os.path.join(HERE, "lua", "upgrades.lua"), xml, {
                 "items": path.replace("\\", "/"), "slots": slots, "skill": skill, "off": config.DISABLED,
                 "boss": "Pinnacle"})
             for line in text.splitlines():
@@ -175,7 +175,7 @@ def full_weights(engine, xml, name):
     The list is empty if PoB lacks its table."""
     if not os.path.exists(os.path.join(pob_engine.INSTALL, "Data", "QueryMods.lua")):
         return [], 0
-    known = [line.split("\t") for line in engine.run(os.path.join(HERE, "pob_mods.lua"), xml, {
+    known = [line.split("\t") for line in engine.run(os.path.join(HERE, "lua", "mods.lua"), xml, {
         "category": POB_CATEGORIES[name]}).splitlines()]
     _, slots, default = SLOTS[name]
     _, worn = measure(engine, xml, [], slots)

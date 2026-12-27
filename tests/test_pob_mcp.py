@@ -2,9 +2,9 @@
 import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import config
-server = subprocess.Popen([sys.executable, os.path.join(HERE, "pob_mcp.py")], stdin=subprocess.PIPE,
+server = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "scripts", "pob_mcp.py")], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 counter = 0
 failures = []

@@ -54,7 +54,7 @@ def diff(old, new):
 
 @contextlib.contextmanager
 def login():
-    """Arguments for scripts that use pob_login.lua; keeps a renewed login, because the old one stops working."""
+    """Arguments for scripts that use login.lua; keeps a renewed login, because the old one stops working."""
     settings = os.path.join(USER, "Settings.xml")
     renewed = settings + ".new"
     try:
@@ -72,7 +72,7 @@ def sync(name, character):
     folder = tempfile.mkdtemp(prefix="pob_sync_")
     updated = os.path.join(folder, "build.xml")
     with login() as args:
-        text = Engine().run(os.path.join(HERE, "pob_sync.lua"), load_build(path),
+        text = Engine().run(os.path.join(HERE, "lua", "sync.lua"), load_build(path),
                             dict(args, character=character, out=updated.replace("\\", "/")))
     summary(updated)  # refuse to replace the build with something unreadable
     backup = os.path.join(ROOT, "data", "backup", "%s %s.xml" % (name, time.strftime("%Y%m%d-%H%M%S")))

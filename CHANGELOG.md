@@ -20,6 +20,9 @@
 - Jewel searches ask for three useful modifiers of any size, and each socket has its own results.
 - A listing with clearly more damage is no longer hidden behind a cheaper one with a similar total score.
 
+### Refactors
+- Lua scripts are in `scripts/lua` and tests in `tests`.
+
 ### Docs
 - Build knowledge notes for the skill, example questions in the README.
 - Crafting reference for the skill: orbs, essences, omens, desecration, reforging and where to read odds.

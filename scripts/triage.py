@@ -38,7 +38,7 @@ def upgrades(engine, build_xml, items):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         f.write("\x1e".join(i["text"] for i in items))
     try:
-        text = engine.run(os.path.join(HERE, "pob_triage.lua"), build_xml, {"items": f.name, "off": config.DISABLED})
+        text = engine.run(os.path.join(HERE, "lua", "triage.lua"), build_xml, {"items": f.name, "off": config.DISABLED})
     finally:
         os.remove(f.name)
     found = {}

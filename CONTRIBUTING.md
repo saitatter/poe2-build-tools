@@ -10,11 +10,11 @@ Before opening a PR, run:
 
 ```powershell
 python -m ruff check .
-python scripts/test_market.py
-python scripts/test_upgrades.py
+python tests/test_market.py
+python tests/test_upgrades.py
 ```
 
-`scripts/test_pob_mcp.py` needs Path of Building, your own `config.json`, build
+`tests/test_pob_mcp.py` needs Path of Building, your own `config.json`, build
 and `data/current_gear.txt`; say in the PR whether you ran it.
 
 Releases are prepared by the manual Release workflow on `main`.
