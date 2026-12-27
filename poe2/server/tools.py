@@ -232,6 +232,12 @@ def wear_items(arguments):
     return done + "\n" + stats({"build": "working"})
 
 
+def price_item(arguments):
+    from poe2.trade import price_item as pricer
+    from poe2.trade.market import Market
+    return pricer.value(Market(), arguments["item"])
+
+
 def import_character(arguments):
     name = arguments.get("build") or DEFAULT_BUILD
     done = subprocess.run([sys.executable, "-m", "poe2.character.pob_sync", "--build", name,
@@ -376,6 +382,9 @@ TOOLS = {
                    schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
                            "augments": {"type": "array", "items": {"type": "string"}, "description": "e.g. 'Greater Adept Rune @ Body "
                                         "Armour 1' (slot and socket number)"}, "build": COMMON["build"]})),
+    "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
+                   "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
+                   schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),
     "rebuild_guide": (rebuild_guide, "Rebuild the Maxroll guide loadouts as a PoB build and check every tree node.",
                       schema({"planner": text_property("Maxroll planner id"),
                               "name": text_property("Build file name, default " + config.GUIDE_BUILD),

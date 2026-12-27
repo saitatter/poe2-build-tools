@@ -3,7 +3,7 @@ Usage: python test_upgrades.py"""
 import json, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.trade import check_set, find_upgrades as fu, listings, report
+from poe2.trade import check_set, find_upgrades as fu, listings, price_item, report
 from poe2.character import passives
 from poe2.trade.market import MarketError, RateLimited
 
@@ -173,6 +173,22 @@ lines = fu.left_out(rows, [], {"i1"}, [], None)
 check("the strongest refused listing comes first with its reason", len(lines) == 3 and "+30.0" in lines[1] and "12 attribute points short" in lines[1])
 check("an offered listing is not repeated", not any("+5.0" in line for line in lines))
 check("nothing refused, no section", fu.left_out([], [], set(), [], None) == [])
+
+# pricing an item
+class Stats:
+    def filters(self, item):
+        return [("special", None), ("evasion", 100.0), ("crit", 20.0), ("life", 50.0)], []
+
+
+unique = {"rarity": "Unique", "name": "V", "base": "Mask", "class": "Helmets", "corrupted": False, "mods": []}
+asked, _ = price_item.queries(Stats(), unique)
+state = lambda q: q["filters"]["misc_filters"]["filters"]["corrupted"]["option"]
+check("corrupted copies are searched apart", [state(q) for _, q in asked] == ["false", "false", "true"])
+check("a modifier without a number is always asked for", all(q["stats"][0]["filters"][0] == {"id": "special", "value": {}} for _, q in asked))
+asked, _ = price_item.queries(Stats(), dict(unique, rarity="Rare", corrupted=True))
+check("a corrupted rare is compared with corrupted rares", [state(q) for _, q in asked] == ["true", "true"] and all("name" not in q for _, q in asked))
+check("one far cheaper listing does not set the price", price_item.suggestion([1, 100, 105, 110]) == 105 and price_item.suggestion([90, 100]) == 100)
+check("no listing, no price", price_item.suggestion([]) is None)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

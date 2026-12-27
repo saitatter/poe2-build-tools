@@ -20,6 +20,7 @@
 - `simulate_set` measures another guide stage with your own gear and found items and names what is still missing.
 - `stats` shows augments, empty sockets and the instilled notable, and `import_character` ends with it.
 - Conditions that hold part of the time can be given as `sometimes` with an `uptime`.
+- `price_item` finds what people ask for an item like yours, with the same special modifiers and corrupted apart from not corrupted.
 - `fix_requirements` says which attributes an item or the worn gear lacks and how to get them: passives to switch, runes with price and loss,
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
