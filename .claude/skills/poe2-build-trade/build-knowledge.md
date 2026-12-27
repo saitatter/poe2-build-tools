@@ -56,3 +56,5 @@ Source: https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye and the pla
 - PoB counts Electrocuting Arrow's extra lightning all the time, for every skill, although it needs the rod on the target. Its quality is
   worth about +6% there, with the same limit.
 - Lightning Rod's quality (more bursts) counts as nothing in PoB: judge the text.
+- Bow Shot (from the bow) and Mirage Deadeye (ascendancy) take no Jeweller's Orb: "Item and Ascendancy Skill socket number only
+  increases with item or player level" (game message, 2026-12-27). Use the orb on a skill gem.

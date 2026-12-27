@@ -21,6 +21,12 @@ end
 
 local active, current = group.gemList[1], {}
 for i = 2, #group.gemList do current[#current + 1] = group.gemList[i].gemData end
+-- "Default Attack", "Item:..." or "Tree:...": the game refuses jeweller's orbs on these, their sockets grow with the level
+local sockets = tonumber(ARGS.sockets) or 5
+if (group.source or "") ~= "" then
+  sockets = math.min(sockets, #current)
+  out("NOTE: " .. ARGS.skill .. " comes from an item or the ascendancy. Jeweller's Orbs do not work on it, so only its own sockets are planned.")
+end
 local base = recalc()
 local cap = { math.floor(base.Str / 5), math.floor(base.Dex / 5), math.floor(base.Int / 5) }
 
@@ -161,7 +167,6 @@ for i = 1, math.min(18, #single) do
   out(string.format("  %+5.1f%%  %s :: %s", (dps / baseDps - 1) * 100, describe({ g }), (desc:gsub("%s+", " "))))
 end
 
-local sockets = tonumber(ARGS.sockets) or 5
 for n = math.min(math.max(#current, 2), sockets), sockets do
   local bestList, bestDps = nil, -1
   local starts = { current, {} }

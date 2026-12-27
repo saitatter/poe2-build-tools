@@ -32,6 +32,7 @@
   attribute points are short while an item is being put on.
 
 ### Fixes
+- `best_supports` no longer plans more sockets for skills granted by an item or the ascendancy, where Jeweller's Orbs do not work.
 - `augment_value` no longer offers an augment limited to one that is already worn, and marks a rune whose extra arrow PoB counts as nothing.
 - Attributes needed by a skill that is only left out of the damage numbers count again as required.
 - Bow searches leave out uniques: copies of a single one filled the results and hid better rare bows.

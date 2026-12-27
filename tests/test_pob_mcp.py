@@ -171,7 +171,10 @@ def everything(first):
 
 def supports(first):
     text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
-    check("supports search", "BEST 5 sockets" in text and not error)
+    check("no socket is offered on a skill that takes no jeweller's orb", not error and "BEST 4 sockets" in text and "BEST 5" not in text
+          and "Jeweller's Orbs do not work" in text)
+    text, error = tool("best_supports", {"skill": "Lightning Arrow", "sockets": 5}, show=False)
+    check("supports search", "BEST 5 sockets" in text and not error and "Jeweller's Orbs do not work" not in text)
 
 
 PARTS = {"quick": quick, "gear": gear, "swaps": swaps, "instills": instills, "supports": supports, "craft": craft, "everything": everything}
