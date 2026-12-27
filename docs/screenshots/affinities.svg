@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" width="1000" height="280" role="img" aria-label="affinity_value: bonuses that depend on the whole set">
+<rect width="1000" height="280" rx="12" fill="#161214"/><rect width="1000" height="40" rx="12" fill="#2a1f1f"/><rect y="28" width="1000" height="12" fill="#2a1f1f"/>
+<circle cx="24" cy="20" r="6" fill="#ef4444"/>
+<circle cx="44" cy="20" r="6" fill="#f59e0b"/>
+<circle cx="64" cy="20" r="6" fill="#22c55e"/>
+<text x="500" y="25" fill="#d6a756" font-family="Segoe UI,system-ui,sans-serif" font-size="14" text-anchor="middle">affinity_value: bonuses that depend on the whole set</text>
+<g font-family="Consolas,Menlo,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
+<text x="24" y="64" fill="#fbbf24">Affinities with what is worn now (bonuses reached / all of them):</text>
+<text x="24" y="84" fill="#e7e0d8">   +8.6 | damage +8.3%, EHP +0.5% | Greater Fulmination Affinity | 7 of 7, 8 worn items count (tag lightning)</text>
+<text x="24" y="104" fill="#e7e0d8">   +8.2 | damage +8.0%, EHP +0.5% | Greater Molten Affinity | 7 of 7, 7 worn items count (tag fire)</text>
+<text x="24" y="124" fill="#e7e0d8">   +6.6 | damage +6.3%, EHP +0.5% | Greater Glacial Affinity | 5 of 7, 5 worn items count (tag cold) | next: Enemies</text>
+<text x="24" y="144" fill="#e7e0d8">           Frozen by you take 12% increased Damage</text>
+<text x="24" y="164" fill="#e7e0d8">   +4.1 | damage +4.1%, EHP +0.0% | Moderate Enhancement Affinity | 5 of 5, 5 worn items count (tag attack)</text>
+<text x="24" y="184" fill="#e7e0d8">   +3.8 | damage +0.0%, EHP +7.6% | Lesser Elusion Affinity | 3 of 3, 3 worn items count (tag evasion)</text>
+<text x="24" y="204" fill="#e7e0d8">   +3.3 | damage +0.0%, EHP +6.6% | Moderate Elusion Affinity | 3 of 5, 3 worn items count (tag evasion) | next: 30%</text>
+<text x="24" y="224" fill="#e7e0d8">           increased Evasion Rating from Equipped Body Armour</text>
+<text x="24" y="244" fill="#e7e0d8">   +3.2 | damage +0.0%, EHP +6.5% | Greater Vitae Affinity | 7 of 7, 8 worn items count (tag life)</text>
+</g></svg>

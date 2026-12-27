@@ -1,104 +1,274 @@
-# poe2-build-tools
+<p align="center">
+  <img src="docs/branding/icon.svg" alt="poe2-build-tools" width="120">
+</p>
 
-Build planning and trade help for Path of Exile 2: an MCP server over your installed Path of Building, upgrade
-search on the official trade site ranked by PoB, item triage, and a Claude Code skill that ties them together.
+<h1 align="center">poe2-build-tools</h1>
 
-Not affiliated with or endorsed by Grinding Gear Games. The tools only read: they never buy, sell, message or play.
+<p align="center">
+  <strong>Build planning and trade help for Path of Exile 2, measured on your own character.</strong><br>
+  Ask what to improve, what to buy, what to craft and what to sell. Your installed Path of Building does the calculations.
+</p>
 
-## Requirements
-- Windows, Python 3.8+
-- [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), installed
-  (`POB_DIR` points to another copy)
+<p align="center">
+  <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
+  <img src="https://img.shields.io/badge/MCP-33%20tools-b45309" alt="MCP server with 33 tools">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
+</p>
 
-## Setup
-1. Copy `config.example.json` to `config.json` and set your league, character, build, skills and budgets (exalted).
-2. In PoB, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name you put in `config.json`.
-3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
-4. Optional: set `"trade_login": true` in `config.json` to search the trade site with the login made in PoB (see below).
-5. Optional: to compare with a Maxroll guide, export its `.build` files into `builds/` and set `planner`.
+<p align="center">
+  <a href="#quick-start"><strong>Quick Start</strong></a> ·
+  <a href="#all-tools">All Tools</a> ·
+  <a href="CHANGELOG.md">What's New</a> ·
+  <a href="poe2/README.md">Code Guide</a>
+</p>
 
-## MCP tools
-| Tool | What it does |
+<p align="center">
+  <img src="docs/screenshots/what-next.svg" alt="what_next: passives, gem levels, runes, runeforging and quality ranked by gain and price" width="100%">
+</p>
+
+---
+
+## Why poe2-build-tools?
+
+- **Your numbers, not a tier list** - Every item, passive, rune and gem level is put on your build in Path of Building, and the difference is what you see.
+- **Upgrades you can afford** - The official trade site is searched for the modifiers and uniques that help this character, and every listing comes with its price and a link.
+- **Nothing breaks silently** - Lost resistances, attributes, spirit or charm slots are named. So are worse mana and a smaller largest hit.
+- **Crafting with odds** - Plans combine orbs, omens, essences, bones and reforging, with the cost and the point at which to stop.
+- **Selling help** - Prices from similar listings, and whether a cheap improvement pays before you sell.
+- **Expedition routes** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
+- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide.
+
+Not affiliated with or endorsed by Grinding Gear Games.
+
+---
+
+## Inside the Tools
+
+### Find upgrades
+Name a slot, a kind of item or a base. Listings are ranked by what they do for your build, and uniques are measured before they are searched for. The results are also saved as a page with short links.
+
+<p align="center">
+  <img src="docs/screenshots/upgrades-page.png" alt="Upgrade page with price, damage and EHP change and the modifiers of a ring" width="100%">
+</p>
+
+### Spend one budget on a whole set
+One item can bring back what another loses. `best_set` combines the listings already found, checks the set as a whole and says what to buy first.
+
+<p align="center">
+  <img src="docs/screenshots/best-set.svg" alt="best_set: a set of five items within the budget, in the order to buy them" width="100%">
+</p>
+
+### See what depends on the whole set
+Affinities grow with every worn item that has a matching modifier. `affinity_value` counts them and names the next bonus.
+
+<p align="center">
+  <img src="docs/screenshots/affinities.svg" alt="affinity_value: the best affinities for the worn items and the next bonus of each" width="100%">
+</p>
+
+### Plan an Expedition
+Take a screenshot with the map overlay open and copy it, then run `expedition.bat`. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
+
+<p align="center">
+  <img src="docs/screenshots/expedition-auto.jpg" alt="An Expedition map before and after planning: icons framed by kind and a numbered chain of 15 explosives" width="100%">
+</p>
+
+You know more than the picture shows, for example which remnant offers a Divine Orb. Mark it, and the chain is planned around your marks:
+
+<p align="center">
+  <img src="docs/screenshots/expedition-window.jpg" alt="The planner window with important places circled, a crossed out remnant, two blocked areas and the planned chain" width="100%">
+</p>
+
+| Mouse | Meaning |
 |---|---|
-| `stats` | life, resistances, attributes, DPS |
-| `import_character` | refresh the build from your live character (old file is backed up) |
-| `find_upgrades` | search the trade site for any kind of item or any base and rank listings in PoB, with links |
-| `compare_item` | what changes if you equip an item |
-| `check_set` | equip several items together: total change and what breaks |
-| `passive_value` | weakest allocated passives and best guide passives, per point |
-| `campaign_rewards` | permanent campaign rewards the build does not have |
-| `search_item` | cheapest listings of a named base or unique, e.g. trial keys |
-| `prices` | currency, essence and omen prices from poe.ninja |
-| `best_supports` | best support gems for a skill |
-| `passive_swaps` | notables near your tree, a plan for the next points, and swaps of points already spent |
-| `instill_value` | notables to instill on the amulet: gain, price, and how often their condition must hold |
-| `augment_value` | runes and soul cores for a slot, with price |
-| `craft_odds` | is a Rare worth crafting on: what to keep, odds, cost and when to stop (rough, community weights) |
-| `spirit_options` | heralds and buffs the free spirit allows |
-| `simulate_set` | a later stage of the guide with your gear or found items: gain, price and what is missing |
-| `wear_items` | a working copy of the build with bought or planned items and runes put on; other tools take it as `build=working` |
-| `fix_requirements` | attributes an item lacks and the cheapest ways to get them |
-| `price_item` | what people ask for an item like yours; corrupted and not corrupted apart |
-| `sell_plan` | sell an item as it is, or improve it cheaply first: net profit, risk and when to stop |
-| `combos` | modifier combinations buyers look for, per item class, with current asking prices |
-| `gem_quality` | what 20% quality is worth per skill gem, and what PoB does not count |
-| `corrupt_value` | what a Vaal Orb could add to an item or take away (community odds) |
-| `what_next` | everything to improve now in one list, with the best steps measured together |
-| `triage_items` | equip / sell / keep as base / salvage / disenchant |
-| `rebuild_guide` | rebuild the guide build from the Maxroll planner |
-| `list_builds` | builds saved in PoB |
+| Left click an icon, or drag a circle | important: planned before everything else |
+| Left click empty ground | add a place the planner did not recognise |
+| Right click an icon | never blast it, for example a remnant with dangerous runes |
+| Right drag a circle | no explosive can be placed there: walls, water |
+| Shift + click | where the detonator is |
+| Wheel, middle button | zoom, move |
 
-## What to ask
+Press Enter to plan and Ctrl+Z to undo.
+
+<p align="center">
+  <img src="docs/screenshots/expedition-marks.jpg" alt="Close-up: pink circles are important, a red cross is never blasted, red circles are blocked" width="80%">
+</p>
+
+<details>
+<summary><strong>Setup and limits</strong></summary>
+
+- It needs three packages: `python -m pip install numpy scipy pillow`. The icons are downloaded once from poe2db.tw.
+- **Calibrate once.** The placement range and blast size are estimates. Place one explosive as far from the detonator as the game allows, take a
+  screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.
+- The golden chest looks different in the game than in the downloaded icons. Show it once:
+  `python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"`, with the position on a 1440 pixel high screen. `detonator=X,Y` works the same way.
+- It does not see walls, water or the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
+- So far it was tried on one map at 2560x1440. Reports from other maps and resolutions are welcome.
+
+</details>
+
+### Just ask
+The tools are an MCP server, so you ask in plain words and the assistant picks them:
+
 | Question | Tools used |
 |---|---|
-| "Find me better gear, I have 100 exalted" | `import_character`, `find_upgrades` per slot, `check_set` |
 | "What should I improve next?" | `import_character`, `what_next` |
+| "Find me better gear, I have 100 exalted" | `find_upgrades` per slot, then `check_set` |
+| "I have 300 exalted for several slots" | `find_upgrades` per slot, then `best_set` |
 | "Can I buy both of these?" | `check_set` |
-| "Find a helmet with evasion and energy shield" | `find_upgrades` with `min_es`, `min_ev` |
-| "Which passives should I take next?" | `passive_value` |
 | "Are any of my passives a waste?" | `passive_swaps` |
 | "What should I instill, and which rune goes here?" | `instill_value`, `augment_value` |
-| "Is it time to switch to the mana version?" | `simulate_set` |
-| "Did I miss anything in the campaign?" | `campaign_rewards` |
-| "How much is a Djinn Barya?" | `search_item` |
+| "Is shocking the boss worth it?" | `condition_value` |
 | "Should I craft on this item?" | `craft_odds`, then `find_upgrades` to compare with buying |
-| "What is this worth, and should I improve it before selling?" | `sell_plan` |
-| "What should I pick up or craft for sale?" | `combos` |
-| "What does this currency cost?" | `prices` |
+| "What is this worth, and should I improve it first?" | `sell_plan` |
+| "Is it time to switch to the mana version?" | `simulate_set` |
 
-## Command line
-Run these in the project folder. [poe2/README.md](poe2/README.md) says where everything is.
-- `python -m poe2.trade.find_upgrades boots "Breach Ring"` - upgrades for slots, kinds of items (`focus`, `crossbow`, `charm`) or bases; `--base`, `--require`, `--min-es` and
-  `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
-- `python -m poe2.crafting.sell_plan ITEM.txt` - sell now or improve first; `--max-cost` limits the spending
-- `python -m poe2.trade.combos Rings --refresh 20` - prices of the combinations of a class; `--learn` looks for new ones
-- `python -m poe2.trade.check_set "Item Name" "Other Name @ Ring 2"` - several found listings worn together
-- `python -m poe2.character.passives --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
-- `python -m poe2.character.passives --swaps --points 5` - swaps and a plan for the whole tree
-- `python -m poe2.character.instills --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted`
-- `python -m poe2.character.augments helmet`, `python -m poe2.character.spirit --spirit 30`
-- `python -m poe2.crafting.crafting item.txt --goal 5` - odds of improving a Rare; `item.txt` holds its Ctrl+Alt+C text; `--worth 300` is what success is worth to you
-- `python -m poe2.character.simulate --loadout "Mana Aspirational" "Item Name"` - another guide stage with your gear
-- `python -m poe2.trade.search_item "Inscribed Ultimatum" --min-ilvl 75` (or `--prices "regal orb"`)
-- `python -m poe2.character.pob_sync` - import your character into PoB without opening it
-- `collect-items.bat`, then press Ctrl+C on items in game, then `triage-items.bat` - triage report in `data/`
-- `poe2/trade/trade_search.js` - paste in a trade site tab (the league is at the top of the file)
+---
 
-## Searching with your login
-Without a login the trade site refuses searches by total value, so `find_upgrades` makes several searches by single
-modifiers. With `trade_login` (or `--login`) it makes one per price limit, the way PoB does, and the site allows more
-requests. PoB's own code sends them with the token in PoB's settings; the token is not printed or stored elsewhere.
-The searches are then made as your account, so a rate limit or restriction may apply to the account, not only your IP.
-If the login does not work, the search goes on without it.
+## Quick Start
 
-## Limits
-- The trade site limits requests; the tools pace themselves, so a full search takes minutes.
-- PoB numbers are for comparing items, not exact in-game damage.
-- `find_upgrades` measures each listing alone: use `check_set` before buying several items.
-- Tests are in `tests/`: `test_market.py`, `test_upgrades.py` and `test_tools.py` run offline; `test_pob_mcp.py` needs your own build and `data/current_gear.txt`.
+You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
+
+1. Copy `config.example.json` to `config.json` and set your league, character, build, skills and budgets (in exalted).
+2. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from `config.json`.
+3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
+4. Ask it to import your character, then ask what to improve.
+
+<details>
+<summary><strong>Optional settings</strong></summary>
+
+- **Compare with a Maxroll guide:** export its `.build` files into `builds/` and set `planner`.
+- **Another Path of Building folder:** set the environment variable `POB_DIR`.
+- **Search with your login:** set `"trade_login": true`. Without a login the trade site refuses searches by total value, so
+  `find_upgrades` makes several searches by single modifiers. With it, one per price limit is enough. Path of Building's own code sends
+  them with the token in its settings; the token is not printed or stored elsewhere. The searches are then made as your account, so a
+  rate limit or restriction may apply to the account. If the login does not work, the search goes on without it.
+
+</details>
+
+---
+
+## All Tools
+
+<details open>
+<summary><strong>Your character</strong></summary>
+
+| Tool | What it does |
+|---|---|
+| `import_character` | refresh the build from your live character; the old file is backed up |
+| `stats` | life, resistances, attributes, largest hit survived, mana while attacking, DPS |
+| `what_next` | everything to improve now in one list, with the best steps measured together |
+| `polish` | gem levels, quality, runeforged bases and catalysts for what you already wear |
+| `passive_value`, `passive_swaps` | weak passives, a plan for the next points, swaps of points already spent |
+| `instill_value`, `augment_value` | notables for the amulet; runes and soul cores for a slot, with prices |
+| `gem_quality`, `best_supports` | 20% quality per gem; the best support gems for a skill |
+| `spirit_options` | heralds and buffs the free spirit allows |
+| `condition_value`, `affinity_value` | what shock, Onslaught and other conditions add; what each affinity adds |
+| `weapon_set_value` | passives and weapons for one skill only, on a second weapon set |
+| `timeless_value` | what a Timeless jewel is worth in a socket |
+| `campaign_rewards` | permanent campaign rewards the build does not have |
+| `fix_requirements` | missing attributes and the cheapest ways to get them |
+
+</details>
+
+<details>
+<summary><strong>Buying</strong></summary>
+
+| Tool | What it does |
+|---|---|
+| `find_upgrades` | search the trade site for any kind of item or base and rank listings and uniques, with links |
+| `compare_item` | what changes if you equip an item |
+| `best_set` | the best set for a budget, out of the listings already found |
+| `check_set` | equip several items together: total change and what breaks |
+| `wear_items` | a working copy of the build with bought or planned items; other tools take it as `build=working` |
+| `search_item` | cheapest listings of a named base or unique, for example trial keys |
+| `prices` | currency, essence, omen and rune prices from poe.ninja |
+
+</details>
+
+<details>
+<summary><strong>Crafting and selling</strong></summary>
+
+| Tool | What it does |
+|---|---|
+| `craft_odds` | is an item worth crafting on: what to keep, odds, cost and when to stop |
+| `corrupt_value` | what a Vaal Orb could add to an item or take away |
+| `price_item` | what people ask for an item like yours |
+| `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
+| `combos` | modifier combinations buyers look for, with current asking prices |
+| `triage_items` | equip, sell, keep as base, salvage or disenchant |
+
+</details>
+
+<details>
+<summary><strong>Builds and guides</strong></summary>
+
+| Tool | What it does |
+|---|---|
+| `list_builds` | builds saved in Path of Building |
+| `simulate_set` | a later stage of the guide with your gear: gain, price and what is missing |
+| `rebuild_guide` | rebuild the guide build from the Maxroll planner |
+
+</details>
+
+---
+
+## Command Line
+
+Most tools also run without an MCP client, from the project folder. Add `--help` for the options.
+
+```
+python -m poe2.character.pob_sync                          import your character
+python -m poe2.character.what_next --budget 150            everything to improve, up to 150 exalted
+python -m poe2.trade.find_upgrades boots "Breach Ring"     search slots, kinds of items or bases
+python -m poe2.trade.best_set 300                          best set for 300 exalted from the found listings
+python -m poe2.trade.check_set "Item A" "Item B @ Ring 2"  found listings worn together
+python -m poe2.crafting.crafting item.txt --goal 5         odds of improving a Rare
+python -m poe2.crafting.sell_plan item.txt                 sell now, or improve first
+python -m poe2.items.expedition --window                   plan an Expedition from the copied screenshot
+```
+
+<details>
+<summary><strong>More commands</strong></summary>
+
+```
+python -m poe2.character.polish
+python -m poe2.character.extras conditions
+python -m poe2.character.extras affinities
+python -m poe2.character.weapon_sets
+python -m poe2.character.timeless
+python -m poe2.character.passives --swaps --points 5
+python -m poe2.character.passives --loadout "Hybrid Endgame"
+python -m poe2.character.instills --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted
+python -m poe2.character.augments helmet
+python -m poe2.character.spirit --spirit 30
+python -m poe2.character.simulate --loadout "Mana Aspirational" "Item Name"
+python -m poe2.trade.combos Rings --refresh 20
+python -m poe2.trade.search_item "Inscribed Ultimatum" --min-ilvl 75
+python -m poe2.trade.search_item --prices "regal orb"
+```
+
+- `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
+- `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
+- For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
+
+</details>
+
+---
+
+## Good to Know
+
+- **Searches take minutes.** The trade site limits requests, and the tools stay well below the limit.
+- **Numbers are for comparing.** Path of Building's damage is not your exact in-game damage, and some triggers and buffs are not counted. The tools say so where they can.
+- **Crafting odds are rough.** They use community estimates of the spawn weights, because the game does not publish them.
+- **One item at a time.** `find_upgrades` measures each listing alone. Use `check_set` before you buy several.
 
 ## Contributing
-See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](poe2/README.md). `test_market.py`, `test_upgrades.py`, `test_tools.py` and `test_expedition.py` in
+`tests/` run offline; `test_pob_mcp.py` needs Path of Building and a build of your own.
 
 ## License
+
 [GNU AGPL v3.0](LICENSE)

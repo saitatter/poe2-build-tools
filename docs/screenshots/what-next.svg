@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580" width="1000" height="580" role="img" aria-label="what_next: everything to improve now">
+<rect width="1000" height="580" rx="12" fill="#161214"/><rect width="1000" height="40" rx="12" fill="#2a1f1f"/><rect y="28" width="1000" height="12" fill="#2a1f1f"/>
+<circle cx="24" cy="20" r="6" fill="#ef4444"/>
+<circle cx="44" cy="20" r="6" fill="#f59e0b"/>
+<circle cx="64" cy="20" r="6" fill="#22c55e"/>
+<text x="500" y="25" fill="#d6a756" font-family="Segoe UI,system-ui,sans-serif" font-size="14" text-anchor="middle">what_next: everything to improve now</text>
+<g font-family="Consolas,Menlo,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
+<text x="24" y="64" fill="#fbbf24">Up to 150 ex, best first, each measured alone:</text>
+<text x="24" y="84" fill="#e7e0d8">  +10.7 | damage +0.0%, EHP +21.4% | gold | Careful Consideration | refund Damage against Ailments [Exploit] and</text>
+<text x="24" y="104" fill="#e7e0d8">          Emboldened Avatar [Emboldened Avatar]</text>
+<text x="24" y="124" fill="#e7e0d8">   +4.9 | damage +6.5%, EHP -3.2% | ~16 ex | Maelström Coil, Lazuli Ring | Ring 1, in place of Rune Grip, Lazuli Ring</text>
+<text x="24" y="144" fill="#e7e0d8">   +3.1 | damage +3.1%, EHP +0.0% | ~111 ex | Heart of the Well, Diamond | Jewel 31683, in place of Prism of Belief,</text>
+<text x="24" y="164" fill="#e7e0d8">           Diamond</text>
+<text x="24" y="184" fill="#e7e0d8">   +2.4 | damage +2.4%, EHP +0.0% | ~11 ex | Lightning Arrow to level 19 | Uncut Skill Gem (Level 19), from level 18;</text>
+<text x="24" y="204" fill="#fca5a5">           CAREFUL: mana -121/s -&gt; -136/s while attacking (regeneration minus cost, leech and flasks not counted)</text>
+<text x="24" y="224" fill="#e7e0d8">   +2.4 | damage +2.4%, EHP +0.0% | ~127 ex | Heart of the Well, Diamond | Jewel 36634, in place of Dusk Joy, Emerald</text>
+<text x="24" y="244" fill="#e7e0d8">   +1.4 | damage +1.4%, EHP +0.0% | ~5 ex | The Greatwolf&#x27;s Rune of Claws | Gloves socket 1, in place of Thane</text>
+<text x="24" y="264" fill="#e7e0d8">           Grannell&#x27;s Rune of Mastery</text>
+<text x="24" y="284" fill="#e7e0d8">   +1.1 | damage +0.0%, EHP +2.3% | 400 Verisium | Runeforged Adorned Coat | Body Armour: runeforging for 400 Verisium:</text>
+<text x="24" y="304" fill="#e7e0d8">           keeps modifiers and sockets</text>
+<text x="24" y="324" fill="#e7e0d8">   +0.9 | damage +0.0%, EHP +1.9% | 165 Verisium | Runeforged Engraved Bracers | Gloves: runeforging for 165 Verisium:</text>
+<text x="24" y="344" fill="#e7e0d8">           keeps modifiers and sockets</text>
+<text x="24" y="364" fill="#e7e0d8">   +0.8 | damage +0.0%, EHP +1.6% | 410 Verisium | Runeforged Trapper Hood | Helmet: runeforging for 410 Verisium: keeps</text>
+<text x="24" y="384" fill="#e7e0d8">           modifiers and sockets</text>
+<text x="24" y="404" fill="#e7e0d8">   +0.8 | damage +0.0%, EHP +1.6% | ~30 ex | Horror Pace, Cinched Boots to 20% quality | Boots: up to 12 x Armourer&#x27;s</text>
+<text x="24" y="424" fill="#e7e0d8">           Scrap, from 8% quality</text>
+<text x="24" y="444" fill="#e7e0d8">   +0.7 | damage +0.0%, EHP +1.4% | 270 Verisium | Runeforged Cinched Boots | Boots: runeforging for 270 Verisium: keeps</text>
+<text x="24" y="464" fill="#e7e0d8">           modifiers and sockets</text>
+<text x="24" y="484" fill="#fbbf24">One after another, measured together (total change after each step):</text>
+<text x="24" y="504" fill="#e7e0d8">  Careful Consideration | ~0 ex in total | damage -0.2%, EHP +21.4%</text>
+<text x="24" y="524" fill="#e7e0d8">  Lightning Arrow to level 19 | ~11 ex in total | damage +2.3%, EHP +21.4%</text>
+<text x="24" y="544" fill="#e7e0d8">  The Greatwolf&#x27;s Rune of Claws | ~16 ex in total | damage +3.7%, EHP +21.4%</text>
+</g></svg>
