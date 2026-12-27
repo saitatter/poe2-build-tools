@@ -3,10 +3,10 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, instills, passives, pob_sync, simulate
+from poe2.character import augments, instills, passives, pob_sync, simulate, wear
 from poe2.core import builds, config, measure
 from poe2.crafting import craft_plan, crafting
-from poe2.trade import report
+from poe2.trade import listings, report
 
 failures = []
 
@@ -192,6 +192,29 @@ SITE = {"mgroups": {"seq": [{"id_mgroup": "1", "name_mgroup": "Base"}, {"id_mgro
         "bitems": {"seq": [{"name_bitem": "Gemini Bow", "id_base": "20"}]}}
 check("only orb weights are read from the site", crafting.condense(SITE) == {
     "bases": {"Gemini Bow": "20"}, "weights": {"20": {"suffix|# to dexterity|44": 1000.0}}})
+
+# the working copy
+check("an augment names its socket", wear.augment("Greater Adept Rune @ Body Armour 2") == "Body Armour\t2\tGreater Adept Rune")
+check("without a number it is the first socket", wear.augment("X @ Helmet") == "Helmet\t1\tX" and wear.augment("X @ Weapon 1") == "Weapon 1\t1\tX")
+check("a weapon socket has its own number", wear.augment("X @ Weapon 1 2") == "Weapon 1\t2\tX")
+listing = {"rarity": "Rare", "name": "N", "typeLine": "Bow", "sockets": [{}, {}], "socketedItems": [{"socket": 1, "typeLine": "Iron Rune"}]}
+check("a listing keeps its rune names only when asked", "Sockets: S S\nRune: None\nRune: Iron Rune" in listings.pob_text(listing, named=True)
+      and "Rune:" not in listings.pob_text(listing))
+SAVED = """<P><Build level="5"/><Items activeItemSet="1"><Item id="1">Rarity: RARE\nA\nB</Item><ItemSet id="1"><Slot name="Belt" itemId="1"/></ItemSet>
+</Items><Skills/><Tree activeSpec="1"><Spec nodes="%s"/></Tree></P>"""
+with tempfile.TemporaryDirectory() as folder:
+    for name, nodes in (("a", "1,2"), ("b", "1,2"), ("c", "1,2,3")):
+        with open(os.path.join(folder, name), "w") as f:
+            f.write(SAVED % nodes)
+    differ = lambda x, y: "NOTHING CHANGED" in pob_sync.diff(os.path.join(folder, x), os.path.join(folder, y))
+    check("an unchanged import is pointed out", differ("a", "b") and not differ("a", "c"))
+builds.WORKING = os.path.join(tempfile.gettempdir(), "no such working copy.xml")
+try:
+    builds.build_path("working")
+    told = False
+except ValueError as error:
+    told = "wear_items" in str(error)
+check("a missing working copy is explained", told)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

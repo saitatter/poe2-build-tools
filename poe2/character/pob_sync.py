@@ -42,6 +42,10 @@ def summary(path):
     return root.find("Build").get("level"), len(nodes), slots, skills
 
 
+STALE = ("\nNOTHING CHANGED since the last import. If you just changed something in the game, the server may not have it yet: change area or "
+         "go to the character selection and import again. Until then use wear_items for what is missing here.")
+
+
 def diff(old, new):
     (level0, nodes0, slots0, skills0), (level1, nodes1, slots1, skills1) = summary(old), summary(new)
     lines = ["level %s -> %s, passive nodes %d -> %d" % (level0, level1, nodes0, nodes1)]
@@ -50,7 +54,7 @@ def diff(old, new):
             lines.append("%s: %s -> %s" % (slot, slots0.get(slot, "empty"), slots1.get(slot, "empty")))
     lines += ["skill removed: " + s for s in skills0 if s and s not in skills1]
     lines += ["skill added: " + s for s in skills1 if s and s not in skills0]
-    return "\n".join(lines)
+    return "\n".join(lines) + (STALE if summary(old) == summary(new) else "")
 
 
 @contextlib.contextmanager

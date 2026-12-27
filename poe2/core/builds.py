@@ -6,8 +6,15 @@ from poe2.core import config
 from poe2.core.pob_engine import load_build
 
 
+WORKING = os.path.join(config.ROOT, "data", "working.xml")  # written by character/wear.py
+
+
 def build_path(name=None):
     name = name or config.BUILD
+    if name == "working":
+        if not os.path.isfile(WORKING):
+            raise ValueError("there is no working copy: make one with wear_items")
+        return WORKING
     for path in (name, os.path.join(config.BUILDS, name), os.path.join(config.BUILDS, name + ".xml")):
         if os.path.isabs(path) and os.path.isfile(path):
             return path

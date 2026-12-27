@@ -74,7 +74,9 @@ def mods(item, field):
     return [clean(m if isinstance(m, str) else m.get("description", "")) for m in item.get(field, [])]
 
 
-def pob_text(item):
+def pob_text(item, named=False):
+    """The listing as item text for PoB. named=True also gives the sockets and the names of the augments, so that they can be
+    replaced; without it PoB only gets their modifiers."""
     quality = 0
     for prop in item.get("properties", []):
         if "Quality" in clean(prop["name"]) and prop.get("values"):
@@ -82,6 +84,10 @@ def pob_text(item):
     rarity = item.get("rarity", "Rare")
     lines = ["Rarity: " + rarity, item.get("name") or item["typeLine"], item.get("baseType") or item["typeLine"],
              "Quality: %d" % quality, "Item Level: %s" % item.get("ilvl", 80)]
+    if named and item.get("sockets"):
+        lines.append("Sockets: " + " ".join("S" for _ in item["sockets"]))
+        inside = {s.get("socket", n): s.get("baseType") or s.get("typeLine") for n, s in enumerate(item.get("socketedItems", []))}
+        lines += ["Rune: " + (inside.get(n) or "None") for n in range(len(item["sockets"]))]
     implicits = (["{enchant}" + m for m in mods(item, "enchantMods")] +
                  ["{enchant}{rune}" + m for m in mods(item, "runeMods")] + mods(item, "implicitMods"))
     lines.append("Implicits: %d" % len(implicits))

@@ -36,6 +36,7 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `craft_odds` | is a Rare worth crafting on: what to keep, odds, cost and when to stop (rough, community weights) |
 | `spirit_options` | heralds and buffs the free spirit allows |
 | `simulate_set` | a later stage of the guide with your gear or found items: gain, price and what is missing |
+| `wear_items` | a working copy of the build with bought or planned items and runes put on; other tools take it as `build=working` |
 | `triage_items` | equip / sell / keep as base / salvage / disenchant |
 | `rebuild_guide` | rebuild the guide build from the Maxroll planner |
 | `list_builds` | builds saved in PoB |

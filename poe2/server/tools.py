@@ -219,6 +219,12 @@ def prices(arguments):
     return finder.prices(Market(), arguments["names"])
 
 
+def wear_items(arguments):
+    from poe2.character import wear
+    done = wear.wear(engine(), builds.load(arguments.get("build")), arguments.get("items") or [], arguments.get("augments") or [])
+    return done + "\n" + stats({"build": "working"})
+
+
 def import_character(arguments):
     name = arguments.get("build") or DEFAULT_BUILD
     done = subprocess.run([sys.executable, "-m", "poe2.character.pob_sync", "--build", name,
@@ -238,7 +244,7 @@ def text_property(description):
 
 
 COMMON = {
-    "build": text_property("Build name from list_builds, or an absolute path to a .xml/build-code file. Default: "
+    "build": text_property("Build name from list_builds, an absolute path to a .xml/build-code file, or working (see wear_items). Default: "
                            + DEFAULT_BUILD),
     "loadout": text_property("Tree/skill/item set title, for builds with several"),
     "boss": {"type": "string", "enum": ["None", "Boss", "Pinnacle"], "description": "Enemy type"},
@@ -353,6 +359,11 @@ TOOLS = {
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
     "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
+    "wear_items": (wear_items, "Make a working copy of the build with items and runes put on (bought but not imported yet, or planned). "
+                   "Other tools then take build=working. The saved build is not changed.",
+                   schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
+                           "augments": {"type": "array", "items": {"type": "string"}, "description": "e.g. 'Greater Adept Rune @ Body "
+                                        "Armour 1' (slot and socket number)"}, "build": COMMON["build"]})),
     "rebuild_guide": (rebuild_guide, "Rebuild the Maxroll guide loadouts as a PoB build and check every tree node.",
                       schema({"planner": text_property("Maxroll planner id"),
                               "name": text_property("Build file name, default " + config.GUIDE_BUILD),

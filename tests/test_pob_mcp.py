@@ -121,6 +121,15 @@ def gear(first):
     worn_runes = set(re.findall(r"[A-Z][\w' ]+'s Rune[\w ]*", first))
     offered = [line for line in text.splitlines() if re.match(r"\s+[+-]", line)]
     check("a unique rune that is worn is not offered again", not error and offered and not any(r in line for r in worn_runes for line in offered))
+    kept = open(builds.WORKING, "rb").read() if os.path.exists(builds.WORKING) else None
+    text, error = tool("wear_items", {"items": ["Rarity: Normal\nCrude Bow"]}, show=False)
+    check("a working copy wears the item", not error and "Crude Bow, instead of" in text and "Weapon 1: Crude Bow" in text)
+    text, error = tool("stats", {"build": "working"}, show=False)
+    check("the working copy is a build for the other tools", not error and "working.xml" in text and text != first)
+    os.remove(builds.WORKING)  # our own test output
+    if kept is not None:
+        with open(builds.WORKING, "wb") as f:
+            f.write(kept)
 
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
@@ -156,7 +165,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 19)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 20)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

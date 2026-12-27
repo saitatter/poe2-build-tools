@@ -20,6 +20,8 @@
 - `simulate_set` measures another guide stage with your own gear and found items and names what is still missing.
 - `stats` shows augments, empty sockets and the instilled notable, and `import_character` ends with it.
 - Conditions that hold part of the time can be given as `sometimes` with an `uptime`.
+- `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
+  take it as `build=working`. `import_character` says when the server sent the same character as last time.
 
 ### Fixes
 - `augment_value` no longer offers an augment limited to one that is already worn, and marks a rune whose extra arrow PoB counts as nothing.

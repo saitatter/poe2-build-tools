@@ -1,5 +1,5 @@
 # data
 
 Local files, never committed: listings and prices of the last searches (`upgrades_*.json`, `site_cache.json`), reports to open in a browser
-(`upgrades_report.html`, `search_report.html`), collected items, backups of builds (`backup/`) and the request budget of the trade site
+(`upgrades_report.html`, `search_report.html`), the working copy of the build (`working.xml`), collected items, backups of builds (`backup/`) and the request budget of the trade site
 (`rate_state.json`; do not delete it).
