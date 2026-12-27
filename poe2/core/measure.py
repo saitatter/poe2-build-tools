@@ -38,6 +38,9 @@ def measure(engine, xml, texts, slots):
                 if parts[0] == "worn":
                     worn[parts[1]] = tuple(parts[2:4])
                     continue
+                if parts[0] == "equip":  # attributes on the item itself may not count while it is being put on
+                    results[int(parts[1]), parts[2]]["equip"] = int(parts[3])
+                    continue
                 row = numbers(parts[3:])
                 kept = results.setdefault((int(parts[1]), parts[2]), dict(row, dps=[]))
                 kept["dps"].append(row["dps"])

@@ -159,5 +159,20 @@ asked = fu.rare_only(fu.queries("bow", [], None, 80, [100]))
 check("copies of one unique bow cannot fill the search", asked and all(
     q["filters"]["type_filters"]["filters"]["rarity"] == {"option": "nonunique"} for _, q, _ in asked))
 
+# what is left out is named
+def entry(number, base, rarity="Rare", name="N"):
+    return {"id": "i%d" % number, "item": {"name": name, "typeLine": base, "baseType": base, "rarity": rarity}, "listing": {}, "search": "s"}
+
+
+copies = [entry(n, "Tribal Bow", "Unique", "Copy") for n in range(8)] + [entry(n, "Gemini Bow") for n in range(8, 12)]
+check("copies of one item give a warning", "8 of 12 listings are Copy" in "".join(fu.one_kind(copies)))
+check("a mixed or short search gives none", fu.one_kind(copies[4:]) == [] and fu.one_kind(copies[:5]) == [])
+fu.item_link = lambda market, e: "link"
+rows = [(30.0, 900, copies[0], "Weapon 1", ["12 attribute points short"]), (5.0, 20, copies[1], "Weapon 1", []), (1.0, 5, copies[2], "Weapon 1", ["score only +1.0"])]
+lines = fu.left_out(rows, [], {"i1"}, [], None)
+check("the strongest refused listing comes first with its reason", len(lines) == 3 and "+30.0" in lines[1] and "12 attribute points short" in lines[1])
+check("an offered listing is not repeated", not any("+5.0" in line for line in lines))
+check("nothing refused, no section", fu.left_out([], [], set(), [], None) == [])
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

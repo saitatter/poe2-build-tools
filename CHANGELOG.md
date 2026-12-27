@@ -24,6 +24,8 @@
   or a spare amulet for the moment of equipping.
 - `wear_items` makes a working copy of the build with items and runes that are bought but not imported, or only planned; the other tools
   take it as `build=working`. `import_character` says when the server sent the same character as last time.
+- `find_upgrades` lists the strongest listings it does not offer and why, warns when copies of one item fill the search, and says how many
+  attribute points are short while an item is being put on.
 
 ### Fixes
 - `augment_value` no longer offers an augment limited to one that is already worn, and marks a rune whose extra arrow PoB counts as nothing.

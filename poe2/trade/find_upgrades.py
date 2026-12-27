@@ -399,6 +399,29 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     return listings, link or None
 
 
+def one_kind(entries):
+    """A warning when copies of one item fill the search, because better ones may be hidden behind them."""
+    names = [e["item"].get("name") if e["item"].get("rarity") == "Unique" else e["item"].get("baseType") or e["item"]["typeLine"] for e in entries]
+    most = max(set(names), key=names.count) if names else None
+    if len(names) >= 10 and names.count(most) > len(names) / 2:
+        return ["WARNING: %d of %d listings are %s. The search may hide other items: narrow it with base or require." % (
+            names.count(most), len(names), most)]
+    return []
+
+
+def left_out(rows, flawed, shown, owners, market):
+    """The strongest listings that are not offered, and why. rows: (score, price, listing, slot, reasons)."""
+    others = [(-r[1], r[0], owners[r[2] - 1][0], r[3], r[-1]) for r in flawed if owners[r[2] - 1][0]["id"] not in shown]
+    others += [r for r in rows if r[2]["id"] not in shown]
+    best, lines = {}, []
+    for row in sorted(others, key=lambda r: -r[0]):
+        best.setdefault(row[2]["id"], row)
+    for score, price, entry, slot, why in list(best.values())[:3]:
+        lines.append("  score %+.1f | ~%.0f ex | %s, %s in %s | %s | %s" % (score, price, entry["item"].get("name") or "-",
+                     entry["item"]["typeLine"], slot, ", ".join(why) or "another one is better for the price", item_link(market, entry)))
+    return ["\nStrongest listings not offered, and why:"] + lines if lines else []
+
+
 def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
     """(report, [(price, score, slot, item name)] of the results shown that break nothing)."""
     if name not in SLOTS:
@@ -420,7 +443,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                 owners.append((entry, price["amount"] * rate, runes))
                 texts.append(text)
     results, worn = measure(engine, xml, texts, SLOTS[name][1])
-    options = {}  # (listing, slot) -> its best version
+    options, refused = {}, {}  # (listing, slot) -> its best version; what was left out and why
     for (index, slot), new in results.items():
         if not index:
             continue
@@ -436,6 +459,13 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
             key = entry["id"], slot
             if key not in options or order > options[key][0]:
                 options[key] = order, (price, -score, index, slot, dps, ehp, new, broken)
+        else:
+            why = ["score only %+.1f" % score] if score < 2 else []
+            why += ["damage %+.1f%%" % min(dps)] if min(dps) <= -3 else []
+            why += ["EHP %+.1f%%" % ehp] if ehp <= -5 else []
+            row = (score, price, entry, slot, why + problems(new, results[0, slot]))
+            if entry["id"] not in refused or score > refused[entry["id"]][0]:
+                refused[entry["id"]] = row
     good = [row for _, row in options.values() if not row[-1]]
     flawed = [row for _, row in options.values() if row[-1]]
     whole = {owners[r[2] - 1][0]["id"] for r in good}
@@ -443,6 +473,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
     lines.append("%d listings checked for level %d, %d upgrades, %d more that break something" % (
         checked, level, len(whole), len({owners[r[2] - 1][0]["id"] for r in flawed} - whole)))
 
+    lines += one_kind(listings.values())
     chosen = steps(good)
     best = [(r[0], -r[1], r[3], owners[r[2] - 1][0]["item"].get("name") or "-") for r in chosen]
     if not chosen and flawed:
@@ -462,6 +493,9 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
             ", charm slots %d -> %d" % (old["charmslots"], new["charmslots"])
             if new["charmslots"] != old["charmslots"] else "",
             " | BREAKS: " + ", ".join(broken) if broken else ""))
+        if new.get("equip") and not new["short"]:
+            lines.append("  %d attribute points short while putting it on, if its own attributes do not count then (players report "
+                         "this): fix_requirements finds a way" % new["equip"])
         if runes:
             lines.append("  counted with %s added to the empty sockets (not in the price)" % runes)
         for field in ("enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods",
@@ -477,6 +511,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                      "dps": dps, "ehp": ehp, "runes": runes, "broken": ", ".join(broken),
                      "link": item_link(market, entry), "mods": [m for f in ("implicitMods", "fracturedMods", "explicitMods",
                                                                             "desecratedMods") for m in mods(item, f)]})
+    lines += left_out(refused.values(), flawed, {owners[r[2] - 1][0]["id"] for r in chosen}, owners, market)
     lines.append("\nPoB numbers against a Pinnacle boss with %s off; use them to compare, not as real damage." % (
         config.DISABLED or "nothing"))
     lines.append("Page with short links: " + report.update(name, config.BUILD, rows, config.SKILLS, weighted))
