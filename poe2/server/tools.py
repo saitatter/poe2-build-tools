@@ -250,6 +250,21 @@ def price_item(arguments):
     return pricer.value(Market(), arguments["item"])
 
 
+def combos(arguments):
+    from poe2.trade import combos as book
+    from poe2.trade.market import Market
+    refresh = arguments.get("refresh")
+    return book.value(Market(), arguments.get("item_class"), 4 if refresh is None else int(refresh), bool(arguments.get("learn")))
+
+
+def sell_plan(arguments):
+    from poe2.crafting import sell_plan as planner
+    from poe2.trade.market import Market
+    refresh, price = arguments.get("refresh"), arguments.get("price")
+    return planner.value(engine(), builds.load(arguments.get("build")), Market(), arguments["item"], float(arguments.get("max_cost") or 100),
+                         None if price is None else float(price), 4 if refresh is None else int(refresh))
+
+
 def what_next(arguments):
     from poe2.character import what_next as planner
     from poe2.trade.market import Market
@@ -411,6 +426,20 @@ TOOLS = {
     "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
                    "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
                    schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),
+    "sell_plan": (sell_plan, "Before selling a Rare or Magic item: sell as it is, or improve it cheaply first? Simulates orbs, omens, essences "
+                  "and bones, prices every result by what buyers pay for such combinations and gives the net profit, the risk and "
+                  "when to stop. Up to 14 paced trade requests: can take 5 minutes.",
+                  schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)"),
+                          "max_cost": {"type": "number", "description": "Most exalted to spend on it, default 100"},
+                          "price": {"type": "number", "description": "What it lists for as it is, in exalted, if known (saves the search)"},
+                          "refresh": {"type": "integer", "description": "Most combination prices to ask for, default 4; 0 = saved ones only"},
+                          "build": COMMON["build"]}, ["item"])),
+    "combos": (combos, "Modifier combinations that buyers look for, per item class, with what people ask for them now. Use it to know "
+               "what to pick up, keep or craft for sale. Without a class: the best paid ones known.",
+               schema({"item_class": text_property("As on the item: Rings, Amulets, Belts, Boots, Gloves, Helmets, Body Armours, Bows..."),
+                       "refresh": {"type": "integer", "description": "Most missing or old prices to ask for (2 requests each), default 4"},
+                       "learn": {"type": "boolean", "description": "true = look for new combinations on expensive listings (about 10 "
+                                 "more requests)"}})),
     "corrupt_value": (corrupt_value, "What a Vaal Orb could add to an item and what it could take away, measured in PoB.",
                       schema({"item": text_property("Item text, or the name of a found listing; default: the item worn in slot"),
                               "slot": text_property("e.g. Weapon 1"), "augment": text_property("Augment for the extra socket"),

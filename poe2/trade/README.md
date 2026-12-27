@@ -10,6 +10,7 @@ Read-only: nothing here buys, lists or sends messages.
 | `check_set.py` | `check_set` | several items worn together |
 | `search_item.py` | `search_item`, `prices` | cheapest listings of a base or unique |
 | `price_item.py` | `price_item` | asking prices of similar items |
+| `combos.py`, `combos.json` | `combos` | modifier combinations buyers look for; prices in `data/combos.json` |
 | `report.py` | | HTML pages with short links in `data/` |
 | `trade_login.py` | | sends searches with the login made in PoB |
 | `find_bows.py`, `find_rings.py`, `find_flasks.py` | | more specific searches, command line only |

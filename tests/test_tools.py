@@ -5,8 +5,10 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.character import augments, gems, instills, passives, pob_sync, requirements, simulate, wear, what_next
 from poe2.core import builds, config, measure
-from poe2.crafting import corruption, craft_plan, crafting
-from poe2.trade import listings, report
+from poe2.crafting import corruption, craft_plan, crafting, sell_plan
+from poe2.items import items
+from poe2.trade import combos, listings, report
+from poe2.trade.market import CATEGORIES
 
 failures = []
 
@@ -258,6 +260,108 @@ check("a unique rune is used once and a poor deal is left", names.count(("augmen
 check("the budget holds", sum(r["price"] for r in what_next.choose(offers, 100)) <= 100)
 tank = [step("passives", "Tank #1", 0, 0, ehp=20), step("passives", "Hit #2", 5, 0)]
 check("damage first ignores a purely defensive step", [what_next.choose(tank, 0, first)[0]["name"] for first in (False, True)] == ["Tank #1", "Hit #2"])
+
+# combinations buyers look for
+class FakeMarket:
+    league = "L"
+
+    def __init__(self):
+        self.saved = {}
+
+    def _load(self, path):
+        return self.saved
+
+    def _save(self, path, data):
+        self.saved = data
+
+    def divine(self):
+        return 300.0
+
+    def filters(self, item):
+        return [("explicit.x", 1.0)], []
+
+
+BOW = """Item Class: Bows
+Rarity: Rare
+Name
+Bow
+--------
+Quality: +10% (augmented)
+Physical Damage: 154-264 (augmented)
+Attacks per Second: 1.32
+--------
+Item Level: 80
+--------
+20% increased Physical Damage (rune)
+--------
+80% increased Physical Damage
+Adds 5 to 15 Physical Damage
+10% increased Attack Speed"""
+base = combos.base_values(BOW)
+check("the damage of the base is found under quality, runes and modifiers", abs(base["phys"] - 85) < 0.01 and abs(base["speed"] - 1.2) < 1e-6)
+have = combos.features(["80% increased Physical Damage", "Adds 5 to 15 Physical Damage", "10% increased Attack Speed"], base, ["20% increased Physical Damage (rune)"])
+check("weapon damage is given at 20% quality, as the trade site does", abs(have["pdps"] - 95 * 2 * 1.2 * 1.32) < 0.01)
+have = combos.features(["+30% to Fire Resistance", "+10% to all Elemental Resistances", "+20% to Chaos Resistance"], {}, ["+15% to Cold Resistance (implicit)"])
+check("implicits count for the total resistance, chaos does not", have["resistance"] == 75)
+have = combos.features(["89% increased Evasion and Energy Shield", "+20 to maximum Energy Shield", "45% increased Energy Shield Recharge Rate"], {"es": 30, "quality": 1.2})
+check("hybrid defences count and the recharge rate does not", abs(have["es"] - 50 * 1.89 * 1.2) < 0.01)
+combo = combos.Combo("Belts", "c", (("+# to maximum Life", 100), ("resistance", 70)))
+check("a combination needs every part", combos.fits(combo, {"# to maximum life": 100, "resistance": 70})
+      and not combos.fits(combo, {"# to maximum life": 200, "resistance": 69}))
+book = combos.Book(FakeMarket())
+rows = [c for kind in book.combos.values() for c in kind]
+check("every listed combination has a known class and its modifiers can be read back", all(c.kind in CATEGORIES and all(
+    k in combos.TOTALS or k in combos.SHOWN or combos.features([k.replace("#", "5")], {}).get(combos.key_of(k.replace("#", "5"))) == 5
+    for k, _ in c.needs) for c in rows))
+check("no combination is listed twice", len({(c.kind, c.needs) for c in rows}) == len(rows))
+belts = {c.name: c for c in book.combos["Belts"]}
+now = combos.time.time()
+prices = book.league["prices"]
+prices[book.id(belts["life and three resistances"])] = {"time": now, "price": 300.0}
+prices[book.id(belts["life and two resistances"])] = {"time": now - 8 * 24 * 3600, "price": 30.0}
+check("a price of last week is not used", book.price(belts["life and three resistances"]) == 300 and book.price(belts["life and two resistances"]) is None)
+BELT = "Item Class: Belts\nRarity: Rare\nName\nPlate Belt\n--------\nItem Level: 80\n--------\n+120 to maximum Life\n+40%% to Fire Resistance\n+%d%% to Cold Resistance"
+check("the triage points at an item one modifier short", "one modifier short" in combos.chance(book, items.parse(BELT % 30))[0])
+check("but not when one modifier cannot be enough", combos.chance(book, items.parse(BELT % 5)) is None)
+check("and at one that has the combination", combos.chance(book, items.parse(BELT % 60))[1])
+check("a corrupted item is left alone", combos.chance(book, items.parse(BELT % 30 + "\n--------\nCorrupted")) is None)
+cheap = [{"a": 1, "b": 1}] * 5 + [{"c": 1}] * 15
+dear = [{"b": n, "c": 5, "a": 1} for n in range(8)] + [{"a": 1}] * 12
+learned = dict(combos.pairs(cheap, dear))
+check("learned pairs are common on expensive items and rare on cheap ones", (("b", 2), ("c", 5)) in learned and not any({"a", "b"} == {k for k, _ in p} for p in learned))
+
+# sell or improve first
+life = crafting.Mod("Prefix", "Life", 1, 0, ("+120 to maximum Life",), (), False)
+fire = crafting.Mod("Suffix", "Fire", 1, 0, ("+40% to Fire Resistance",), (), False)
+cold = crafting.Mod("Suffix", "Cold", 1, 50, ("+40% to Cold Resistance",), (), False)
+junk = crafting.Mod("Suffix", "Junk", 1, 50, ("+5 to Strength",), (), False)
+belt = {"kind": "Belts", "title": "B", "rarity": "Rare", "class": "Belt", "level": 80, "limit": 3, "mods": [life, fire], "pool": [cold, junk], "essences": [],
+        "desecrated": [], "values": {}, "fixed": [], "notes": []}
+offers = [(combo, 100.0)]
+buyers = sell_plan.Buyers(belt, offers, 10)
+check("an item is worth its best combination", buyers.price([life, fire, cold]) == 100 and buyers.price([life, fire, junk]) == 10)
+check("without its own modifiers the price of the item is gone", buyers.price([fire, junk]) == 0)
+bench = crafting.Bench(belt["pool"], 3)
+exalt = craft_plan.Step("Exalted Orb", 1.0, lambda mods: (lambda more: more if len(more) > len(mods) else None)(bench.add(mods)))
+plan = sell_plan.judge([exalt], buyers, belt["mods"], 8000)
+check("the net profit is the income minus the cost", abs(plan.net - (0.5 * 90 * sell_plan.SELLS_AT - 1)) < 2.5 and plan.worse == 0)
+twice = sell_plan.judge([exalt, exalt], buyers, belt["mods"], 8000)
+check("a second orb is used only when the first one missed", 1.4 < twice.cost < 1.6 and twice.net > plan.net)
+ruin = craft_plan.Step("Ruin", 0.0, lambda mods: [junk])
+check("a finished item is not spoiled", sell_plan.judge([exalt, ruin], buyers, belt["mods"], 4000).worse < 0.6
+      and sell_plan.stops([[([life, fire], 0), ([life, fire, cold], 1), ([junk], 0)]] * 4, buyers.price, 2)[1] == 100)
+best, lean, _ = sell_plan.search([exalt, ruin], buyers, belt["mods"], 100)
+check("the search finds the plan", best and [s.name for s in best.steps][:2] == ["Exalted Orb"] * 2)
+check("a plan that does not pay is not offered", sell_plan.search([ruin], buyers, belt["mods"], 100)[:2] == (None, None))
+text = sell_plan.report(belt, FakeMarket(), 10, "x", (best, lean, best.net), offers, 0, 100, None)
+check("the report gives the profit, the risk and when to stop", "net about" in text and "ends below" in text and "only while it would list" in text)
+text = sell_plan.report(belt, FakeMarket(), 0, "fewer than three similar listings", (best, lean, best.net), offers, 0, 100, None)
+check("without a price nothing is recommended", "DO NOT CRAFT YET" in text)
+magic = dict(belt, rarity="Magic")
+known = {"regal orb": 1.0, "exalted orb": 1.0, "chaos orb": 1.0}
+steps = {s.name: s for s in sell_plan.available(magic, sell_plan.Buyers(magic, offers, 1), known, 100)}
+check("a Magic item becomes Rare before anything else", steps["Exalted Orb"].act(magic["mods"]) is None and len(steps["Regal Orb"].act(magic["mods"])) == 3
+      and len(steps["Regal Orb, then Exalted Orb"].act(magic["mods"])) == 4 and steps["Regal Orb"].act(magic["mods"] + [junk]) is None)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

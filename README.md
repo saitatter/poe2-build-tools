@@ -39,6 +39,8 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | `wear_items` | a working copy of the build with bought or planned items and runes put on; other tools take it as `build=working` |
 | `fix_requirements` | attributes an item lacks and the cheapest ways to get them |
 | `price_item` | what people ask for an item like yours; corrupted and not corrupted apart |
+| `sell_plan` | sell an item as it is, or improve it cheaply first: net profit, risk and when to stop |
+| `combos` | modifier combinations buyers look for, per item class, with current asking prices |
 | `gem_quality` | what 20% quality is worth per skill gem, and what PoB does not count |
 | `corrupt_value` | what a Vaal Orb could add to an item or take away (community odds) |
 | `what_next` | everything to improve now in one list, with the best steps measured together |
@@ -60,12 +62,16 @@ Not affiliated with or endorsed by Grinding Gear Games. The tools only read: the
 | "Did I miss anything in the campaign?" | `campaign_rewards` |
 | "How much is a Djinn Barya?" | `search_item` |
 | "Should I craft on this item?" | `craft_odds`, then `find_upgrades` to compare with buying |
+| "What is this worth, and should I improve it before selling?" | `sell_plan` |
+| "What should I pick up or craft for sale?" | `combos` |
 | "What does this currency cost?" | `prices` |
 
 ## Command line
 Run these in the project folder. [poe2/README.md](poe2/README.md) says where everything is.
 - `python -m poe2.trade.find_upgrades boots gloves` - upgrades for one or more slots; `--base`, `--require`, `--min-es` and
   `--min-ev` narrow the search. Waits for rate limits. Results with short links: `data/upgrades_report.html`
+- `python -m poe2.crafting.sell_plan ITEM.txt` - sell now or improve first; `--max-cost` limits the spending
+- `python -m poe2.trade.combos Rings --refresh 20` - prices of the combinations of a class; `--learn` looks for new ones
 - `python -m poe2.trade.check_set "Item Name" "Other Name @ Ring 2"` - several found listings worn together
 - `python -m poe2.character.passives --loadout "Hybrid Endgame"` (or `--campaign`) - passives and campaign rewards
 - `python -m poe2.character.passives --swaps --points 5` - swaps and a plan for the whole tree

@@ -52,9 +52,21 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 - Never advise destroying a rare/unique that has no price. Salvage/disenchant rules come from a Dec 2024 guide.
 - poe2wiki.net has a bot check: do not pass it yourself; ask the user to open the page.
 
+## Selling: as it is, or improve first
+1. `triage_items` for many items; it marks those that have or nearly have a well paid combination (saved prices, no request).
+2. `sell_plan` for each marked item. It answers with net profit, share of tries that end below today's price, and the price at which to stop.
+   After every orb the user copies the item again and `sell_plan` runs again.
+3. Never advise a step on an item without a price ("DO NOT CRAFT YET"): few similar listings can also mean that it is rare and expensive.
+4. The profit is an average. When it comes from a chance of a few percent, say so: most single items will lose the orbs.
+- `combos` holds the combinations. `poe2/trade/combos.json` is written by hand (general wants of several builds, no prices); prices come only
+  from the trade site and are kept 24 h fresh, 7 days at most. `learn` adds pairs that are common on expensive listings.
+- Do not fill it from other sites: poe.ninja closes its builds API to third parties and Maxroll forbids automated collection and datasets
+  (robots.txt, read 2026-12-27). Reading a guide in Chrome when the user asks and noting a general combination is fine.
+- `sell_plan` leaves out: quality, sockets and runes to add, Vaal Orbs (`corrupt_value`), Fracturing, and the value of a free place.
+
 ## Headless PoB (no GUI, no screenshots)
 - Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
-  `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `corrupt_value`, `fix_requirements`, `price_item`, `wear_items`, `what_next`,
+  `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `wear_items`, `what_next`,
   `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
   Test with `python tests/test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft] [everything]`.
 - PoE2 has no stash API (developer docs, checked 2026-12-26: stash and public stash endpoints are PoE1 only; a PoE2 character returns equipment, skills and jewels, no inventory).

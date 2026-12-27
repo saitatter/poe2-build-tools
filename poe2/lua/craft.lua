@@ -1,4 +1,5 @@
 -- What an item is made of and what can roll on it. ARGS: item=<text> [slot] [runes=<names, comma separated>] [skill] [off]
+--        [market=1: the item is for sale, so it need not fit a slot of the build; the slot and the worn item stay empty]
 -- Lines: "item", slot, base, class, rarity, item level, corrupted (0/1)   "worn", name
 --        "head", item text above its explicit modifiers (lines separated by \31)
 --        "line", flags, text          an explicit modifier line
@@ -12,7 +13,7 @@ local slot
 for _, name in ipairs(itemSlots()) do
   if not slot and (not ARGS.slot or ARGS.slot == name) and build.itemsTab:IsItemValidForSlot(item, name) then slot = name end
 end
-assert(slot, item.baseName .. " cannot be worn in " .. (ARGS.slot or "any slot"))
+assert(slot or ARGS.market, item.baseName .. " cannot be worn in " .. (ARGS.slot or "any slot"))
 
 local function clean(line) return (line:gsub("\n", " ")) end
 local lines = {}
@@ -23,8 +24,8 @@ for _, line in ipairs(item.explicitModLines) do
 end
 item.explicitModLines = {}
 finish(item)
-local worn = build.itemsTab.items[build.itemsTab.slots[slot].selItemId]
-out(table.concat({ "item", slot, item.baseName, item.type, item.rarity, item.itemLevel or 0, item.corrupted and 1 or 0 }, "\t"))
+local worn = slot and build.itemsTab.items[build.itemsTab.slots[slot].selItemId]
+out(table.concat({ "item", slot or "", item.baseName, item.type, item.rarity, item.itemLevel or 0, item.corrupted and 1 or 0 }, "\t"))
 out("worn\t" .. (worn and worn.name or "nothing"))
 out("head\t" .. (item:BuildRaw():gsub("\n", "\31")))
 for _, line in ipairs(lines) do out(line) end

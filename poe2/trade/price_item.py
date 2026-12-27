@@ -3,7 +3,7 @@
 Usage: python -m poe2.trade.price_item ITEM.txt
 ITEM.txt holds the item text (Ctrl+Alt+C in the game). Three searches at most. Read-only.
 """
-import argparse, re, sys
+import argparse, os, re, sys
 
 from poe2.core import config  # noqa: F401  (stops early if config.json is missing)
 from poe2.items.items import is_item, parse
@@ -52,6 +52,27 @@ def suggestion(values):
     if len(values) >= 3 and values[0] < values[1] * 0.7:
         values = values[1:]
     return values[min(1, len(values) - 1)] if values else None
+
+
+def estimate(market, text):
+    """(price to list at, which search it comes from), or (None, None) with fewer than three similar listings."""
+    item = parse(text)
+    for label, query in queries(market, item)[0]:
+        if item["rarity"] == "Unique" and not label.startswith("corrupted" if item["corrupted"] else "not corrupted"):
+            continue
+        failed = []
+        found = search(market, [(label, query, {"price": "asc"})], open(os.devnull, "w"), failed, most=10)
+        if failed:
+            raise MarketError("the trade site stopped the price search; try again later")
+        values = []
+        for entry in found.values():
+            price = entry["listing"].get("price")
+            rate = price and market._rate(price["currency"])
+            if rate:
+                values.append(price["amount"] * rate)
+        if len(values) >= 3:
+            return suggestion(values), label
+    return None, None
 
 
 def value(market, text):

@@ -8,6 +8,7 @@ import argparse, os, sys
 
 from poe2.core import builds, cli, config
 from poe2.items.items import parse, read_items
+from poe2.trade import combos
 from poe2.trade.market import CATEGORIES, Market, MarketError
 from poe2.core.measure import text_file
 from poe2.core.pob_engine import Engine
@@ -130,7 +131,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     found, problem = {}, None
     if engine and items:
         found = upgrades(engine, build_xml, items)
-    rows, searched = [], 0
+    rows, searched, book = [], 0, combos.Book(market) if prices else None
     for n, item in enumerate(items):
         needs_search = worth_pricing(item)
         # after a refusal stop searching the trade site; currency prices still come from the digest
@@ -141,6 +142,13 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             problem = str(error)
             verdict, why, value = "CHECK", "no price: %s" % error, None
         searched += bool(price_it and needs_search)
+        try:
+            seen = combos.chance(book, item, value) if book and verdict not in ("EQUIP", "KEEP") else None
+        except MarketError:
+            seen = None  # no exchange rate now
+        if seen:
+            why = "; ".join(filter(None, [why, seen[0]]))
+            verdict = "CHECK" if verdict in ("SALVAGE", "DISENCHANT", "BASE") else verdict
         rows.append((verdict, -(value or 0), item["title"], why))
 
     lines = ["# Item triage (%d)" % len(rows)]

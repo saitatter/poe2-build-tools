@@ -157,9 +157,18 @@ def craft(first):
     bow = "Rarity: Rare\nTest Bow\nGemini Bow\n--------\nItem Level: 82\n--------\n%s"
     text, error = tool("craft_odds", {"item": bow % "Adds 8 to 207 Lightning Damage (fractured)\n140% increased Physical Damage",
                                       "spare_attributes": 200})
-    check("crafting odds are given", not error and "fractured, stays" in text and "Chaos Orb" in text and "when to stop" in text and "reach the goal" in text)
+    # whether a plan reaches the goal depends on the bow worn now, so both answers are right
+    check("crafting odds are given", not error and "fractured, stays" in text and "Chaos Orb" in text and "when to stop" in text
+          and ("reach the goal" in text or "none reaches the goal" in text))
     text, error = tool("craft_odds", {"item": bow % "140% increased Physical Damage\n--------\nCorrupted"})
     check("a corrupted item is refused", error and "corrupted" in text)
+    belt = "Item Class: Belts\nRarity: Rare\nTest Strap\nHeavy Belt\n--------\nItem Level: 82\n--------\n+150 to maximum Life\n+42% to Fire Resistance"
+    text, error = tool("sell_plan", {"item": belt, "price": 5, "refresh": 0})
+    check("a sale is planned with saved prices", not error and "Free places: 2 prefix, 2 suffix" in text and "list at ~5 ex" in text)
+    text, error = tool("sell_plan", {"item": belt + "\n--------\nCorrupted", "price": 5, "refresh": 0})
+    check("a corrupted item cannot be improved for sale", error and "price_item" in text)
+    text, error = tool("sell_plan", {"item": belt.replace("Belts", "Foci").replace("Heavy Belt", "Tasalian Focus"), "price": 5, "refresh": 0})
+    check("an item the build cannot wear can still be sold", not error and "Foci" in text)
     text, error = tool("craft_odds", {"item": "Rarity: Magic\nGemini Bow\n--------\nItem Level: 82"})
     check("a Magic item is refused", error and "not Rare" in text)
 
@@ -185,7 +194,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 25)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 27)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
