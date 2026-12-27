@@ -219,6 +219,13 @@ def prices(arguments):
     return finder.prices(Market(), arguments["names"])
 
 
+def fix_requirements(arguments):
+    from poe2.character import requirements
+    from poe2.trade.market import Market
+    return requirements.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("item"), arguments.get("slot") or "",
+                              arguments.get("conditions") or "")
+
+
 def wear_items(arguments):
     from poe2.character import wear
     done = wear.wear(engine(), builds.load(arguments.get("build")), arguments.get("items") or [], arguments.get("augments") or [])
@@ -359,6 +366,11 @@ TOOLS = {
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
     "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
+    "fix_requirements": (fix_requirements, "Attributes an item (or the worn gear) lacks and how to get them: passives to switch, runes and "
+                         "what they cost, a spare amulet for equipping. Use before recommending an item with an attribute requirement.",
+                         schema({"item": text_property("Item text, or the name of a listing found by find_upgrades; default: what is worn"),
+                                 "slot": text_property("Slot for the item, e.g. Ring 1"), "conditions": CONDITIONS,
+                                 "build": COMMON["build"]})),
     "wear_items": (wear_items, "Make a working copy of the build with items and runes put on (bought but not imported yet, or planned). "
                    "Other tools then take build=working. The saved build is not changed.",
                    schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},

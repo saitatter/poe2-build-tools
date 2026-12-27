@@ -8,5 +8,6 @@
 | `augments.py` | `augment_value` | runes and soul cores for a slot |
 | `spirit.py` | `spirit_options` | heralds and buffs for the free spirit |
 | `wear.py` | `wear_items` | a working copy with items and runes put on (`data/working.xml`) |
+| `requirements.py` | `fix_requirements` | missing attributes: passives to switch, runes, a spare amulet for equipping |
 | `simulate.py` | `simulate_set` | a later guide stage with your own gear |
 | `build_to_pob.py` | `rebuild_guide` | makes a PoB build from Maxroll's `.build` files |

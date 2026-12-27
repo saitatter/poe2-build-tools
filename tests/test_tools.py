@@ -3,7 +3,7 @@ import os, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, instills, passives, pob_sync, simulate, wear
+from poe2.character import augments, instills, passives, pob_sync, requirements, simulate, wear
 from poe2.core import builds, config, measure
 from poe2.crafting import craft_plan, crafting
 from poe2.trade import listings, report
@@ -215,6 +215,21 @@ try:
 except ValueError as error:
     told = "wear_items" in str(error)
 check("a missing working copy is explained", told)
+
+# requirements
+rune = lambda slot, score, old="None", broken=(): {"slot": slot, "socket": 1, "old": old, "new": "Greater Adept Rune", "dps": [0.0], "ehp": 0.0,
+                                                   "score": score, "broken": list(broken)}
+facts = {"slot": None, "have": {"Str": (45, 45, 0), "Dex": (143, 163, 163), "Int": (37, 25, 0)}, "empty": {"Dex": (112, 100)},
+         "nodes": [("1", "Int", "A"), ("2", "Int", "B"), ("3", "Int", "C"), ("4", "Str", "D")],
+         "switch": {}, "runes": [rune("Boots", 0, broken=["fire res 75 -> 65"]), rune("Gloves", -1), rune("Helmet", -5)]}
+ways = requirements.solve(facts, "Dex")
+check("only spare passives are switched", [(c, g) for c, _, g in ways] == [(1, [("Int", 2)]), (2, [])])
+check("runes go where the loss is smallest", [r["slot"] for r in ways[1][1]] == ["Gloves", "Helmet"])
+check("a valuable rune is replaced last", requirements.choices(dict(facts, runes=[rune("Gloves", 0, "Dear"), rune("Helmet", -1)]), "Dex",
+                                                              {"dear": 100})[0]["slot"] == "Helmet")
+check("nothing missing needs nothing", requirements.solve(facts, "Int") == [])
+check("the item's own attributes are not counted while equipping", requirements.at_equip(facts, "Dex", 20) == (31, 43)
+      and requirements.at_equip(facts, "Str", 0) == (0, 0))
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

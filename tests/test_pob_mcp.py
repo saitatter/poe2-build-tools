@@ -130,6 +130,10 @@ def gear(first):
     if kept is not None:
         with open(builds.WORKING, "wb") as f:
             f.write(kept)
+    text, error = tool("fix_requirements", {}, show=False)
+    check("requirements of the worn items are checked", not error and "Worn items" in text and "Dexterity" in text)
+    text, error = tool("fix_requirements", {"item": "Rarity: Normal\nGemini Bow", "slot": "Weapon 1"}, show=False)
+    check("requirements of an item are checked", not error and "Gemini Bow in Weapon 1" in text)
 
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)
@@ -165,7 +169,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 20)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 21)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
