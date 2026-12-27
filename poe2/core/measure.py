@@ -70,6 +70,11 @@ def problems(new, old):
 UPTIME = 0.3
 
 
+def combined(lines_per_skill, at):
+    """numbers() of the same line for every skill, with "dps" as a list. at: where buildNumbers() starts in the line."""
+    return dict(numbers(lines_per_skill[0][at:]), dps=[float(line[at]) for line in lines_per_skill])
+
+
 def states(conditions="", sometimes=""):
     both = ",".join(c for c in (conditions, sometimes) if c)
     return [conditions or ""] + ([both] if sometimes else [])

@@ -117,6 +117,10 @@ def gear(first):
                                  capture_output=True, encoding="utf-8").stdout
     needs = lambda t: re.findall(r"(?:Str|Dex|Int) \d+/(\d+)", t)
     check("a disabled skill keeps its attribute requirements", needs(engine_text) == needs(first) != [])
+    text, error = tool("augment_value", {"slot": "weapon"}, show=False)
+    worn_runes = set(re.findall(r"[A-Z][\w' ]+'s Rune[\w ]*", first))
+    offered = [line for line in text.splitlines() if re.match(r"\s+[+-]", line)]
+    check("a unique rune that is worn is not offered again", not error and offered and not any(r in line for r in worn_runes for line in offered))
 
 def swaps(first):
     text, error = tool("passive_swaps", {"points": 3}, show=False)

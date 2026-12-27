@@ -3,26 +3,27 @@
 Usage: python -m poe2.character.augments SLOT [--max-price EXALTED] [--conditions FLAG,FLAG] [--build NAME]
 SLOT: weapon, helmet, body, gloves, boots. An empty socket is filled; without one, each augment is replaced in turn.
 """
-import argparse
+import argparse, re
 
 from poe2.core import builds, cli, config
 from poe2.trade.market import Market, MarketError
-from poe2.core.measure import gains, legend, numbers, problems, tables
+from poe2.core.measure import combined, gains, legend, problems, tables
 from poe2.core.pob_engine import Engine
 
 SLOTS = {"weapon": "Weapon 1", "helmet": "Helmet", "body": "Body Armour", "gloves": "Gloves", "boots": "Boots"}
+
+EXTRA = " (gives an extra arrow, which PoB counts as nothing: keep it unless the gain is large)"
 
 
 def rank(engine, xml, slot, conditions=""):
     """([augments in the sockets], [row]); row: socket, name, effect, unread, dps [%], ehp %, score, broken."""
     found = tables(engine, xml, "augments.lua", conditions, slot=SLOTS[slot])[0]
-    sockets = [line[2] for line in found[0] if line[0] == "socket"]
+    sockets = [line[2] + (EXTRA if re.search("additional (Arrow|Projectile)", line[3]) else "") for line in found[0] if line[0] == "socket"]
     keyed = [{tuple(line[1:3]): line for line in lines if line[0] == "augment"} for lines in found]
     bases = [next(line for line in lines if line[0] == "base") for lines in found]
-    combine = lambda lines, at: dict(numbers(lines[0][at:]), dps=[float(line[at]) for line in lines])
-    old, rows = combine(bases, 1), []
+    old, rows = combined(bases, 1), []
     for key, line in keyed[0].items():
-        new = combine([k[key] for k in keyed], 5)
+        new = combined([k[key] for k in keyed], 5)
         dps, ehp, score = gains(new, old)
         rows.append({"socket": int(key[0]), "name": key[1], "effect": line[3], "unread": line[4], "dps": dps, "ehp": ehp,
                      "score": score, "broken": problems(new, old)})
