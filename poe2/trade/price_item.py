@@ -1,7 +1,10 @@
 """What people ask for an item like yours: the same special modifiers, similar rolls, and corrupted apart from not corrupted.
 
 Usage: python -m poe2.trade.price_item ITEM.txt
-ITEM.txt holds the item text (Ctrl+Alt+C in the game). Five searches at most. Read-only.
+ITEM.txt holds the item text (Ctrl+Alt+C in the game). Six searches at most. Read-only.
+
+A Rare is searched step by step (rolls.py): weak rolls are left out first and modifiers such as skill levels never, because an
+item without them is another item. The first step with three listings gives the price.
 
 A Normal item is compared with blank ones of the same base, and an item with a fractured modifier also with others that have
 that modifier fractured: both are bought to craft on, whatever else they have.
@@ -10,6 +13,7 @@ import argparse, io, re, sys
 
 from poe2.core import config  # noqa: F401  (stops early if config.json is missing)
 from poe2.items.items import is_item, parse
+from poe2.trade import rolls
 from poe2.trade.listings import link, mods, search
 from poe2.trade.market import CATEGORIES, Market, MarketError
 
@@ -77,7 +81,8 @@ def queries(market, item):
     always asked for: they split a unique into versions with very different prices."""
     if item["rarity"] == "Normal":
         return blank_queries(item), []
-    found, unknown = market.filters(item)
+    steps, unknown = rolls.similar(market, item)
+    found, _ = market.filters(item)
     fixed = [{"id": i, "value": {}} for i, v in found if v is None]
     rolled = [(i, v) for i, v in found if v is not None]
     least = lambda share: [{"id": i, "value": {"min": round(v * share, 2)} if v > 0 else {"max": round(v * share, 2)}} for i, v in rolled]
@@ -103,9 +108,8 @@ def queries(market, item):
         asked.append(("%s, same special modifiers, any rolls" % state, query(loose, item["corrupted"])))
         asked.append(("%s, same special modifiers, any rolls" % ("not corrupted" if item["corrupted"] else "corrupted"),
                       query(loose, not item["corrupted"])))
-    elif len(rolled) > 2:
-        count = [{"type": "and", "filters": fixed}, {"type": "count", "value": {"min": len(rolled) - 1}, "filters": least(0.8)}]
-        asked.append(("%s, all but one modifier, rolls at 80%% or more" % state, query(count, item["corrupted"])))
+    else:
+        asked = [("%s, %s" % (state, how), query(stats, item["corrupted"])) for how, stats in steps]
     return asked, unknown
 
 
@@ -177,6 +181,8 @@ def value(market, text):
     for n, (label, query) in enumerate(asked + fractured):
         if n >= len(asked) and base:
             break  # the same base answered, so any base is not needed
+        if n < len(asked) and best and item["rarity"] != "Unique":
+            continue  # a wider search only finds worse items
         found = search(market, [(label, query, {"price": "asc"})], Log, most=10)
         rows = []
         for entry in found.values():

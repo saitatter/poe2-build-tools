@@ -448,9 +448,13 @@ class Market:
         hours = CHEAP_HOURS if typical is not None and typical < 2 else CACHE_HOURS
         return time.time() - entry["time"] < hours * 3600
 
+    @staticmethod
+    def gear_key(item):
+        return "by key modifiers " + item["text"]  # change it with the way of searching, or old prices stay for days
+
     def gear(self, item):
         """Estimate from the cheapest instant-buyout listings with similar modifiers."""
-        return self.remember(item["text"], lambda: (item["rarity"] == "Unique" and self.unique(item)) or self._estimate(item))
+        return self.remember(self.gear_key(item), lambda: (item["rarity"] == "Unique" and self.unique(item)) or self._estimate(item))
 
     def _key(self, name):
         return hashlib.sha1((self.league + name).encode("utf-8")).hexdigest()
@@ -480,21 +484,14 @@ class Market:
                 return None
             query["filters"] = {"type_filters": {"filters": {
                 "category": {"option": CATEGORIES[item["class"]]}, "rarity": {"option": "nonunique"}}}}
-            found, unknown = self.filters(item)
-            if not found:
+            from poe2.trade import rolls
+            steps, unknown = rolls.similar(self, item)
+            if not steps[0][1][0]["filters"]:
                 return None
-
-            def stats(factor):
-                return [{"id": i, "value": {} if v is None else
-                         ({"min": int(v * factor)} if v > 0 else {"max": int(v * factor)})} for i, v in found]
-
-            n = len(found)
-            # with many mods an exact match is rare, so start one short: fewer searches against the limit
-            attempts = [] if n >= 5 else [(dict(query, stats=[{"type": "and", "filters": stats(0.9)}]), "all %d mods" % n)]
-            for count in (n - 1, n - 2):
-                if count >= 2:
-                    attempts.append((dict(query, stats=[{"type": "count", "value": {"min": count},
-                                                         "filters": stats(0.8)}]), "%d of %d mods" % (count, n)))
+            # with many mods an exact match is rare, so start with the next step: fewer searches against the limit
+            if len(steps[0][1][0]["filters"]) >= 5 and len(steps) > 1:
+                steps = steps[1:]
+            attempts = [(dict(query, stats=stats), how) for how, stats in steps]
             if unknown:
                 attempts = [(q, "%s; %d not searchable" % (how, len(unknown))) for q, how in attempts]
         for query, how in attempts:

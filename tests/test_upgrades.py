@@ -353,7 +353,7 @@ state = lambda q: q["filters"]["misc_filters"]["filters"]["corrupted"]["option"]
 check("corrupted copies are searched apart", [state(q) for _, q in asked] == ["false", "false", "true"])
 check("a modifier without a number is always asked for", all(q["stats"][0]["filters"][0] == {"id": "special", "value": {}} for _, q in asked))
 asked, _ = price_item.queries(Stats(), dict(unique, rarity="Rare", corrupted=True))
-check("a corrupted rare is compared with corrupted rares", [state(q) for _, q in asked] == ["true", "true"] and all("name" not in q for _, q in asked))
+check("a corrupted rare is compared with corrupted rares", {state(q) for _, q in asked} == {"true"} and len(asked) == 3 and all("name" not in q for _, q in asked))
 check("one far cheaper listing does not set the price", price_item.suggestion([1, 100, 105, 110]) == 105 and price_item.suggestion([90, 100]) == 100)
 check("no listing, no price", price_item.suggestion([]) is None)
 

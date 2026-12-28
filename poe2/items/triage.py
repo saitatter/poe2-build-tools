@@ -65,7 +65,7 @@ def urgency(item):
 
 def saved(market, item):
     """Whether every price it needs is still known, so that no search is made."""
-    return ((not worth_pricing(item) or market.remembers(item["text"]))
+    return ((not worth_pricing(item) or market.remembers(market.gear_key(item)))
             and (not crafting_base(item) or market.remembers(price_item.base_key(item))))
 
 

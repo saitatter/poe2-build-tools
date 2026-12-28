@@ -8,7 +8,7 @@ from poe2.character import (augments, effects, gems, instills, passives, pob_syn
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
-from poe2.trade import combos, finish, listings, market, price_item, report, sales
+from poe2.trade import combos, finish, listings, market, price_item, report, rolls as pricing, sales
 from poe2.trade.market import CATEGORIES
 
 failures = []
@@ -683,6 +683,29 @@ check("what is not calculated is not called useless", "Not calculated by PoB; re
 check("the debuff for the other skill is counted", "of which 20 because of Shock Shot" in text)
 check("two equal builds have no changes to blame", effects.variants(BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x",
                                                                     BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x") == [])
+
+
+# what makes the price of a Rare
+class Ids(FakeMarket):
+    def filters(self, item):
+        return [(pricing.template(mod), pricing.highest(mod)) for mod in item["mods"]], []
+
+
+GLOVES = ["Adds 10 to 16 Physical Damage to Attacks", "Adds 2 to 42 Lightning damage to Attacks", "+25 to maximum Mana", "+2 to Level of all Melee Skills",
+          "+8% to Lightning Resistance", "+30% of Armour also applies to Elemental Damage"]
+best = {pricing.template(text): pricing.highest(text) for text in ("Adds (12-19) to (22-32) Physical Damage to Attacks", "Adds (1-4) to (60-71) Lightning damage to Attacks",
+        "+(110-124) to maximum Mana", "+2 to Level of all Melee Skills", "+(41-45)% to Lightning Resistance", "+(38-43)% of Armour also applies to Elemental Damage")}
+gloves = {"class": "Gloves", "mods": GLOVES}
+check("the best roll is read from a range", best["adds # to # physical damage to attacks"] == 25.5 and best["# to maximum mana"] == 124)
+check("low rolls do not make the price", pricing.weak(gloves, best) == ["+25 to maximum Mana", "+8% to Lightning Resistance"])
+check("without data every modifier counts", pricing.weak(gloves, {}) == [])
+steps, _ = pricing.similar(Ids(), gloves, best=best)
+melee = {"id": "# to level of all melee skills", "value": {"min": 2.0}}
+check("a similar item always has the skill levels", len(steps) == 4 and all(melee in stats[0]["filters"] for _, stats in steps[1:]))
+check("weak rolls are dropped before good ones", len(steps[1][1][0]["filters"]) == 4 and not any("mana" in f["id"] for g in steps[1][1] for f in g["filters"]))
+check("then one good modifier, then two", [stats[1]["value"]["min"] for _, stats in steps[2:]] == [2, 1])
+check("tags decide where a modifier rolls", pricing.rolls_on({"gloves", "armour"}, ["gloves", "str_armour", "default"], [0, 1, 0]) is False
+      and pricing.rolls_on({"boots", "armour"}, ["gloves", "str_armour", "default"], [0, 1, 0]) is True)
 
 # the site has some modifiers twice
 crit = "explicit.stat_2375316951"
