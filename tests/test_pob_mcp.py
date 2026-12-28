@@ -107,8 +107,8 @@ def quick(first):
     check("an unknown condition is reported", error and "conditionNonsense" in text)
     text, error = tool("spirit_options", {"spirit": 30}, show=False)
     check("spirit options are listed", not error and "Attrition" in text and "Free spirit" in text)
-    levels = [int(n) for n in re.findall(r"Herald of Ash \(level (\d+)\)", text)]
-    check("a spirit gem is shown at a level the attributes allow", levels != [] and levels[0] < 20)
+    levels = [int(n) for n in re.findall(r"\(level (\d+)\)", text)]  # any gem: the worn ones are not listed
+    check("a spirit gem is shown at a level the attributes allow", levels != [] and min(levels) < 20)
     text, error = tool("augment_value", {"slot": "body"}, show=False)
     check("augments are measured", not error and "Body Armour sockets" in text and "EHP" in text)
     text, error = tool("simulate_set", {"loadout": "Hybrid", "items": ["Rarity: Normal\nCrude Bow"]}, show=False)
