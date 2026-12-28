@@ -148,8 +148,9 @@ def triage_items(arguments):
 
 def find_upgrades(arguments):
     from poe2.trade import find_upgrades as finder
+    from poe2.trade.searches import price_steps
     budget = arguments.get("max_price")
-    budgets = [b for b in config.BUDGETS if b < float(budget)] + [int(float(budget))] if budget else None
+    budgets = price_steps(config.BUDGETS, float(budget)) if budget else None
     xml = builds.load(arguments.get("build"))
     return finder.find(engine(), xml, arguments.get("slot"), budgets, arguments.get("level"),
                        fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS},

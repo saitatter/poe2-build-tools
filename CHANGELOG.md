@@ -64,6 +64,7 @@
 ### Fixes
 - `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,
   which it did not know.
+- `find_upgrades` with a high `max_price` also searches the prices between the usual limits and that price, instead of only the top.
 - `triage_items` goes on with the items that have no price yet when it is called again, instead of starting over with the same ones.
 - `sell_plan` and `craft_odds` no longer read an item as having more prefixes or suffixes than it can have.
 - An item list that gives the size of each item keeps two equal items side by side apart.

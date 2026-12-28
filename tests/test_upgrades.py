@@ -292,6 +292,8 @@ check("no rare is searched by a modifier of uniques", searches.overlooked("belt"
 check("a unique that breaks something is named but not searched", uniques.queries(shop, [dict(rows[0], broken=["x"])], 80, 500) == []
       and "BREAKS: x" in "".join(uniques.report([dict(rows[0], broken=["x"])])))
 LEVELS, LOCAL = ("+3 to Level of all Projectile Skills", "explicit.stat_1", 4.0, 12.0), ("120% increased Physical Damage", "explicit.stat_2", 0.2, 24.0)
+check("a high budget leaves no wide price gap unsearched", searches.price_steps([20, 150, 1000], 95000) == [20, 150, 1000, 3122, 9747, 30429, 95000])
+check("a usual budget stays as it was", searches.price_steps([20, 150, 1000], 1200) == [20, 150, 1000, 1200] and searches.price_steps([20, 150], 10) == [10])
 asked = searches.weapon_queries("crossbow", [LOCAL, LEVELS], (400.0, 300.0), 80, [50, 500], lambda stat: not stat.startswith("fractured"))
 least = [q["filters"].get("equipment_filters", {"filters": {}})["filters"] for _, q, _ in asked]
 check("weapons are searched from the damage of the worn one", least[:2] == [{"dps": {"min": 400}}, {"dps": {"min": 500}}] and {"pdps": {"min": 320}} in least)

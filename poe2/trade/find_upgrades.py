@@ -262,7 +262,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     listings = {}
     if market.login and full:
         asked = [("highest total value up to %d ex" % b, weighted_query(name, full, worn, needs, level, b), {"statgroup.0": "desc"})
-                 for b in sorted({budgets[0], budgets[-1]})]
+                 for b in sorted({budgets[0], *budgets[2:], budgets[-1]})]
         if attack:
             asked = rare_only(asked[-1:] + [q for q in own if q[2] == {"dps": "desc"}])
         elif name == "jewel":  # the sum also counts modifiers that need others to do anything, so plain good jewels are asked for too

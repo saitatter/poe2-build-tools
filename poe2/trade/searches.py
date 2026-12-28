@@ -1,5 +1,5 @@
 """The searches sent to the trade site for one kind of item, from what its modifiers are worth."""
-import copy, re
+import copy, math, re
 
 from poe2.trade.kinds import ARMOUR, ATTACKS, KINDS
 
@@ -92,6 +92,17 @@ def queries(name, weighted, needs, level, budgets):
         found.append(best(1, budgets[-1]))  # the top modifier alone would hide items strong in the second one
     found.append(("cheapest with 3 good modifiers", query(0.5, budgets[-1]), {"price": "asc"}))
     return found
+
+
+def price_steps(usual, highest):
+    """The usual price limits below the highest one, the highest, and steps between them where the gap is wide: a search shows only
+    its strongest results, which all cost close to its limit, so everything in a wide gap would stay unseen."""
+    steps = [b for b in usual if b < highest]
+    if steps:
+        gap = highest / steps[-1]
+        parts = max(1, math.ceil(math.log(gap) / math.log(4)))
+        steps += [int(round(steps[-1] * gap ** (n / parts))) for n in range(1, parts)]
+    return steps + [int(highest)]
 
 
 def weapon_queries(name, full, worn, level, budgets, exists=lambda stat: stat.startswith("explicit.")):
