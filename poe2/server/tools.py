@@ -295,6 +295,12 @@ def combos(arguments):
     return book.value(Market(), arguments.get("item_class"), 4 if refresh is None else int(refresh), bool(arguments.get("learn")))
 
 
+def sales(arguments):
+    from poe2.trade import sales as ledger
+    from poe2.trade.market import Market
+    return ledger.value(Market(), arguments.get("action") or "list", arguments.get("item"), arguments.get("price"))
+
+
 def sell_plan(arguments):
     from poe2.crafting import sell_plan as planner
     from poe2.trade.market import Market
@@ -496,6 +502,11 @@ TOOLS = {
                           "price": {"type": "number", "description": "What it lists for as it is, in exalted, if known (saves the search)"},
                           "refresh": {"type": "integer", "description": "Most combination prices to ask for, default 4; 0 = saved ones only"},
                           "build": COMMON["build"]}, ["item"])),
+    "sales": (sales, "The user's own listings and sales: what is open, what sold and for how much. sell_plan uses the real share of the asking "
+              "price once five sales are known. Items with a price note are added by triage_items. Writes only data/sales.json.",
+              schema({"action": {"type": "string", "enum": ["list", "sold", "withdrawn"], "description": "default list"},
+                      "item": text_property("Name of the listed item, for sold and withdrawn"),
+                      "price": text_property("What it sold for, e.g. '2 chaos'; default: what it was listed for")})),
     "combos": (combos, "Modifier combinations that buyers look for, per item class, with what people ask for them now. Use it to know "
                "what to pick up, keep or craft for sale. Without a class: the best paid ones known.",
                schema({"item_class": text_property("As on the item: Rings, Amulets, Belts, Boots, Gloves, Helmets, Body Armours, Bows..."),

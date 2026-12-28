@@ -16,11 +16,10 @@ from poe2.core.pob_engine import Engine
 from poe2.crafting import craft_plan
 from poe2.crafting.crafting import Bench, Mod, fill, identify, middle, one_by_one, ranges, spawn_weights, template
 from poe2.items.items import parse
-from poe2.trade import price_item
+from poe2.trade import price_item, sales
 from poe2.trade.combos import Book, Lines, base_values, features, fits, share, show, words
 from poe2.trade.market import CATEGORIES, Market, MarketError
 
-SELLS_AT = 0.8       # share of the asking price that a seller really gets: a guess, there are no public sales
 PARTICLES, WIDTH, LENGTH, FINAL = 200, 12, 4, 6000
 WORTH_IT = 5         # least net profit in exalted worth the clicks
 FIXED = re.compile(r"\((?:rune|implicit|enchant)\)$")
@@ -75,9 +74,9 @@ def load(engine, xml, market, text):
 class Buyers:
     """Stands in for the Judge of craft_plan: the score of a set of modifiers is what it sells for."""
 
-    def __init__(self, item, combos, now=0.0):
-        """combos: [(Combo, price)]; now: what the item is worth as it is"""
-        self.item, self.combos, self.now = item, combos, now
+    def __init__(self, item, combos, now=0.0, sells_at=sales.USUAL):
+        """combos: [(Combo, price)]; now: what the item is worth as it is; sells_at: share of an asking price that is income"""
+        self.item, self.combos, self.now, self.sells_at = item, combos, now, sells_at
         self.own = {id(m) for m in item["mods"]}
         self.seen = {}
 
@@ -147,7 +146,7 @@ def stops(paths, price, length):
 
 def judge(steps, buyers, start, runs):
     """The plan with its stops, which are chosen on one half of the runs and judged on the other."""
-    price = lambda mods: buyers.price(mods) * SELLS_AT
+    price = lambda mods: buyers.price(mods) * buyers.sells_at
     paths = walk(steps, start, runs)
     limits, rest = stops(paths[::2], price, len(steps)), paths[1::2]
     now, profits, costs, worse, finds = price(start), [], [], 0, collections.Counter()
@@ -170,7 +169,10 @@ def judge(steps, buyers, start, runs):
 
 def search(steps, buyers, start, most):
     """(the plan with the highest net profit, the one with the highest profit per exalted spent, the best net profit found).
-    A plan is None when it does not pay."""
+    A plan is None when it does not pay; the last value is None when nothing had to be tried, because even the best paid
+    combination does not bring enough more."""
+    if (max((price for _, price in buyers.combos), default=0) - buyers.now) * buyers.sells_at < WORTH_IT:
+        return None, None, None
     beam, tried = [((), [start] * PARTICLES, 0.0)], []
     for _ in range(LENGTH):
         grown = []
@@ -183,8 +185,8 @@ def search(steps, buyers, start, most):
                     continue
                 results = [mods if r is None else r for mods, r in zip(items, results)]
                 looks = [buyers.look(mods) for mods in results]
-                gain = sum(price for price, _, _ in looks) / PARTICLES * SELLS_AT - total
-                hope = sum(hope for _, _, hope in looks) / PARTICLES * SELLS_AT - total
+                gain = sum(price for price, _, _ in looks) / PARTICLES * buyers.sells_at - total
+                hope = sum(hope for _, _, hope in looks) / PARTICLES * buyers.sells_at - total
                 grown.append((done + (step,), results, total, gain, hope))
         tried += [(g[3], g[0]) for g in grown]
         beam, seen = [], set()
@@ -265,16 +267,16 @@ def near(item, book):
     return sorted(book.combos.get(item["kind"], []), key=lacks)
 
 
-def explain(plan, now):
+def explain(plan, sells_at):
     lines = ["  net about +%.0f ex on average | spends ~%.0f ex | profit in %.0f%% of the tries | ends below today's price in %.0f%%" % (
         plan.net, plan.cost, plan.better * 100, plan.worse * 100)]
     for number, (step, stop) in enumerate(zip(plan.steps, plan.stops)):
-        limit = "" if number == 0 or stop == float("inf") else " | only while it would list for less than ~%.0f ex" % (stop / SELLS_AT)
+        limit = "" if number == 0 or stop == float("inf") else " | only while it would list for less than ~%.0f ex" % (stop / sells_at)
         lines.append("  %d. %s (~%.1f ex)%s" % (number + 1, step.name, step.cost, limit))
     return lines + ["  hits: %.0f%% %s (%s)" % (chance * 100, combo.name, words(combo)) for combo, chance in plan.finds]
 
 
-def report(item, market, now, source, plans, combos, missing, most, problem):
+def report(item, market, now, source, plans, combos, missing, most, problem, income=(sales.USUAL, "a guess")):
     lines = ["%s (%s, item level %d)" % (item["title"], item["kind"], item["level"])]
     room = {side: item["limit"] - sum(m.side == side for m in item["mods"]) for side in ("Prefix", "Suffix")}
     lines.append("Free places: %d prefix, %d suffix" % (room["Prefix"], room["Suffix"]))
@@ -282,7 +284,8 @@ def report(item, market, now, source, plans, combos, missing, most, problem):
     best, lean, most_found = plans
     keeps = lambda plan: plan.worse < 0.005
     if not best and not lean:
-        lines.append("SELL AS IT IS: no plan of up to %g ex brings %d ex or more on top (the best one: about %+.0f ex)." % (most, WORTH_IT, most_found) if now else
+        lines.append("SELL AS IT IS: no known combination of this class sells for enough more." if most_found is None and now else
+                     "SELL AS IT IS: no plan of up to %g ex brings %d ex or more on top (the best one: about %+.0f ex)." % (most, WORTH_IT, most_found) if now else
                      "No cheap plan found, and no price as it is: list it high and lower it day by day.")
     else:
         if not now:
@@ -292,7 +295,7 @@ def report(item, market, now, source, plans, combos, missing, most, problem):
         if lean and (not best or [s.name for s in lean.steps] != [s.name for s in best.steps]):
             shown.append(("CHEAPEST FOR WHAT IT BRINGS", lean))
         for title, plan in shown:
-            lines += ["", title + (" (adds only, nothing can be lost)" if now and keeps(plan) else "")] + explain(plan, now)
+            lines += ["", title + (" (adds only, nothing can be lost)" if now and keeps(plan) else "")] + explain(plan, income[0])
     lines += ["", "Priced with: " + ("; ".join("%s %s" % (combo.name, show(market, price)) for combo, price in sorted(combos, key=lambda c: -c[1])[:8])
                                      or "no combination of this class has a price yet")]
     if missing:
@@ -300,8 +303,8 @@ def report(item, market, now, source, plans, combos, missing, most, problem):
     if problem:
         lines.append(problem)
     return "\n".join(lines + item["notes"] + [
-        "Prices are asked, not paid: %.0f%% of them is counted as income (a guess). Chances use community spawn weights. "
-        "After each step copy the item and call this again; the next step depends on what came out." % (SELLS_AT * 100)])
+        "Prices are asked, not paid: %.0f%% of them is counted as income (%s). Chances use community spawn weights. "
+        "After each step copy the item and call this again; the next step depends on what came out." % (income[0] * 100, income[1])])
 
 
 def own_price(market, text, given):
@@ -327,9 +330,10 @@ def value(engine, xml, market, text, most=100, given=None, refresh=4):
     if match and match[0] > now and given is None:
         now, source = match[0], "it has: " + match[1].name
     known = market.ninja()
-    buyers = Buyers(item, combos, now)
+    income = sales.Ledger(market).share()
+    buyers = Buyers(item, combos, now, income[0])
     plans = search(available(item, buyers, known, most), buyers, item["mods"], most) if combos else (None, None, 0.0)
-    return report(item, market, now, source, plans, combos, sum(book.entry(c) is None for c in near_first), most, problem)
+    return report(item, market, now, source, plans, combos, sum(book.entry(c) is None for c in near_first), most, problem, income)
 
 
 def main():

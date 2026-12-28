@@ -7,7 +7,7 @@ from poe2.character import augments, gems, instills, passives, pob_sync, polish,
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan
 from poe2.items import items, triage
-from poe2.trade import combos, listings, price_item, report
+from poe2.trade import combos, listings, price_item, report, sales
 from poe2.trade.market import CATEGORIES
 
 failures = []
@@ -483,7 +483,7 @@ check("without its own modifiers the price of the item is gone", buyers.price([f
 bench = crafting.Bench(belt["pool"], 3)
 exalt = craft_plan.Step("Exalted Orb", 1.0, lambda mods: (lambda more: more if len(more) > len(mods) else None)(bench.add(mods)))
 plan = sell_plan.judge([exalt], buyers, belt["mods"], 8000)
-check("the net profit is the income minus the cost", abs(plan.net - (0.5 * 90 * sell_plan.SELLS_AT - 1)) < 2.5 and plan.worse == 0)
+check("the net profit is the income minus the cost", abs(plan.net - (0.5 * 90 * buyers.sells_at - 1)) < 2.5 and plan.worse == 0)
 twice = sell_plan.judge([exalt, exalt], buyers, belt["mods"], 8000)
 check("a second orb is used only when the first one missed", 1.4 < twice.cost < 1.6 and twice.net > plan.net)
 ruin = craft_plan.Step("Ruin", 0.0, lambda mods: [junk])
@@ -516,6 +516,7 @@ check("and Rare only after that", steps["Exalted Orb"].act(two) is None and step
 check("an essence makes a Magic item Rare", steps["Essence of Ice"].act([life, fire])[-1] is cold and steps["Essence of Ice"].act([life, cold]) is None)
 check("a Magic item with one modifier gets the second first", len({s.name: s for s in sell_plan.available(
     dict(blank, rarity="Magic", mods=[life]), buyers, known, 100)}["Orb of Augmentation"].act([life])) == 2)
+check("nothing is simulated when no combination pays enough", sell_plan.search([ruin], sell_plan.Buyers(belt, offers, 99), belt["mods"], 100) == (None, None, None))
 
 # bases sold to craft on
 SHOES = "Item Class: Boots\nRarity: Normal\nExceptional Quickslip Shoes\n--------\nQuality: +25% (augmented)\n--------\nSockets: S \n--------\nItem Level: 82"
@@ -566,6 +567,23 @@ verdict, why, worth = triage.judge(seller, locked, None, 2.0, True)
 check("the triage sells a fractured item as a base", (verdict, worth) == ("SELL", 330.0) and "1.1 div" in why)
 check("and a blank Exceptional one", triage.judge(seller, shoes, None, 2.0, True)[::2] == ("SELL", 33.0))
 check("the ones that are bought as bases are asked about first", sorted([items.parse(BELT % 30), locked], key=triage.urgency)[0] is locked)
+
+# what was really earned
+ledger = sales.Ledger(seller)
+seller.saved = {}
+check("price notes are read", sales.in_exalted(seller, "~price 2 chaos") == 32 and sales.in_exalted(seller, "~b/o 1/2 divine") == 150 and sales.in_exalted(seller, "1.5 div") == 450
+      and sales.in_exalted(seller, "nice bow") is None)
+listed = dict(locked, worth=40.0)
+check("a listed item is recorded once", ledger.record([listed, shoes], now=1) == 1 and ledger.record([dict(listed, note="~price 30 exalted")], now=2) == 1
+      and [(r["asked"], r["guess"]) for r in ledger.open()] == [(30, 40)])
+check("a few sales do not replace the usual share", ledger.close("horror", "sold", "20 ex")["got"] == 20 and ledger.share()[0] == sales.USUAL)
+ledger.rows += [dict(ledger.rows[0], ended=n) for n in range(4)]
+check("five sales do", ledger.share()[0] == 0.5 and not ledger.open())
+try:
+    ledger.close("horror", "sold")
+    check("an item that is not listed cannot be sold", False)
+except ValueError as error:
+    check("an item that is not listed cannot be sold", "no open listings" in str(error))
 
 # speed: fewer runs for weak plans, answers kept
 Plan = collections.namedtuple("Plan", "steps value")

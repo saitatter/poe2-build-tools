@@ -198,6 +198,7 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant |
+| `sales` | what you listed, what it sold for and the share of the asking price you really get |
 
 </details>
 
@@ -226,6 +227,7 @@ python -m poe2.trade.best_set 300                          best set for 300 exal
 python -m poe2.trade.check_set "Item A" "Item B @ Ring 2"  found listings worn together
 python -m poe2.crafting.crafting item.txt --goal 5         odds of improving a Rare
 python -m poe2.crafting.sell_plan item.txt                 sell now, or improve first
+python -m poe2.trade.sales                                 listings, sales and your real income share
 python -m poe2.items.expedition --window                   plan an Expedition from the copied screenshot
 ```
 

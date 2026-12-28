@@ -8,7 +8,7 @@ import argparse, os, sys
 
 from poe2.core import builds, cli, config
 from poe2.items.items import parse, read_items
-from poe2.trade import combos, price_item
+from poe2.trade import combos, price_item, sales
 from poe2.trade.market import CATEGORIES, Market, MarketError
 from poe2.core.measure import text_file
 from poe2.core.pob_engine import Engine
@@ -122,6 +122,7 @@ def judge(market, item, upgrade, min_sell, price_it):
             price = base_price
     base = (item["rarity"] in ("Normal", "Magic") and item["class"] in BASE_CLASSES and item["ilvl"] >= MIN_BASE_ILVL
             and not item["corrupted"] and (item["class"] not in ARMOUR or item["evasion"]))
+    item["worth"] = (price or {}).get("typical")
     destroy = breakdown(None if price_it is False else market, item)
     # never advise destroying something that could be valuable and has no price
     if price is None and (worth_pricing(item) or crafting_base(item)):
@@ -173,7 +174,15 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         if seen:
             why = "; ".join(filter(None, [why, seen[0]]))
             verdict = "CHECK" if verdict in ("SALVAGE", "DISENCHANT", "BASE") else verdict
-        rows.append((verdict, -(value or 0), item["title"], why))
+        if item["note"]:
+            why += "; listed now for %s" % item["note"].split(" ", 1)[-1]
+        rows.append((verdict, -(value or 0), item["title"], why, item))
+    ledger = sales.Ledger(market) if prices else None
+    if ledger and save:
+        try:
+            ledger.record(items)
+        except MarketError:
+            pass  # no exchange rate now
 
     lines = ["# Item triage (%d)" % len(rows)]
     if prices:
@@ -183,10 +192,10 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         except MarketError as error:
             problem = str(error)
     for verdict in ORDER:
-        group = sorted(r for r in rows if r[0] == verdict)
+        group = sorted((r for r in rows if r[0] == verdict), key=lambda r: r[1:4])
         if group:
             lines.append("\n## %s (%d)" % (verdict, len(group)))
-            lines += ["- **%s** - %s" % (title, why) for _, _, title, why in group]
+            lines += ["- **%s** - %s" % (title, why) for _, _, title, why, _ in group]
     lines.append("\nThe salvage/disenchant rules come from a Dec 2024 guide: check in game whether they changed. "
                  "Uniques have no destroy rule here.")
     if len(needy) > len(asked):

@@ -67,7 +67,7 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 
 ## Headless PoB (no GUI, no screenshots)
 - Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
-  `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `wear_items`, `what_next`,
+  `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `sales`, `wear_items`, `what_next`,
   `polish`, `condition_value`, `affinity_value`, `best_set`, `weapon_set_value`, `timeless_value`,
   `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.
   Test with `python tests/test_pob_mcp.py [quick] [gear] [swaps] [instills] [supports] [craft] [everything]`.

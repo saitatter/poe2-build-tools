@@ -56,6 +56,7 @@
 
 - `price_item` and `triage_items` price blank (Normal) bases, Exceptional ones by their quality and sockets, and items with a fractured
   modifier as something to craft on; `sell_plan` also plans blank items.
+- `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 
 ### Fixes
 - `triage_items` goes on with the items that have no price yet when it is called again, instead of starting over with the same ones.

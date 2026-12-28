@@ -190,6 +190,8 @@ def craft(first):
     blank = "Item Class: Belts\nRarity: Normal\nExceptional Utility Belt\n--------\nItem Level: 82"
     text, error = tool("sell_plan", {"item": blank, "price": 5, "refresh": 0})
     check("a blank Exceptional item is planned too", not error and "Free places: 3 prefix, 3 suffix" in text and "list at ~5 ex" in text)
+    text, error = tool("sales", {})
+    check("the sales are listed", not error and "Open listings" in text and "of an asking price as income" in text)
     text, error = tool("craft_odds", {"item": "Rarity: Normal\nGemini Bow\n--------\nItem Level: 82", "goal": -50})
     check("a Normal item is made Rare first", not error and "every plan first makes it Rare" in text)
     text, error = tool("best_set", {"budget": 100, "slots": ["nose"]})
@@ -218,7 +220,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 33)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 34)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
