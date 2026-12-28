@@ -3,7 +3,7 @@ import collections, os, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, timeless, wear, weapon_sets, what_next
+from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, sockets, timeless, wear, weapon_sets, what_next
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan
 from poe2.items import items
@@ -110,6 +110,16 @@ check("an upgrade over an item that was replaced is not offered",
       [r["how"] for r in what_next.listed("b", 10, 1000, b"worn: Kept")] == ["Jewel 1, in place of Kept, Diamond | "])
 check("an item that is worn by now is not offered again", what_next.listed("b", 10, 1000, b"worn: Kept, New") == [])
 what_next.pages.Market._load = staticmethod(real_load)
+
+
+jewel_rows = {("mod", "Emerald", kind, group, text): {"score": 1.0 + gain, "broken": broken} for kind, group, text, gain, broken in (
+    ("Prefix", "a", "Best", 3, []), ("Prefix", "a", "Same group", 2.9, []), ("Prefix", "b", "Second", 2, []), ("Prefix", "c", "Third prefix", 1.5, []),
+    ("Suffix", "d", "Breaks", 5, ["fire res 75 -> 60"]), ("Suffix", "e", "Suffix", 1, []), ("Suffix", "f", "Nothing", 0, []))}
+check("a jewel gets the best modifiers it can really have", sockets.jewels(jewel_rows, 1.0) == [("Emerald", ["Best", "Second", "Suffix"])])
+offered = sockets.offer({"socket": "7", "points": 1, "base": "Emerald", "mods": ["A", "B"], "score": 5.0, "damage": 5.0, "ehp": 0.0, "calm": 0.0})
+shown = what_next.report([offered], [], [], {"conditions": "", "sometimes": "", "uptime": 0.3}, 100)
+check("a jewel socket nearby is listed with its cost and left out of the total", "1 new passive point and a jewel | Emerald in a new jewel socket #7" in shown
+      and "not in the total" in shown and what_next.choose([offered], 100) == [])
 
 
 class Hit:

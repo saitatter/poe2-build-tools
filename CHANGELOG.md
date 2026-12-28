@@ -21,6 +21,7 @@
 - `stats` shows augments, empty sockets and the instilled notable, and `import_character` ends with it.
 - Conditions that hold part of the time can be given as `sometimes` with an `uptime`.
 - `what_next` puts passives, instill, runes, gem quality and found items in one list and measures the best ones together.
+- `what_next` lists jewel sockets up to three points away, or allocated and empty, with the modifiers worth having on a jewel there.
 - `corrupt_value` measures what a Vaal Orb can add to an item and what it can take away.
 - `gem_quality` measures 20% quality on each skill gem and lists the effects PoB does not count.
 - `price_item` finds what people ask for an item like yours, with the same special modifiers and corrupted apart from not corrupted.

@@ -7,7 +7,7 @@ returns a line. The comment at the top of each file lists its arguments and the 
 | Used by | Scripts |
 |---|---|
 | core | `stats`, `item`, `supports`, `upgrades` |
-| character | `sync`, `nodes`, `combos`, `campaign`, `instills`, `augments`, `spirit`, `fit_attributes`, `gems`, `requirements`, `polish`, `conditions`, `affinities`, `timeless`, `together`, `wear` |
+| character | `sync`, `nodes`, `combos`, `campaign`, `instills`, `augments`, `spirit`, `fit_attributes`, `gems`, `requirements`, `polish`, `conditions`, `affinities`, `timeless`, `sockets`, `together`, `wear` |
 | trade | `mods`, `set`, `sets`, `bases`, `pairs`, `uniques`, `flasks`, `trade`, `login` |
 | crafting | `craft`, `craft_measure`, `corruption` |
 | items | `triage` |

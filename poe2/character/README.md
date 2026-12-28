@@ -12,6 +12,7 @@
 | `gems.py` | `gem_quality` | gain and price of quality on skill gems |
 | `polish.py` | `polish` | gem levels, quality, runeforged bases and catalysts for the worn things, with prices |
 | `weapon_sets.py` | `weapon_set_value` | passives and weapons that suit one skill only, for a second weapon set |
+| `sockets.py` | (used by `what_next`) | jewel sockets nearby and the modifiers worth having on a jewel there |
 | `timeless.py` | `timeless_value` | average, best and exact value of a Timeless jewel in a socket |
 | `extras.py` | `condition_value`, `affinity_value` | what fight conditions and affinities add |
 | `what_next.py` | `what_next` | the improvements in one list; the best steps are measured together and those that hurt the total are dropped |

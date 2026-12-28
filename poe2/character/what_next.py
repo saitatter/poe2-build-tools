@@ -1,4 +1,4 @@
-"""Everything that can be improved now in one list: passives, the instilled notable, runes, gem levels, quality,
+"""Everything that can be improved now in one list: passives, jewel sockets nearby, the instilled notable, runes, gem levels, quality,
 runeforging, catalysts and the upgrades found by the
 last searches. The best ones that fit the budget are then measured together.
 
@@ -7,14 +7,14 @@ It makes no trade search: run find_upgrades for the slots first, their results c
 """
 import argparse, concurrent.futures, json, os, subprocess, sys, time
 
-from poe2.character import augments, gems, instills, passives, polish
+from poe2.character import augments, gems, instills, passives, polish, sockets
 from poe2.core import builds, cli, config
 from poe2.core.measure import UPTIME, after_hit, average, change, combined, gains, legend, percent, problems, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
 from poe2.trade import report as pages
 from poe2.trade.market import Market, MarketError
 
-PARTS = ("polish", "passives", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots")  # the slots are for runes
+PARTS = ("polish", "passives", "sockets", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots")  # the slots are for runes
 FOUND_FOR = 24 * 3600  # seconds a found upgrade is still worth naming
 
 
@@ -48,17 +48,17 @@ def _augments(engine, xml, known, budget, asked, slots):
     found = []
     for slot in slots:
         try:
-            sockets, rows = augments.rank(engine, xml, slot, asked["conditions"])
+            filled, rows = augments.rank(engine, xml, slot, asked["conditions"])
         except Exception as error:  # an empty slot or an item without sockets
             if "socket" in str(error) or "nothing is worn" in str(error):
                 continue
             raise
-        for socket in sorted({r["socket"] for r in rows if augments.EXTRA not in sockets[r["socket"] - 1]}):
+        for socket in sorted({r["socket"] for r in rows if augments.EXTRA not in filled[r["socket"] - 1]}):
             fits = [r for r in rows if r["socket"] == socket and not r["broken"] and known.get(r["name"].lower(), budget + 1) <= budget]
             for row in sorted(fits, key=lambda r: -r["score"])[:1]:
                 found.append({"kind": "augment", "name": row["name"], "score": row["score"], "damage": sum(row["dps"]) / len(row["dps"]),
                               "ehp": row["ehp"], "price": known[row["name"].lower()], "how": "%s socket %d, in place of %s" % (
-                                  augments.SLOTS[slot], socket, sockets[socket - 1]),
+                                  augments.SLOTS[slot], socket, filled[socket - 1]),
                               "step": ("augment", augments.SLOTS[slot], "%d %s" % (socket, row["name"]))})
     return found
 
@@ -76,8 +76,12 @@ def _polish(engine, xml, known, budget, asked):
     return [dict(r, how="; ".join([r["how"]] + ["CAREFUL: " + c for c in r["cautions"]])) for r in polish.best(rows)]
 
 
+def _sockets(engine, xml, known, budget, asked):
+    return [sockets.offer(row) for row in sockets.rank(engine, xml, asked["conditions"], asked["sometimes"], asked["uptime"])[:3]]
+
+
 def part(name, engine, xml, known, budget, asked):
-    run = {"passives": _passives, "instill": _instill, "gems": _gems, "polish": _polish}.get(name)
+    run = {"passives": _passives, "instill": _instill, "gems": _gems, "polish": _polish, "sockets": _sockets}.get(name)
     rows = run(engine, xml, known, budget, asked) if run else _augments(engine, xml, known, budget, asked, (name,))
     return [r for r in rows if r["score"] > 0.3]
 
@@ -176,6 +180,8 @@ def report(rows, steps, measured, asked, budget, damage_first=False):
             spent += step["price"]
             lines.append("  %s | ~%.0f ex in total | damage %s, EHP %+.1f%%%s" % (
                 step["name"], spent, percent(damage), ehp, " | BREAKS: " + ", ".join(broken) if broken else ""))
+    if any(r["kind"] == "socket" for r in rows):
+        lines.append("Jewel sockets are not in the total: they need a new point or a jewel you do not have, and the jewel is an example, not a listing.")
     if any(r["kind"] == "item" for r in rows):
         lines.append("Items are not in the total: check them with check_set. A new amulet loses the instilled notable and a new armour piece or "
                      "weapon its runes, so buy those first.")
