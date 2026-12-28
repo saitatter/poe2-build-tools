@@ -54,6 +54,7 @@
   `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
 ### Fixes
+- `spirit_options` shows each skill at the highest level the character's attributes allow, not only its level.
 - `craft_odds` counts resistances for EHP only up to 75%, so its odds are no longer too high for items with several resistances.
 - `what_next` drops steps that make the total worse when measured together.
 - `best_supports` no longer plans more sockets for skills granted by an item or the ascendancy, where Jeweller's Orbs do not work.

@@ -19,7 +19,11 @@ for _, gem in pairs(data.gems) do
       and e.skillTypes and e.skillTypes[SkillType.HasReservation] then
     local level
     for n = 1, 20 do
-      if e.levels[n] and (e.levels[n].levelRequirement or 0) <= build.characterLevel then level = n end
+      -- only a level the attributes allow: a gem that cannot be worn is no advice
+      local needs = e.levels[n] and (e.levels[n].levelRequirement or 0)
+      if needs and needs <= build.characterLevel and calcLib.getGemStatRequirement(needs, gem.reqStr, false) <= base.Str
+          and calcLib.getGemStatRequirement(needs, gem.reqDex, false) <= base.Dex
+          and calcLib.getGemStatRequirement(needs, gem.reqInt, false) <= base.Int then level = n end
     end
     local cost = level and e.levels[level].spiritReservationFlat
     if cost and cost > limit then

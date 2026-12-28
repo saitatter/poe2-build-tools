@@ -36,10 +36,10 @@ def value(engine, xml, spirit=None, conditions=""):
     silent = sorted((r for r in rows if r not in counted), key=lambda r: (r[2], r[3]))
     if silent:
         lines.append("No effect in PoB. That does not mean useless: triggers, explosions and conditional buffs are not in the DPS.")
-        lines += ["  %d spirit | %s | %s" % (cost, name, text) for _, _, cost, name, _, _, text in silent]
+        lines += ["  %d spirit | %s (level %d) | %s" % (cost, name, level, text) for _, _, cost, name, level, _, text in silent]
     if not rows and costs:
         lines.append("Nothing fits. Cheapest: %d spirit. Pass spirit=N to see what more would buy." % min(costs))
-    lines += ["Weapon and attribute requirements of the gems are not checked.", legend(conditions, "", 0)]
+    lines += ["Levels are the highest your level and attributes allow. Weapon requirements are not checked.", legend(conditions, "", 0)]
     return "\n".join(lines)
 
 
