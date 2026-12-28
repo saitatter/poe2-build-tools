@@ -54,6 +54,7 @@
   `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
 ### Fixes
+- `what_next` no longer lists found items that were compared with something you have replaced since, or that you wear by now.
 - Every comparison respects how many of a unique jewel may be worn: `best_set` and `check_set` could suggest two that are limited to one.
 - `find_upgrades` marks bows with reduced Projectile Range as broken, and `best_set` leaves them out: Path of Building counts nothing for it.
 - `spirit_options` shows each skill at the highest level the character's attributes allow, not only its level.

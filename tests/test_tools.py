@@ -100,6 +100,15 @@ check("worse mana is pointed out, better mana is not", "mana +0/s -> -25/s" in "
 check("a smaller largest hit is pointed out", "physical hit survived 75 -> 60" in "".join(measure.cautions(dict(row, physhit=60), row)))
 
 
+saved_rows = {"jewel": {"time": 1000, "build": "b", "rows": [{"broken": [], "ex": 5, "old": old + ", Diamond", "name": "New", "base": "Diamond",
+              "dps": [5], "ehp": 0, "slot": "Jewel 1", "runes": "", "link": ""} for old in ("Sold", "Kept")]}}
+real_load, what_next.pages.Market._load = what_next.pages.Market._load, staticmethod(lambda path: saved_rows)
+check("an upgrade over an item that was replaced is not offered",
+      [r["how"] for r in what_next.listed("b", 10, 1000, b"worn: Kept")] == ["Jewel 1, in place of Kept, Diamond | "])
+check("an item that is worn by now is not offered again", what_next.listed("b", 10, 1000, b"worn: Kept, New") == [])
+what_next.pages.Market._load = staticmethod(real_load)
+
+
 class Hit:
     """A passive with 100% more EHP while not hit recently and 30% less after a hit; another one always gives 10%."""
     def run(self, script, xml, args):

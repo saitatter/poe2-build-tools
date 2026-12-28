@@ -94,14 +94,17 @@ def parts(path, known, budget, asked):
         return [row for rows in pool.map(one, PARTS) for row in rows]
 
 
-def listed(name, budget, now=None):
-    """The upgrades of the last searches for this build that the budget allows."""
+def listed(name, budget, now=None, xml=None):
+    """The upgrades of the last searches for this build that the budget allows. xml: the build, to leave out what was measured
+    against an item that is no longer in it."""
     found = []
     for slot, kept in pages.Market._load(pages.ROWS).items():
         if (now or time.time()) - kept["time"] > FOUND_FOR or name not in (kept["build"], "working"):
             continue
         for row in kept["rows"]:
-            if not row["broken"] and row["ex"] <= budget:
+            # what it was compared with is gone, or the item itself (or the same unique, usually limited to one) is worn by now
+            replaced = xml is not None and (row["old"].split(",")[0].encode("utf-8") not in xml or row["name"].encode("utf-8") in xml)
+            if not row["broken"] and not replaced and row["ex"] <= budget:
                 damage = sum(row["dps"]) / len(row["dps"])
                 found.append({"kind": "item", "name": "%s, %s" % (row["name"], row["base"]), "score": damage + config.EHP_WEIGHT * row["ehp"],
                               "damage": damage, "ehp": row["ehp"], "price": row["ex"], "step": None, "how": "%s, in place of %s%s | %s" % (
@@ -192,7 +195,7 @@ def value(engine, name, market, budget=None, conditions="", sometimes="", uptime
     rows = parts(path, known, budget, asked)
     xml = builds.load(path)
     steps, measured = settle(choose(rows, budget, damage_first), lambda some: together(engine, xml, some, asked), damage_first)
-    return report(rows + listed(name or config.BUILD, budget), steps, measured, asked, budget, damage_first)
+    return report(rows + listed(name or config.BUILD, budget, xml=xml), steps, measured, asked, budget, damage_first)
 
 
 def main():
