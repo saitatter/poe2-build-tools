@@ -6,16 +6,7 @@ prepare()
 local slot = assert(build.itemsTab.slots[ARGS.slot or ""], "unknown slot: " .. tostring(ARGS.slot))
 local item = assert(build.itemsTab.items[slot.selItemId], "nothing is worn in " .. ARGS.slot)
 assert((item.itemSocketCount or 0) > 0, item.name .. " has no augment socket")
-local base, specific = item:GetSocketedAugmentTypes()
-
-local function effect(rune)
-  local lines, level, limited = {}, 0, false
-  for _, kind in ipairs(base == specific and { base } or { base, specific }) do
-    for _, line in ipairs(rune and rune[kind] or {}) do lines[#lines + 1] = line end
-    if rune and rune[kind] then level, limited = math.max(level, rune[kind].levelReq or 0), limited or rune[kind].limit end
-  end
-  return lines, level, limited
-end
+local function effect(rune) return augmentEffect(item, rune) end
 -- an augment "limited to 1" that is worn elsewhere cannot be used again
 local worn = {}
 for _, name in ipairs(itemSlots()) do

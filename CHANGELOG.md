@@ -64,6 +64,8 @@
 - `augment_value` also judges the sockets of an item to buy, counts augments you own as free and names the best for its price; `what_next` picks by price too.
 - The Expedition planner has a new look, sliders that fade its lines, numbers and icon frames, and plans in about 2 seconds instead of 7.
 - `stats` warns about skills that cannot be used while riding a Rhoa, flasks that cost life and skills that use up the Runic Ward.
+- `find_upgrades` compares the best listings and the worn item in their final form: with quality, catalysts, runes, the instilled notable and
+  runeforging that pay for themselves, the total price, and the odds of a bone or the Reforging Bench.
 - `import_character` says how much damage and EHP the changes gave or cost and which change did it, with a warning when one made the build worse.
 - `skills` compares all skills of the build on a boss and a normal enemy, with cost, reach and what PoB leaves out.
 - `weak_spots` says why the character dies, worst first with a fix, and which numbers are wasted.

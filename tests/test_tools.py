@@ -8,7 +8,7 @@ from poe2.character import (augments, effects, gems, instills, passives, pob_syn
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
-from poe2.trade import combos, listings, price_item, report, sales
+from poe2.trade import combos, finish, listings, price_item, report, sales
 from poe2.trade.market import CATEGORIES
 
 failures = []
@@ -661,6 +661,17 @@ rows = skills.read("\n".join([line % (1, "", "Shot", "", "3000", "0", "0", "1", 
 text = skills.report(rows, rows, 300, 40)
 check("the best skill for one target is said", "use Shot: 3.0 times the damage of Arrow" in text and "not all calculated: Volley" in text)
 check("mana that runs out is shown for skills used by hand", "empty after 5 s of use" in text and "Arrow in Mirage | no mana" in text)
+
+# items in their final form
+owners = [({"item": {}}, price, "") for price in (6000, 60, 60)] + [({"item": {}}, 60, "a rune")]
+plain = {"dps": [100.0], "ehp": 100.0, "fire": 75, "cold": 75, "lightning": 75, "short": 0}
+results = {(0, "Helmet"): plain, (1, "Helmet"): dict(plain, dps=[120.0]), (2, "Helmet"): dict(plain, dps=[110.0]), (3, "Helmet"): dict(plain, dps=[90.0]),
+           (4, "Helmet"): dict(plain, dps=[130.0])}
+check("the strongest and the best for its price are finished, not a version with runes", finish.promising(results, owners, "Helmet", 2) == [1, 2])
+row = lambda score, total, broken=(): {"score": score, "total": total, "broken": list(broken)}
+rows = [row(5, 50), row(4, 60), row(3, 70), row(2, 80), row(20, 900), row(30, 2000), row(40, 10, ["x"])]
+check("the budget holds for the finished item", [r["score"] for r in finish.pick(rows, 1000)] == [5, 4, 3, 20])
+check("nothing is offered that the finished worn item beats", finish.pick([row(0.4, 5)], 1000) == [])
 
 # supports in a skill that holds others
 measured = lambda kind, name, damage, own, **more: dict({"kind": kind, "name": name, "colour": "2", "lineage": False, "hidden": False, "damage": damage, "own": own,

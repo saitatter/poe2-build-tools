@@ -8,8 +8,9 @@ sys.path.insert(0, ROOT)
 from poe2.core import config
 config.SKILLS, config.DISABLED, config.EHP_WEIGHT = ["Lightning Arrow", "Bow Shot"], "", 0.5
 from poe2.character import effects, skills, supports, weak_spots
-from poe2.core.measure import boss
+from poe2.core.measure import boss, gains, measure
 from poe2.core.pob_engine import Engine
+from poe2.trade import finish
 
 failures = []
 
@@ -96,6 +97,28 @@ check("a change that lowers the damage is blamed", "WARNING" in text and "Mirage
 check("a weaker helmet shows as less EHP", re.search(r"EHP -\d[\d.]*% \| Helmet", text) is not None)
 check("the same build has no changes", effects.report(engine, plain, plain) == "")
 
+# items in their final form
+prices = {"armourer's scrap": 0.1, "greater body rune": 1.0, "greater desert rune": 1.0, "countess seske's rune of archery": 20.0, "greater iron rune": 1.0,
+          "carapace catalyst": 1.0, "esh's catalyst": 1.0}
+bare = "Rarity: RARE\nNew Hat\nTrapper Hood\nItem Level: 82\nQuality: 0\n%sImplicits: 0\n+110 to maximum Life\n+30%% to Fire Resistance%s"
+sockets = "Sockets: S S\nRune: None\nRune: None\n"
+done = finish.finished(engine, plain, "Helmet", [bare % (sockets, ""), bare % (sockets, "\nCorrupted")], prices)
+check("the worn item is finished too", 0 in done and "20% quality" in done[0]["done"])
+check("both sockets of a new item are filled", len([d for d in done[1]["done"] if "Rune" in d]) == 2 and done[1]["text"].count("Rune: Greater") == 2)
+check("what was done is paid for", abs(done[1]["spent"] - 4) < 0.01)
+silent = finish.finished(engine, plain, "Helmet", [bare % ("Sockets: S\nRune: Greater Storm Rune\n", "")], prices)[1]["done"]
+check("an old augment with a value is replaced without a warning", any("in place of" in d for d in silent) and not any("CHECK" in d for d in silent))
+gloves = "Rarity: RARE\nNew Grip\nEngraved Bracers\nItem Level: 82\nQuality: 20\nSockets: S\nRune: Thane Grannell's Rune of Mastery\nImplicits: 0\n+90 to maximum Life"
+silent = finish.finished(engine, plain, "Gloves", [gloves], prices)[1]["done"]
+check("its text has to be checked first", any("Thane Grannell" in d and "CHECK" in d for d in silent))
+check("a corrupted item stays as it is", done[2]["done"] == [] and done[2]["spent"] == 0)
+results, _ = measure(engine, plain, [done[1]["text"], done[2]["text"]], "Helmet")
+check("the finished text keeps what was done", gains(results[1, "Helmet"], results[2, "Helmet"])[2] > 1)
+bow = "Rarity: RARE\nNew Bow\nWarmonger Bow\nItem Level: 82\nQuality: 20\nSockets: S\nRune: Greater Iron Rune\nImplicits: 0\n150% increased Physical Damage"
+done = finish.finished(engine, plain, "Weapon 1", [bow], prices)
+check("an extra arrow that PoB does not count stays, also on the new bow", "Countess Seske" in done[0]["text"] and "Countess Seske" in done[1]["text"])
+done = finish.finished(engine, plain, "Weapon 1", [bow], prices, spend=5)
+check("nothing is bought over the limit, and the missing arrow is said", done[1]["spent"] <= 5 and any("WITHOUT the extra arrow" in d for d in done[1]["done"]))
 check("the build is as before", engine.run("numbers.lua", plain, boss("Bow Shot")) == engine.run("numbers.lua", build(), boss("Bow Shot")))
 
 print("\n%d failure(s)" % len(failures))

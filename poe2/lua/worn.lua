@@ -1,9 +1,17 @@
--- The worn Rare items as text, one line per modifier with what it is in brackets, the way crafting.study() reads an item. ARGS: none
--- Lines: "=====" slot, then the text. A corrupted item ends with the line "Corrupted".
+-- The worn Rare items as text, one line per modifier with what it is in brackets, the way crafting.study() reads an item.
+-- ARGS: [items=<file, texts separated by \30>: these instead of the worn ones]   Lines: "=====" slot or number, then the text. A corrupted item ends with the line "Corrupted".
 prepare()
-for _, name in ipairs(itemSlots()) do
-  local place = build.itemsTab.slots[name]
-  local item = place and build.itemsTab.items[place.selItemId]
+local items = {}
+if ARGS.items then
+  for n, raw in ipairs(readItems(ARGS.items)) do items[#items + 1] = { tostring(n), (new("Item"):Item(raw)) } end
+else
+  for _, name in ipairs(itemSlots()) do
+    local place = build.itemsTab.slots[name]
+    items[#items + 1] = { name, place and build.itemsTab.items[place.selItemId] }
+  end
+end
+for _, entry in ipairs(items) do
+  local name, item = entry[1], entry[2]
   if item and item.rarity == "RARE" and item.base then
     out("=====" .. name)
     out("Rarity: Rare\n" .. item.title .. "\n" .. item.baseName .. "\n--------\nItem Level: " .. (item.itemLevel or 0))

@@ -216,6 +216,17 @@ function finish(item)
   item:BuildAndParseRaw()
 end
 
+-- what a rune, soul core or idol does in this item: its lines, the level it needs and whether only one can be worn. No lines: it does not fit
+function augmentEffect(item, rune)
+  local base, specific = item:GetSocketedAugmentTypes()
+  local lines, level, limited = {}, 0, false
+  for _, kind in ipairs(base == specific and { base } or { base, specific }) do
+    for _, line in ipairs(rune and rune[kind] or {}) do lines[#lines + 1] = line end
+    if rune and rune[kind] then level, limited = math.max(level, rune[kind].levelReq or 0), limited or rune[kind].limit end
+  end
+  return lines, level, limited
+end
+
 -- in the order of PoB's own list, which an item stores by number
 CATALYSTS = { "Flesh", "Neural", "Carapace", "Uul-Netol's", "Xoph's", "Tul's", "Esh's", "Chayula's", "Reaver", "Sibilant", "Skittering",
   "Adaptive", "Necrotic" }
@@ -417,7 +428,7 @@ class PobError(Exception):
 # Scripts that only calculate: the same build, arguments and PoB give the same answer, so it is kept for a few days. Never add one
 # that writes a file, reads the network or logs in.
 PURE = {name + ".lua" for name in ("affinities", "augments", "bases", "campaign", "combos", "conditions", "corruption", "craft", "craft_measure", "gems", "instills", "item",
-                                   "nodes", "notables", "pairs", "polish", "requirements", "set", "sockets", "spirit", "skills", "stats", "supports", "meta", "weak", "numbers", "together", "triage", "uniques", "upgrades", "worn")}
+                                   "nodes", "notables", "pairs", "polish", "requirements", "set", "sockets", "spirit", "skills", "stats", "supports", "meta", "weak", "numbers", "finish", "together", "triage", "uniques", "upgrades", "worn")}
 ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
 KEPT = 3 * 24 * 3600
 

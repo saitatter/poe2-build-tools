@@ -407,7 +407,8 @@ TOOLS = {
                                  "character": text_property("Character name, default " + config.CHARACTER)})),
     "find_upgrades": (find_upgrades, "Search the trade site for one slot, for the modifiers PoB finds best on this character, "
                       "equip every listing found in PoB and return the best per price step, with links. Keeps "
-                      "resistances, attributes, spirit, speed and charms. "
+                      "resistances, attributes, spirit, speed and charms. Then compares the best ones and the worn item IN FINAL FORM: with quality, "
+                      "catalysts, runes, the instilled notable and runeforging, their price included, and the odds of a bone or reforging. "
                       "For rings it also tries two at once. Flasks and charms are listed, not ranked. "
                       "Read-only. Takes 1-5 minutes (paced requests); listings under 30 min old are reused.",
                       schema({"slot": text_property("Kind of item: " + ", ".join(KINDS) + "; or the name of any base. Not needed with base"),

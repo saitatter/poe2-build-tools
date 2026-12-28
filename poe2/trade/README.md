@@ -7,6 +7,7 @@ Read-only: nothing here buys, lists or sends messages.
 | `market.py` | `prices` | requests, rate limits, poe.ninja prices, trade site modifier ids |
 | `listings.py` | | runs searches, makes links, turns a listing into text PoB can read |
 | `find_upgrades.py` | `find_upgrades` | searches one kind of item or base and equips every listing in PoB; tries rings in pairs |
+| `finish.py` | | listings and the worn item in their final form for `find_upgrades`: quality, catalysts, runes, instilled notable, runeforging |
 | `kinds.py` | | every kind of item with its slots and categories, and which kind a base is |
 | `searches.py` | | the queries sent for a kind of item |
 | `uniques.py` | | uniques for `find_upgrades`: measured in PoB first, in every variant, then the best are searched |

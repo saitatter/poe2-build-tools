@@ -150,6 +150,8 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 - First choice: `find_upgrades` (MCP) or `python -m poe2.trade.find_upgrades SLOT... [--budgets 20,150,1000] [--replay] [--fresh]`. PoB measures
   what each modifier is worth on the live build, the site is searched for the best of them, every listing is equipped in PoB.
   Refresh the build first (`import_character`). Tries resistance runes in empty sockets; checks charm slots and speed. Listings under 30 min old are reused.
+  The part IN FINAL FORM compares the best listings and the worn item after quality, catalysts, runes, the instilled notable and runeforging:
+  recommend from that part, with the total price and what to do after buying. Bones and reforging are given as odds and are not counted.
   Several slots in one command end with a summary of what to buy first. Do not run two searches at once.
 - League, character, build, skills and budgets live in `config.json`.
 - `find_upgrades` measures every unique PoB knows for the slot (middle rolls, best variant) and searches the best two that break nothing. The others are

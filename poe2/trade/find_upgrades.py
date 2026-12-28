@@ -18,7 +18,7 @@ import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
 
 from poe2.core import builds, config, pob_engine
-from poe2.trade import flasks, report, uniques
+from poe2.trade import finish, flasks, report, uniques
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
 from poe2.trade.listings import drawbacks, item_link, mods, pob_text, query_link, search, summary
 from poe2.trade.market import Market, MarketError, RateLimited, ROOT
@@ -382,6 +382,20 @@ def unranked(market, name, budgets, level, options, why):
     return "\n".join(lines)
 
 
+def final_form(engine, xml, market, name, results, owners, budget):
+    """The comparison of finish.py, for the kinds of items that can be improved after buying. Rings: in the slot that gains more."""
+    if name in ("jewel", "quiver", "belt") or not owners:
+        return []
+    old = {slot for index, slot in results if not index}
+    slot = max(sorted(old), key=lambda s: max((gains(new, results[0, s])[2] for (index, place), new in results.items() if index and place == s), default=-1e9))
+    try:
+        known = market.ninja()
+        wanted = finish.notables(engine, xml, known) if name == "amulet" else None
+        return finish.report(engine, xml, market, slot, results, owners, known, budget, wanted)
+    except (MarketError, pob_engine.PobError) as error:  # the list above is still good without it
+        return ["\nThe final form of the items could not be compared: %s" % error]
+
+
 def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
     """(report, [(price, score, slot, item name)] of the results shown that break nothing)."""
     if options and options.get("base"):
@@ -495,6 +509,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                     lines.append("  %s: ~%.0f ex | %s, %s | %s" % (slot, cost, entry["item"].get("name") or "-", entry["item"]["typeLine"], "; ".join(
                         m for f in ("implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods") for m in mods(entry["item"], f))))
                     lines.append("    " + item_link(market, entry))
+    lines += final_form(engine, xml, market, name, results, owners, budgets[-1])
     lines += left_out(refused.values(), flawed, {owners[r[2] - 1][0]["id"] for r in chosen}, owners, market)
     lines.append("\nPoB numbers against a Pinnacle boss with %s off; use them to compare, not as real damage." % (
         config.DISABLED or "nothing"))
