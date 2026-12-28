@@ -62,6 +62,8 @@
 - `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 
 ### Fixes
+- `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,
+  which it did not know.
 - `triage_items` goes on with the items that have no price yet when it is called again, instead of starting over with the same ones.
 - `sell_plan` and `craft_odds` no longer read an item as having more prefixes or suffixes than it can have.
 - An item list that gives the size of each item keeps two equal items side by side apart.

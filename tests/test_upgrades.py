@@ -73,7 +73,7 @@ check("of two rings the one giving less resistance sets the minimum", fu.least_n
 jewels = searches.queries("jewel", [SPEED, PROJ, CRIT, ("x", "explicit.weak", 0.1, 0.2)], needs, 81, [20, 150, 1000])
 check("jewels need three useful modifiers of any size", jewels[0][1]["stats"][1]["value"] == {"min": 3}
       and jewels[0][1]["stats"][1]["filters"] == [{"id": i} for i in ("explicit.speed", "explicit.proj", "explicit.crit")])
-check("jewels take five searches", len(jewels) == 5)
+check("jewels take six searches, the last one for the cheapest good ones", len(jewels) == 6 and jewels[-1][2] == {"price": "asc"})
 
 full = [("+2 to Level of all Projectile Skills", "explicit.level", 5.2, 10.4)] + [
     ("m%d" % n, "explicit.m%d" % n, 0.1, 1.0) for n in range(60)]
@@ -270,6 +270,24 @@ option = uniques.queries(shop, [dict(rows[0], own=["Grants X"])], 80, 500)[0][1]
 check("a modifier with choices is sent with its whole id", option["stats"][0]["filters"] == [{"id": "explicit.a|7"}])
 group = uniques.queries(shop, [dict(rows[0], choices=["Grants X", "Gain Z"])], 80, 500)[0][1]["stats"][0]
 check("any good variant is found, not only the best one", group["type"] == "count" and group["value"] == {"min": 1} and len(group["filters"]) == 2)
+
+
+class Passives:
+    """Answers notables.lua: Good loses its EHP after a hit, Rare has no id on the site."""
+    def run(self, script, xml, args):
+        rows = [("1", "Mark", 110, 100), ("2", "Good", 100, 100 if "BeenHit" in str(args) else 130), ("3", "Weak", 101, 100), ("4", "Power", 107, 100), ("5", "Rare", 150, 100)]
+        return "\n".join(["base\t100\t100\t0\t0"] + ["node\t%s\t%s\t%s\t%s\t0\t0" % r for r in rows])
+
+
+class Known5:
+    has_stat = staticmethod(lambda stat: stat != uniques.ALLOCATES + "5")
+
+
+mega = uniques.with_megalomaniac([dict(rows[0], title="Megalomaniac", score=5.0)], Passives(), b"", Known5())[0]
+check("Megalomaniac is searched by the passives that are worth most", mega["stats"] == [uniques.ALLOCATES + n for n in "14"] and round(mega["score"]) == 10)
+group = uniques.queries(shop, [mega], 80, 500)[0][1]["stats"][0]
+check("any of them will do", group["type"] == "count" and group["value"] == {"min": 1} and [f["id"] for f in group["filters"]] == mega["stats"])
+check("a worn Megalomaniac is not looked for", uniques.with_megalomaniac([rows[0]], None, b"", None) == [rows[0]])
 check("no rare is searched by a modifier of uniques", searches.overlooked("belt", [("Legacy", "explicit.a|7", 1.0, 9.0)], [("life", "explicit.b", 1.0, 5.0)], {"res": 0}, 80, 50) == [])
 check("a unique that breaks something is named but not searched", uniques.queries(shop, [dict(rows[0], broken=["x"])], 80, 500) == []
       and "BREAKS: x" in "".join(uniques.report([dict(rows[0], broken=["x"])])))

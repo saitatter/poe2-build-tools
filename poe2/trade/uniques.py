@@ -2,11 +2,42 @@
 import re
 
 from poe2.core import config
-from poe2.core.measure import FIELDS, after_hit, boss, gains, numbers, problems
+from poe2.core.measure import FIELDS, after_hit, boss, gains, numbers, problems, tables
 from poe2.trade.kinds import KINDS
 
 SEARCHED = 2  # uniques looked up on the trade site per search
 CLOSE = 0.8  # variants worth this share of the best one are searched too; weaker ones are cheaper and would fill the results
+ALLOCATES = "enchant.stat_2954116742|"  # a jewel that allocates a passive: this and the number of the passive
+ASKED = 10  # passives in one search: without a login the site refuses more than about 14
+
+
+def megalomaniac(engine, xml, market):
+    """The row of shortlist() for Megalomaniac, which PoB cannot rank: its passives are among a thousand, and which two (or three) a copy
+    has decides everything. The notables are measured one by one and the best ones are searched for. None when none is worth it."""
+    first = config.SKILLS[:1]
+    base, *lines = tables(engine, xml, "notables.lua", skills=first)[0][0]
+    share = lambda line, old, at: (float(line[at + 2]) / float(old[at]) - 1) * 100 if float(old[at]) else 0.0
+    value = lambda damage, ehp: damage + config.EHP_WEIGHT * ehp
+    rows = [(line[1], line[2], share(line, base, 1), share(line, base, 2)) for line in lines if market.has_stat(ALLOCATES + line[1])]
+    top = sorted(rows, key=lambda r: -value(*r[2:]))[:3 * ASKED]
+    if not top:
+        return None
+    hit_base, *hit = after_hit(engine, xml, "notables.lua", only=",".join(r[0] for r in top))
+    lasts = {line[1]: share(line, hit_base, 2) for line in hit}  # only the EHP that is left after a hit counts
+    top = sorted(((value(damage, min(ehp, lasts[number])), number, name, damage, min(ehp, lasts[number])) for number, name, damage, ehp in top), reverse=True)
+    score, _, name, damage, ehp = top[0]
+    good = [row for row in top if row[0] >= max(2, score / 2)][:ASKED]
+    return good and {"title": "Megalomaniac", "base": "Diamond", "variant": "Allocates " + name, "own": [], "slot": "a jewel socket", "score": score,
+                     "damage": damage, "ehp": ehp, "broken": [], "unread": 0, "stats": [ALLOCATES + number for _, number, _, _, _ in good],
+                     "choices": ["Allocates " + row[2] for row in good]} or None
+
+
+def with_megalomaniac(rows, engine, xml, market):
+    """rows from shortlist() with the passives of Megalomaniac looked at one by one; unchanged when it is not among them (worn)."""
+    if not any(r["title"] == "Megalomaniac" for r in rows):
+        return rows
+    better = megalomaniac(engine, xml, market)
+    return sorted([r for r in rows if r["title"] != "Megalomaniac"] + ([better] if better else []), key=lambda r: -r["score"])
 
 
 def shortlist(engine, xml, name, level):
@@ -56,7 +87,8 @@ def queries(market, rows, level, budget):
         # a roll is written as a range: its lowest value finds the modifier; a modifier that is one choice of a list has the
         # id "stat|choice", which has to be sent whole: as a value, {"option": choice}, the site accepts it and finds nothing
         ids, _ = market.filters({"class": "", "mods": [re.sub(r"\((\d+(?:\.\d+)?)-\d+(?:\.\d+)?\)", r"\1", m) for m in wanted]})
-        stats = [{"id": stat} for stat, _ in ids]
+        stats = [{"id": stat} for stat in row.get("stats") or [i for i, _ in ids]]
+        several = several or bool(row.get("stats"))
         group = {"type": "count", "value": {"min": 1}, "filters": stats} if several else {"type": "and", "filters": stats}
         found.append(("unique %s%s up to %d ex" % (
             row["title"], " (any of %d good variants)" % len(stats) if several else " (%s)" % row["variant"] if stats else "", budget), {

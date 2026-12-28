@@ -50,7 +50,8 @@ MODS = {
     "jewel": ["15% increased Attack Damage", "12% increased Elemental Damage", "12% increased Lightning Damage",
               "4% increased Attack Speed", "4% increased Attack Speed with Bows", "15% increased Damage with Bows",
               "12% increased Projectile Damage", "12% increased Critical Hit Chance",
-              "15% increased Critical Damage Bonus", "2% increased maximum Life", "15% increased Evasion Rating"],
+              "15% increased Critical Damage Bonus", "2% increased maximum Life", "15% increased Evasion Rating",
+              "Companions deal 15% increased Damage", "15% increased Damage with Hits against Rare and Unique Enemies"],
 }
 REUSE_MINUTES = 30
 PATIENCE = 3600  # seconds the command line may wait for rate limits, in total
@@ -248,7 +249,12 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                 print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
     failed = []
-    special = [] if options else uniques.worth_it(uniques.shortlist(engine, xml, name, level))
+    special = [] if options else uniques.shortlist(engine, xml, name, level)
+    if name == "jewel":
+        special = uniques.with_megalomaniac(special, engine, xml, market)
+        # PoB's table for searches lacks some modifiers, for example the damage of companions
+        full = sorted(full + [w for w in weighted if w[1] not in {f[1] for f in full}], key=lambda w: -w[3])
+    special = uniques.worth_it(special)
     lines += [] if options else uniques.report(special)
     link = full and query_link(market, weighted_query(name, full, worn, needs, level, budgets[-1]), {"statgroup.0": "desc"})
     own = rare_only(weapon_queries(name, full, in_hand, level, budgets, market.has_stat)) if attack else queries(name, weighted, needs, level, budgets)
@@ -259,6 +265,8 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                  for b in sorted({budgets[0], budgets[-1]})]
         if attack:
             asked = rare_only(asked[-1:] + [q for q in own if q[2] == {"dps": "desc"}])
+        elif name == "jewel":  # the sum also counts modifiers that need others to do anything, so plain good jewels are asked for too
+            asked += [q for q in own if q[2] == {"price": "asc"}]
         listings = search(market, restrict(asked, options, market, KINDS[name].item_class, wide=False) + known, Log, failed, most=20)
         if not listings:
             lines.append("Nothing found with the login, searching without it")

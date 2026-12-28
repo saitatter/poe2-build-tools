@@ -153,7 +153,7 @@ def jewel_queries(weighted, level, budgets):
     found = [("3 good modifiers up to %d ex" % b, query(b), {"price": "desc"}) for b in budgets]
     found += [("best %s up to %d ex" % (re.sub(r"^\S*\d\S* ", "", top[0]), b), query(b, [top[1]]), {"stat." + top[1]: "desc"})
               for b in budgets[:2]]
-    return found
+    return found + [("cheapest with 3 good modifiers", query(budgets[-1]), {"price": "asc"})]
 
 
 def restrict(found, options, market, item_class, wide=True):
