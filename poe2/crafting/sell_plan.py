@@ -1,12 +1,13 @@
 """Sell an item as it is, or improve it cheaply first? Every step is judged by what buyers pay, not by the own build.
 
 Usage: python -m poe2.crafting.sell_plan ITEM.txt [--max-cost 100] [--price EX] [--refresh 4]
-ITEM.txt holds the text of a Rare or Magic item (Ctrl+Alt+C in the game). Read-only.
+ITEM.txt holds the text of a Rare, Magic or Normal item (Ctrl+Alt+C in the game). Read-only.
 
 The item is worth the best paid combination of modifiers it has (trade/combos.py), or what similar items are listed for
 (trade/price_item.py), whichever is more. Steps (orbs, omens, essences, bones) are simulated with the spawn weights of
 craftofexile.com, the same ones craft_odds uses, and every result is priced in the same way. A result that matches no
-combination counts as no better than before, so the profit is estimated low rather than high.
+combination counts as no better than before, so the profit is estimated low rather than high. A Normal item is sold to people
+who craft on it themselves: once it has modifiers only a paid combination brings anything.
 """
 import argparse, collections, re
 
@@ -29,8 +30,9 @@ def load(engine, xml, market, text):
     """The item, its modifiers and everything that can be added to it, without any measuring in PoB."""
     parsed, text = parse(text), one_by_one(text)
     kind = parsed["class"]
-    if parsed["rarity"] not in ("Rare", "Magic"):
-        raise ValueError("only Rare and Magic items can be planned; for a Unique use price_item")
+    if parsed["rarity"] not in ("Rare", "Magic", "Normal"):
+        raise ValueError("only Rare, Magic and Normal items can be planned; for a Unique use price_item")
+    text = re.sub(r"^Exceptional (?=%s$)" % re.escape(parsed["base"]), "", text, flags=re.M)  # not part of the base's name in PoB
     if parsed["corrupted"] or re.search(r"^(Mirrored|Sanctified)$", text, re.M):
         raise ValueError("this item cannot be changed any more (corrupted, mirrored or sanctified): use price_item")
     if kind not in CATEGORIES:
@@ -61,11 +63,12 @@ def load(engine, xml, market, text):
     if not pool:
         raise ValueError("craftofexile.com has no spawn weights that match " + base)
     extra = [(e[4], Mod(e[0], e[1], int(e[2]), 0, tuple(middle(e[3]).split("\x1f")), (), False, "crafted")) for e in rows("essence")]
+    first = [(e[4], Mod(e[0], e[1], int(e[2]), 0, tuple(middle(e[3]).split("\x1f")), (), False, "crafted")) for e in rows("upgrade") if int(e[2]) <= level]
     plain = {template(a[3]): a[1] for a in affixes if a[4] == "roll"}
     hidden = [(d[4], Mod(d[0], plain.get(template(d[3].split("\x1f")[0]), d[1]), int(d[2]), 1, tuple(middle(d[3]).split("\x1f")), (), False, "desecrated"))
               for d in rows("desecrated") if int(d[2]) <= level]
     return {"kind": kind, "title": parsed["title"], "rarity": parsed["rarity"], "class": type_, "level": level, "limit": limit, "mods": own, "pool": pool,
-            "essences": extra, "desecrated": hidden, "values": base_values(text),
+            "essences": extra, "rising": first, "desecrated": hidden, "values": base_values(text),
             "fixed": [line for line in text.splitlines() if FIXED.search(line.strip())], "notes": notes}
 
 
@@ -91,7 +94,8 @@ class Buyers:
                 hope = max(hope, worth * (sum(parts) / len(parts)) ** 3)
                 if min(parts) >= 1 and worth > price:
                     price, best = worth, combo
-            if self.own <= key and self.now >= price:  # everything it had is still there
+            whole = self.own <= key if self.own else not key  # a blank item is worth its price only while it is blank
+            if whole and self.now >= price:  # everything it had is still there
                 price, best = self.now, None
             self.seen[key] = price, best, max(price, hope)
         return self.seen[key]
@@ -201,25 +205,57 @@ def search(steps, buyers, start, most):
     return tuple(p if p.net >= WORTH_IT else None for p in again) + (max(p.net for p in again),)
 
 
-def first_steps(item, known, most):
-    """A Magic item has to become Rare first: [(name, cost, minimum level)] of the Regal Orbs; nothing for a Rare."""
-    if item["rarity"] != "Magic":
-        return []
-    return [(name, known[name.lower()], minimum) for name, minimum in (("Regal Orb", 0), ("Greater Regal Orb", 35))
-            if known.get(name.lower()) is not None and known[name.lower()] <= most]
+GRADES = (("", 0, 0), ("Greater ", 44, 35), ("Perfect ", 70, 50))  # least modifier level of Transmutation and Augmentation, of Regal
+
+
+def first_steps(item, known, most, bench):
+    """(steps that make a Normal or Magic item Rare, number of modifiers it has while it is Magic). A Normal item gets both of its
+    Magic modifiers in one step, and a Magic item with one modifier the second: so the number tells whether it is Rare."""
+    own, steps = item["mods"], []
+    full = max(2, len(own))
+
+    def step(act, *names):
+        prices = [known.get(n.lower()) for n in names]
+        if None not in prices and sum(prices) <= most:
+            steps.append(craft_plan.Step(", then ".join(names), sum(prices), act))
+
+    def fill(least):
+        def act(mods):
+            while len(mods) < full:
+                sides = [s for s in craft_plan.SIDES if all(m.side != s for m in mods)]  # one prefix and one suffix
+                more = bench.add(mods, least, sides[0] if len(sides) == 1 else None)
+                if len(more) == len(mods):
+                    return None
+                mods = more
+            return mods
+        return lambda mods: act(mods) if len(mods) == len(own) < full else None
+
+    def with_essence(essence):
+        fits = lambda mods: len(mods) == full and bench.room(mods, essence.side) > 0 and all(m.group != essence.group for m in mods)
+        return lambda mods: mods + [essence] if fits(mods) else None
+    for grade, low, high in GRADES:
+        if len(own) < full:
+            step(fill(low), *([grade + "Orb of Transmutation"] if item["rarity"] == "Normal" else []) + [grade + "Orb of Augmentation"])
+        step(lambda mods, high=high: bench.add(mods, high) if len(mods) == full else None, grade + "Regal Orb")
+    if item["rarity"] == "Normal":
+        step(lambda mods: None if mods else bench.add(bench.add(bench.add(bench.add(mods)))), "Orb of Alchemy")
+    for name, essence in item.get("rising", ()):
+        step(with_essence(essence), name)
+    return steps, full
 
 
 def available(item, buyers, known, most):
     bench = Bench(item["pool"], item["limit"])
     tools = craft_plan.Steps(item, buyers, bench, known)
     steps = tools.every(most)
-    regal = [craft_plan.Step(name, cost, lambda mods, least=least: bench.add(mods, least) if len(mods) == len(item["mods"]) else None) for name, cost, least in first_steps(item, known, most)]
     if item["rarity"] == "Rare":
         return steps
+    first, full = first_steps(item, known, most, bench)
+    regal = [s for s in first if s.name == "Regal Orb"]
     # one step does both, because orbs for Rare items do nothing before the Regal Orb
     joined = lambda a, b: lambda mods: (lambda rare: rare and (b.act(rare) or rare))(a.act(mods))
-    return regal + [craft_plan.Step(a.name + ", then " + b.name, a.cost + b.cost, joined(a, b)) for a in regal[:1] for b in steps if "Exalted" in b.name] + [
-        craft_plan.Step(s.name, s.cost, lambda mods, s=s: s.act(mods) if len(mods) > len(item["mods"]) else None) for s in steps]
+    return first + [craft_plan.Step(a.name + ", then " + b.name, a.cost + b.cost, joined(a, b)) for a in regal for b in steps if "Exalted" in b.name] + [
+        craft_plan.Step(s.name, s.cost, lambda mods, s=s: s.act(mods) if len(mods) > full else None) for s in steps]
 
 
 def near(item, book):

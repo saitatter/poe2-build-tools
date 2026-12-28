@@ -6,8 +6,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, sockets, timeless, wear, weapon_sets, what_next
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan
-from poe2.items import items
-from poe2.trade import combos, listings, report
+from poe2.items import items, triage
+from poe2.trade import combos, listings, price_item, report
 from poe2.trade.market import CATEGORIES
 
 failures = []
@@ -501,6 +501,71 @@ known = {"regal orb": 1.0, "exalted orb": 1.0, "chaos orb": 1.0}
 steps = {s.name: s for s in sell_plan.available(magic, sell_plan.Buyers(magic, offers, 1), known, 100)}
 check("a Magic item becomes Rare before anything else", steps["Exalted Orb"].act(magic["mods"]) is None and len(steps["Regal Orb"].act(magic["mods"])) == 3
       and len(steps["Regal Orb, then Exalted Orb"].act(magic["mods"])) == 4 and steps["Regal Orb"].act(magic["mods"] + [junk]) is None)
+
+# blank items: Transmutation and Augmentation, then Regal
+blank = dict(belt, rarity="Normal", mods=[], pool=[life, fire, cold, junk], rising=[("Essence of Ice", cold)])
+blank["pool"] = [m._replace(weight=50) for m in blank["pool"]]
+known.update({"orb of transmutation": 0.25, "orb of augmentation": 0.25, "orb of alchemy": 1.0, "essence of ice": 2.0})
+buyers = sell_plan.Buyers(blank, offers, 30)
+check("a blank item loses its price once it has modifiers", buyers.price([]) == 30 and buyers.price([junk]) == 0 and buyers.price([life, fire, cold]) == 100)
+steps = {s.name: s for s in sell_plan.available(blank, buyers, known, 100)}
+two = steps["Orb of Transmutation, then Orb of Augmentation"].act([])
+check("a blank item becomes Magic with one prefix and one suffix", sorted(m.side for m in two) == ["Prefix", "Suffix"])
+check("and Rare only after that", steps["Exalted Orb"].act(two) is None and steps["Regal Orb"].act([]) is None and len(steps["Regal Orb"].act(two)) == 3
+      and steps["Regal Orb"].act(steps["Regal Orb"].act(two)) is None and len(steps["Exalted Orb"].act(steps["Regal Orb"].act(two))) == 4)
+check("an essence makes a Magic item Rare", steps["Essence of Ice"].act([life, fire])[-1] is cold and steps["Essence of Ice"].act([life, cold]) is None)
+check("a Magic item with one modifier gets the second first", len({s.name: s for s in sell_plan.available(
+    dict(blank, rarity="Magic", mods=[life]), buyers, known, 100)}["Orb of Augmentation"].act([life])) == 2)
+
+# bases sold to craft on
+SHOES = "Item Class: Boots\nRarity: Normal\nExceptional Quickslip Shoes\n--------\nQuality: +25% (augmented)\n--------\nSockets: S \n--------\nItem Level: 82"
+shoes = items.parse(SHOES)
+exact, loose = [q for _, q in price_item.blank_queries(shoes)]
+kinds = lambda q: q["filters"]["type_filters"]["filters"]
+check("an Exceptional base is compared with equal blank ones", shoes["base"] == exact["type"] == "Quickslip Shoes" and kinds(exact)["rarity"] == {"option": "normal"}
+      and (kinds(exact)["ilvl"], kinds(exact)["quality"], kinds(loose)["quality"]) == ({"min": 82}, {"min": 25}, {"min": 21}) and "equipment_filters" not in exact["filters"])
+check("sockets above the usual count", "equipment_filters" in price_item.blank_queries(items.parse(SHOES.replace("S ", "S S ")))[0][1]["filters"])
+LOCKED = ("Item Class: Bows\nRarity: Rare\nHorror Mark\nGemini Bow\n--------\nItem Level: 81\n--------\n{ Fractured Prefix Modifier \"Vapourising\" (Tier: 1) }\n"
+          "Adds 8(1-12) to 207(202-234) Lightning Damage\n{ Suffix Modifier \"of the Panther\" (Tier: 4) }\n+22(21-24) to Dexterity\n--------\nNote: ~price 2 chaos")
+locked = items.parse(LOCKED)
+check("the fractured modifier and the price note are read", locked["fractured"] == ["Adds 8 to 207 Lightning Damage"] and len(locked["mods"]) == 2 and locked["note"] == "~price 2 chaos")
+
+
+class BaseMarket(FakeMarket):
+    prices, asked = {}, 0
+
+    def filters(self, item):
+        return [("explicit.x", 100.0) for _ in item["mods"]], []
+
+    def has_stat(self, stat):
+        return stat == "fractured.x"
+
+    def gear(self, item):
+        return {"matches": 9, "how": "3 of 4 mods", "low": 4.0, "typical": 5.0}
+
+    def remembers(self, name):
+        return name in self.prices
+
+    def remember(self, name, load):
+        self.asked += 1
+        return self.prices.get(name) or load()
+
+    def ninja(self):
+        return known
+
+    def _rate(self, currency):
+        return {"exalted": 1.0, "chaos": 16.0, "divine": 300.0}.get(currency)
+
+
+check("an item is also searched by its fractured modifier", [q["stats"][0]["filters"] for _, q in price_item.fractured_queries(BaseMarket(), locked)]
+      == [[{"id": "fractured.x", "value": {"min": 90.0}}]] * 2 and price_item.fractured_queries(BaseMarket(), dict(locked, corrupted=True)) == [])
+seller = BaseMarket()
+found_as_base = {"matches": 40, "how": "blank or fractured base", "low": 300.0, "typical": 330.0}
+seller.prices = {price_item.base_key(locked): found_as_base, price_item.base_key(shoes): dict(found_as_base, typical=33.0)}
+verdict, why, worth = triage.judge(seller, locked, None, 2.0, True)
+check("the triage sells a fractured item as a base", (verdict, worth) == ("SELL", 330.0) and "1.1 div" in why)
+check("and a blank Exceptional one", triage.judge(seller, shoes, None, 2.0, True)[::2] == ("SELL", 33.0))
+check("the ones that are bought as bases are asked about first", sorted([items.parse(BELT % 30), locked], key=triage.urgency)[0] is locked)
 
 # speed: fewer runs for weak plans, answers kept
 Plan = collections.namedtuple("Plan", "steps value")

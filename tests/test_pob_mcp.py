@@ -187,6 +187,9 @@ def craft(first):
     check("a corrupted item cannot be improved for sale", error and "price_item" in text)
     text, error = tool("sell_plan", {"item": belt.replace("Belts", "Foci").replace("Heavy Belt", "Tasalian Focus"), "price": 5, "refresh": 0})
     check("an item the build cannot wear can still be sold", not error and "Foci" in text)
+    blank = "Item Class: Belts\nRarity: Normal\nExceptional Utility Belt\n--------\nItem Level: 82"
+    text, error = tool("sell_plan", {"item": blank, "price": 5, "refresh": 0})
+    check("a blank Exceptional item is planned too", not error and "Free places: 3 prefix, 3 suffix" in text and "list at ~5 ex" in text)
     text, error = tool("craft_odds", {"item": "Rarity: Normal\nGemini Bow\n--------\nItem Level: 82", "goal": -50})
     check("a Normal item is made Rare first", not error and "every plan first makes it Rare" in text)
     text, error = tool("best_set", {"budget": 100, "slots": ["nose"]})

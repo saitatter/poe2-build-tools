@@ -488,7 +488,7 @@ TOOLS = {
     "price_item": (price_item, "What people ask for an item like this one: same special modifiers, similar rolls, corrupted and not "
                    "corrupted apart. Up to three trade searches. Use this, not search_item, to price an item the user has.",
                    schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)")}, ["item"])),
-    "sell_plan": (sell_plan, "Before selling a Rare or Magic item: sell as it is, or improve it cheaply first? Simulates orbs, omens, essences "
+    "sell_plan": (sell_plan, "Before selling a Rare, Magic or Normal (blank) item: sell as it is, or improve it cheaply first? Simulates orbs, omens, essences "
                   "and bones, prices every result by what buyers pay for such combinations and gives the net profit, the risk and "
                   "when to stop. Up to 14 paced trade requests: can take 5 minutes.",
                   schema({"item": text_property("Item text, best the advanced copy (Ctrl+Alt+C)"),

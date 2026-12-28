@@ -441,11 +441,21 @@ class Market:
 
     def gear(self, item):
         """Estimate from the cheapest instant-buyout listings with similar modifiers."""
-        key = hashlib.sha1((self.league + item["text"]).encode("utf-8")).hexdigest()
-        cached = self.cache.get(key)
-        if cached and self._fresh(cached):
-            return cached["price"]
-        price = (item["rarity"] == "Unique" and self.unique(item)) or self._estimate(item)
+        return self.remember(item["text"], lambda: (item["rarity"] == "Unique" and self.unique(item)) or self._estimate(item))
+
+    def _key(self, name):
+        return hashlib.sha1((self.league + name).encode("utf-8")).hexdigest()
+
+    def remembers(self, name):
+        cached = self.cache.get(self._key(name))
+        return bool(cached and self._fresh(cached))
+
+    def remember(self, name, load):
+        """The price kept under this name, or the one load() finds, which is kept for some hours."""
+        key = self._key(name)
+        if self.remembers(name):
+            return self.cache[key]["price"]
+        price = load()
         self.cache = {k: v for k, v in self._load(CACHE).items() if self._fresh(v)}
         self.cache[key] = {"time": time.time(), "price": price}
         self._save(CACHE, self.cache)

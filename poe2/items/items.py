@@ -64,7 +64,11 @@ def parse(text):
         "level": number("Level"), "sockets": sum(len(l.split(":")[1].split()) for l in body if l.startswith("Sockets:")),
         "corrupted": "Corrupted" in body,
         "evasion": any(l.startswith("Evasion Rating:") for l in body) and not any(l.startswith("Armour:") for l in body), "unidentified": "Unidentified" in body, "mods": [],
+        "fractured": [],  # the modifiers that cannot be changed any more, also in "mods"
+        "note": next((l[6:] for l in body if l.startswith("Note: ")), ""),  # the price it is listed for: "~price 2 chaos"
     }
+    if item["rarity"] == "Normal":  # the game puts it before the base when quality or sockets are above the usual
+        item["base"] = re.sub("^Exceptional ", "", item["base"])
     item["title"] = ", ".join(names) or "?"
 
     # explicit modifiers: everything after "Item Level", without implicits, runes and enchants
@@ -86,8 +90,11 @@ def parse(text):
                 continue
             if line in ("Corrupted", "Mirrored", "Unidentified") or line.startswith(("Note:", '"')):
                 continue
+            fixed = "Fractured" in header or "(fractured)" in line
             line = re.sub(r"\((?:crafted|desecrated|fractured|augmented)\)", "", line).split(" \u2014 ")[0]
             line = re.sub(r"(\d)\(-?[\d.]+--?[\d.]+\)", r"\1", line)  # advanced copy: "38(36-40)"
             item["mods"].append(line.strip())
+            if fixed:
+                item["fractured"].append(line.strip())
         header = ""
     return item

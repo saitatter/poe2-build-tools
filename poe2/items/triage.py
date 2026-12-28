@@ -8,7 +8,7 @@ import argparse, os, sys
 
 from poe2.core import builds, cli, config
 from poe2.items.items import parse, read_items
-from poe2.trade import combos
+from poe2.trade import combos, price_item
 from poe2.trade.market import CATEGORIES, Market, MarketError
 from poe2.core.measure import text_file
 from poe2.core.pob_engine import Engine
@@ -45,6 +45,26 @@ def upgrades(engine, build_xml, items):
         found[int(index) - 1] = {"slot": slot, "dps": float(dps), "ehp": float(ehp), "replaced": replaced,
                                  "warnings": warnings, "level": int(level), "character": int(character)}
     return found
+
+
+def crafting_base(item):
+    """Worth asking what it sells for as something to craft on, whatever the own build needs."""
+    if item["class"] not in CATEGORIES or item["corrupted"] or item["unidentified"]:
+        return False
+    if item["rarity"] == "Normal":
+        return price_item.exceptional(item) or item["ilvl"] >= 80
+    return bool(item["fractured"]) and item["rarity"] in ("Magic", "Rare")
+
+
+def urgency(item):
+    """Which items are asked about first when there are more than one call may search for."""
+    return (0 if item["fractured"] or price_item.exceptional(item) else 1 if item["rarity"] in ("Rare", "Unique") else 2 if item["rarity"] == "Magic" else 3)
+
+
+def saved(market, item):
+    """Whether every price it needs is still known, so that no search is made."""
+    return ((not worth_pricing(item) or market.remembers(item["text"]))
+            and (not crafting_base(item) or market.remembers(price_item.base_key(item))))
 
 
 def worth_pricing(item):
@@ -96,11 +116,15 @@ def judge(market, item, upgrade, min_sell, price_it):
     price = None
     if price_it and worth_pricing(item):
         price = market.gear(item)
+    if price_it and crafting_base(item):
+        base_price = price_item.as_base(market, item)
+        if (base_price.get("typical") or 0) > ((price or {}).get("typical") or 0):
+            price = base_price
     base = (item["rarity"] in ("Normal", "Magic") and item["class"] in BASE_CLASSES and item["ilvl"] >= MIN_BASE_ILVL
             and not item["corrupted"] and (item["class"] not in ARMOUR or item["evasion"]))
     destroy = breakdown(None if price_it is False else market, item)
     # never advise destroying something that could be valuable and has no price
-    if price is None and worth_pricing(item):
+    if price is None and (worth_pricing(item) or crafting_base(item)):
         notes.append("no price: check before destroying it" +
                      ("; if it is weak, %s" % destroy[1] if destroy else ""))
         return "CHECK", "; ".join(notes), None
@@ -131,17 +155,17 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     found, problem = {}, None
     if engine and items:
         found = upgrades(engine, build_xml, items)
-    rows, searched, book = [], 0, combos.Book(market) if prices else None
+    rows, book = [], combos.Book(market) if prices else None
+    needy = [n for n, item in enumerate(items) if prices and not item["unidentified"] and (worth_pricing(item) or crafting_base(item)) and not saved(market, item)]
+    asked = set(sorted(needy, key=lambda n: urgency(items[n]))[:max_searched])
     for n, item in enumerate(items):
-        needs_search = worth_pricing(item)
         # after a refusal stop searching the trade site; currency prices still come from the digest
-        price_it = prices and (not needs_search or (problem is None and (max_searched is None or searched < max_searched)))
+        price_it = prices and (n not in needy or (problem is None and n in asked))
         try:
             verdict, why, value = judge(market, item, found.get(n), min_sell, price_it)
         except MarketError as error:
             problem = str(error)
             verdict, why, value = "CHECK", "no price: %s" % error, None
-        searched += bool(price_it and needs_search)
         try:
             seen = combos.chance(book, item, value) if book and verdict not in ("EQUIP", "KEEP") else None
         except MarketError:
@@ -165,6 +189,8 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             lines += ["- **%s** - %s" % (title, why) for _, _, title, why in group]
     lines.append("\nThe salvage/disenchant rules come from a Dec 2024 guide: check in game whether they changed. "
                  "Uniques have no destroy rule here.")
+    if len(needy) > len(asked):
+        lines.append("%d items were not priced yet: call this again, the prices found so far are kept." % (len(needy) - len(asked)))
     if problem:
         lines.append("Prices stopped: " + problem)
     report = "\n".join(lines)

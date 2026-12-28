@@ -54,7 +54,11 @@
 - `python -m poe2.items.expedition` reads a screenshot of an Expedition and draws where to place the explosives for the most value;
   `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
+- `price_item` and `triage_items` price blank (Normal) bases, Exceptional ones by their quality and sockets, and items with a fractured
+  modifier as something to craft on; `sell_plan` also plans blank items.
+
 ### Fixes
+- `triage_items` goes on with the items that have no price yet when it is called again, instead of starting over with the same ones.
 - `sell_plan` and `craft_odds` no longer read an item as having more prefixes or suffixes than it can have.
 - An item list that gives the size of each item keeps two equal items side by side apart.
 - `passive_swaps` and `what_next` no longer miss a swap because the first refunds tried for it cost spirit or attributes; `what_next` also shows the swap with the most EHP.
