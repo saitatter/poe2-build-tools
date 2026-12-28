@@ -472,7 +472,7 @@ TOOLS = {
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
     "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
-    "what_next": (what_next, "Everything to improve now in one list: passives, jewel sockets nearby, instill, runes, gem levels, quality, runeforging, catalysts and the results of the last "
+    "what_next": (what_next, "Everything to improve now in one list: passives, jewel sockets nearby, instill, runes, gem levels, quality, runeforging, catalysts, desecrating and reforging the worn items, and the results of the last "
                   "find_upgrades, with the best ones measured together. Makes no trade search. Takes 1-3 minutes.",
                   schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
                           "budget": {"type": "number", "description": "Exalted, default the highest budget in config.json"},

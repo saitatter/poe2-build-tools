@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, sockets, timeless, wear, weapon_sets, what_next
 from poe2.core import builds, config, measure, pob_engine
-from poe2.crafting import corruption, craft_plan, crafting, sell_plan
+from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
 from poe2.trade import combos, listings, price_item, report, sales
 from poe2.trade.market import CATEGORIES
@@ -117,6 +117,12 @@ jewel_rows = {("mod", "Emerald", kind, group, text): {"score": 1.0 + gain, "brok
     ("Suffix", "d", "Breaks", 5, ["fire res 75 -> 60"]), ("Suffix", "e", "Suffix", 1, []), ("Suffix", "f", "Nothing", 0, []))}
 check("a jewel gets the best modifiers it can really have", sockets.jewels(jewel_rows, 1.0) == [("Emerald", ["Best", "Second", "Suffix"])])
 offered = sockets.offer({"socket": "7", "points": 1, "base": "Emerald", "mods": ["A", "B"], "score": 5.0, "damage": 5.0, "ehp": 0.0, "calm": 0.0})
+craft = dict(kind="craft", slot="Boots", way="reforge", takes="2 x Undying Hide", price=None, better=0.2, worse=0.0, mean=0.4, marked=["Rarity"], blind=["Rarity"])
+risky = dict(craft, slot="Helmet", way="desecrate", takes="Preserved Rib", price=6, better=0.12, worse=0.51, mean=0.1, marked=[], blind=[])
+check("a craft that harms more often than it helps is not advised", [worn_items.worthwhile(c) for c in (craft, risky, dict(craft, mean=-0.1))] == [True, False, False])
+told = what_next.report([], [], [], {"conditions": "", "sometimes": "", "uptime": 0.3}, 100, crafts=[craft, risky, {"kind": "craft note", "text": "Belt: has a fractured modifier"}])
+check("what_next names bones and reforging without being asked", "Boots, reforge | better 20%" in told and "Not worth it: Helmet desecrate" in told
+      and "Belt: has a fractured modifier" in told and "PoB counts nothing for Rarity" in told)
 shown = what_next.report([offered], [], [], {"conditions": "", "sometimes": "", "uptime": 0.3}, 100)
 check("a jewel socket nearby is listed with its cost and left out of the total", "1 new passive point and a jewel | Emerald in a new jewel socket #7" in shown
       and "not in the total" in shown and what_next.choose([offered], 100) == [])

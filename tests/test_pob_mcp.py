@@ -201,6 +201,7 @@ def craft(first):
 def everything(first):
     text, error = tool("what_next", {"budget": 100})
     check("everything is ranked in one list", not error and "best first" in text and "PoB counts nothing for" in text)
+    check("bones and reforging of the worn items are in it", "Bones and reforging on the worn items" in text and "not judged" not in text)
     check("a jewel socket nearby, if any, comes with a jewel", "jewel socket #" not in text or "middle rolls of: " in text)
 
 

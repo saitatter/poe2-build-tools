@@ -1,5 +1,5 @@
 """Everything that can be improved now in one list: passives, jewel sockets nearby, the instilled notable, runes, gem levels, quality,
-runeforging, catalysts and the upgrades found by the
+runeforging, catalysts, bones and reforging on the worn items, and the upgrades found by the
 last searches. The best ones that fit the budget are then measured together.
 
 Usage: python -m poe2.character.what_next [--budget EXALTED] [--conditions FLAG,FLAG] [--sometimes FLAG] [--uptime 0.3] [--build NAME]
@@ -11,10 +11,12 @@ from poe2.character import augments, gems, instills, passives, polish, sockets
 from poe2.core import builds, cli, config
 from poe2.core.measure import UPTIME, after_hit, average, change, combined, gains, legend, percent, problems, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
+from poe2.crafting import worn
 from poe2.trade import report as pages
 from poe2.trade.market import Market, MarketError
 
-PARTS = ("polish", "passives", "sockets", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots")  # the slots are for runes
+PARTS = ("polish", "passives", "sockets", "instill", "gems", "weapon", "gloves", "helmet", "body", "boots",  # the slots are for runes
+         "crafts 0", "crafts 1", "crafts 2")  # the worn items in three shares, because each one takes seconds
 FOUND_FOR = 24 * 3600  # seconds a found upgrade is still worth naming
 
 
@@ -80,7 +82,14 @@ def _sockets(engine, xml, known, budget, asked):
     return [sockets.offer(row) for row in sockets.rank(engine, xml, asked["conditions"], asked["sometimes"], asked["uptime"])[:3]]
 
 
+def _crafts(engine, xml, known, budget, share):
+    rows, notes = worn.rank(engine, xml, Market(), known, None, (share, 3))
+    return [r for r in rows if (r["price"] or 0) <= budget] + [{"kind": "craft note", "text": n} for n in notes]
+
+
 def part(name, engine, xml, known, budget, asked):
+    if name.startswith("crafts"):
+        return _crafts(engine, xml, known, budget, int(name.split()[1]))
     run = {"passives": _passives, "instill": _instill, "gems": _gems, "polish": _polish, "sockets": _sockets}.get(name)
     rows = run(engine, xml, known, budget, asked) if run else _augments(engine, xml, known, budget, asked, (name,))
     return [r for r in rows if r["score"] > 0.3]
@@ -168,7 +177,7 @@ def settle(steps, measure, damage_first=False):
     return steps, []
 
 
-def report(rows, steps, measured, asked, budget, damage_first=False):
+def report(rows, steps, measured, asked, budget, damage_first=False, crafts=()):
     show = lambda r: "  %+5.1f | damage %+.1f%%, EHP %+.1f%% | %s | %s | %s" % (
         r["score"], r["damage"], r["ehp"], "~%.0f ex" % r["price"] if r["price"] else r.get("cost") or "gold", r["name"], r["how"]) + unless_hit(r)
     lines = ["Up to %.0f ex, best first, each measured alone:" % budget]
@@ -187,6 +196,8 @@ def report(rows, steps, measured, asked, budget, damage_first=False):
                      "weapon its runes, so buy those first.")
     else:
         lines.append("No upgrades from the last day: run find_upgrades for the slots to include items.")
+    if crafts:
+        lines += worn.lines([r for r in crafts if r["kind"] == "craft"], [r["text"] for r in crafts if r["kind"] == "craft note"])
     lines += ["PoB counts nothing for many triggers and buffs: see the notes of stats and gem_quality.",
               legend(asked["conditions"], asked["sometimes"], asked["uptime"])]
     return "\n".join(lines)
@@ -200,10 +211,11 @@ def value(engine, name, market, budget=None, conditions="", sometimes="", uptime
         known = market.ninja()
     except MarketError as error:
         raise ValueError("no prices, so nothing can be compared: %s" % error)
-    rows = parts(path, known, budget, asked)
+    found = parts(path, known, budget, asked)
+    rows, crafts = [r for r in found if not r["kind"].startswith("craft")], [r for r in found if r["kind"].startswith("craft")]
     xml = builds.load(path)
     steps, measured = settle(choose(rows, budget, damage_first), lambda some: together(engine, xml, some, asked), damage_first)
-    return report(rows + listed(name or config.BUILD, budget, xml=xml), steps, measured, asked, budget, damage_first)
+    return report(rows + listed(name or config.BUILD, budget, xml=xml), steps, measured, asked, budget, damage_first, crafts)
 
 
 def main():
