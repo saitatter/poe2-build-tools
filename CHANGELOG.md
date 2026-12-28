@@ -94,6 +94,7 @@
 - `stats` and `best_supports` warn when a support blocks another one, and `stats` when PoB does not count a modifier.
 - `search_item` gives one short link and a page of links instead of a very long link per listing.
 - `stats` leaves out the skills that `config.json` disables, like the other tools.
+- `passive_swaps` marks refunds that look free only because their condition (shocked enemy, recent critical hit) is off.
 
 ### Refactors
 - The programs are in the package `poe2`, one folder per subject with a README each. Run them from the project folder as

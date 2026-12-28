@@ -80,6 +80,9 @@ check("refunds that cost spirit do not crowd out the one that fits", "fits" in [
 tree = FakeTree([], [node("a", 8, "12"), node("b", 9, "123"), node("c", 9, "39")])
 check("the plan reuses points on a shared path", [(n["name"], cost) for n, cost, _ in passives.plan(tree, 3)] in (
     [("a", 2), ("b", 1)], [("b", 3)]))
+lost = "25% increased Damage with Hits against Enemies affected by Elemental Ailments"
+check("a refund that is free only while its condition is off is marked", "conditionEnemyShocked" in passives.not_counted(lost, "")
+      and not passives.not_counted(lost, "conditionEnemyShocked") and not passives.not_counted("+5 to Dexterity", ""))
 check("a plan does not overspend the spirit", "c" not in [n["name"] for n, _, _ in passives.plan(tree, 2)])
 
 # prices and reports

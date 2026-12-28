@@ -4,7 +4,7 @@ Usage: python -m poe2.character.passives [--build NAME] [--guide-build NAME] [--
        python -m poe2.character.passives --swaps [--points N] [--near N] [--conditions FLAG,FLAG] [--sometimes FLAG] [--uptime 0.3]
        python -m poe2.character.passives --campaign [--build NAME]
 """
-import argparse
+import argparse, re
 import xml.etree.ElementTree as ET
 
 from poe2.core import builds, cli, config
@@ -150,6 +150,18 @@ def best_swaps(tree):
     return best
 
 
+NEEDS = {  # words of an effect -> the flag without which PoB counts nothing for it
+    r"affected by (Elemental )?Ailments|against Shocked": "conditionEnemyShocked",
+    r"Critical Hit (in the past|Recently)": "conditionCritRecently",
+}
+
+
+def not_counted(effect, conditions):
+    """A warning for a refund that looks free only because its condition is off."""
+    missing = [flag for words, flag in NEEDS.items() if re.search(words, effect or "") and flag not in conditions]
+    return " [NOT COUNTED while off, run again with conditions=%s]" % ",".join(missing) if missing else ""
+
+
 def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPTIME):
     tree = Tree(engine, xml, near, conditions, sometimes, uptime)
     lines = ["Level %d, %d passive points used. Notables up to %d points away." % (tree.level, tree.used, near)]
@@ -166,7 +178,7 @@ def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPT
                 cost, used, node["name"], percent(row["damage"]), row["ehp"]))
     best = ["  damage %s, EHP %+.1f%% | take %s (%d points) | refund %s (%d points)" % (
         percent(row["damage"]), row["ehp"], new["name"], len(new["ids"]), " and ".join(r["name"] for r in removed), len(ids)) + unless_hit(row) + "".join(
-            "\n      lost: " + r["effect"] for r in removed if r["effect"]) for new, removed, ids, row in best_swaps(tree)]
+            "\n      lost: " + r["effect"] + not_counted(r["effect"], conditions + "," + sometimes) for r in removed if r["effect"]) for new, removed, ids, row in best_swaps(tree)]
     lines.append("Swaps without new points, each measured as a whole:")
     lines += best[:10] or ["  none gains anything"]
     lines += ["Before refunding, read what the passive does: PoB gives nothing for pierce, ailment chance and many conditional "
