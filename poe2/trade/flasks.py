@@ -8,14 +8,14 @@ from poe2.trade.kinds import KINDS
 from poe2.trade.market import MarketError
 from poe2.trade.searches import restrict
 
-AMOUNT, MANA_MORE, PER_SECOND = "explicit.stat_700317374", "explicit.stat_1811130680", "explicit.stat_1873752457"
+AMOUNT, PER_SECOND, COSTS_LIFE = "explicit.stat_700317374", "explicit.stat_1873752457", "explicit.stat_959641748"
 INSTANT_PART, INSTANT, ON_KILL = "explicit.stat_2503377690", "explicit.stat_1526933524", "explicit.stat_828533480"
 
 # kind -> (label, base or None, unique name or None, required stats, at least one of)
 SEARCHES = {
     "life flask": [("amount + charges/s", "Ultimate Life Flask", None, [(AMOUNT, 50), (PER_SECOND, 0.1)], []),
                    ("instant", "Ultimate Life Flask", None, [(AMOUNT, 40)], [(INSTANT, None), (INSTANT_PART, 20)])],
-    "mana flask": [("amount + charges/s", "Ultimate Mana Flask", None, [(PER_SECOND, 0.1)], [(AMOUNT, 60), (MANA_MORE, 55)]),
+    "mana flask": [("amount + charges/s", "Ultimate Mana Flask", None, [(AMOUNT, 60), (PER_SECOND, 0.1)], []),
                    ("instant + charges/s", "Ultimate Mana Flask", None, [(PER_SECOND, 0.1)], [(INSTANT, None), (INSTANT_PART, 20)])],
     "charm": [("bleed", "Staunching Charm", None, [], [(PER_SECOND, 0.1), (ON_KILL, 20)]),
               ("stun", "Stone Charm", None, [], [(PER_SECOND, 0.1), (ON_KILL, 20)]),
@@ -34,6 +34,8 @@ def queries(kind, level, budget, base=None):
             continue
         seen.add(shape)
         stats = [{"type": "and", "filters": [stat(*s) for s in need]}]
+        if kind == "mana flask":  # "Removes 15% of Mana Recovered from Life when used"
+            stats.append({"type": "not", "filters": [{"id": COSTS_LIFE}]})
         if any_of:
             stats.append({"type": "count", "value": {"min": 1}, "filters": [stat(*s) for s in any_of]})
         query = {"status": {"option": "securable"}, "type": base or usual, "stats": stats, "filters": {

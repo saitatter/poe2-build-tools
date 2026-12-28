@@ -72,6 +72,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- `find_upgrades` no longer lists mana flasks that take part of the mana they give from life.
 - `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,
   which it did not know.
 - `find_upgrades` with a high `max_price` also searches the prices between the usual limits and that price, instead of only the top.

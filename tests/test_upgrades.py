@@ -305,6 +305,8 @@ check("weapons are searched from the damage of the worn one", least[:2] == [{"dp
 ids = [[f["id"] for f in q["stats"][1]["filters"]] for _, q, _ in asked if len(q["stats"]) > 1]
 check("only modifiers outside the weapon's damage are asked for, by ids the site has", ids == [["explicit.stat_1", "desecrated.stat_1"]])
 check("weapon searches stay in their category", all(q["filters"]["type_filters"]["filters"]["category"] == {"option": "weapon.crossbow"} for _, q, _ in asked))
+check("mana flasks that take life are left out", all({"type": "not", "filters": [{"id": flasks.COSTS_LIFE}]} in q["stats"]
+      for _, q, _ in flasks.queries("mana flask", 80, 100)))
 charms = flasks.queries("charm", 80, 100, "Ruby Charm")
 check("a base of charm is searched once and without the uniques of others", len(charms) == 1 and charms[0][1]["type"] == "Ruby Charm" and "name" not in charms[0][1])
 check("without a base the usual charms are searched", len(flasks.queries("charm", 80, 100)) == 4)
