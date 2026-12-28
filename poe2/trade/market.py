@@ -49,6 +49,17 @@ CATEGORIES = {
 }
 
 
+def by_text(entries):
+    """{modifier text: id}. The site has some texts twice, such as "# to Spirit": the first is the modifier that rolls on items (compared
+    with the ids in Path of Building on 2026-12-28). Critical hit chance is the exception: the second one is that of the weapon itself."""
+    stats = {}
+    for entry in entries:
+        stats.setdefault(entry["text"].lower(), entry["id"])
+        if entry["id"] == "explicit.stat_2375316951":
+            stats[entry["text"].lower() + " (local)"] = entry["id"]
+    return stats
+
+
 class MarketError(Exception):
     pass
 
@@ -372,10 +383,8 @@ class Market:
     # -- gear
     def _stat_ids(self):
         if self._stats is None:
-            self._stats = self._cached("stat ids", 168, lambda: {
-                e["text"].lower(): e["id"]
-                for g in self._get(TRADE + "/data/stats", policy="data")["result"] if g["id"] == "explicit"
-                for e in g["entries"]})
+            self._stats = self._cached("stat ids, first of a name", 168, lambda: by_text(
+                e for g in self._get(TRADE + "/data/stats", policy="data")["result"] if g["id"] == "explicit" for e in g["entries"]))
         return self._stats
 
     def has_stat(self, stat):

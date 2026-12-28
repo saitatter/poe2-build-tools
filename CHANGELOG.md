@@ -104,6 +104,8 @@
 - `stats` leaves out the skills that `config.json` disables, like the other tools.
 - `passive_swaps` marks refunds that look free only because their condition (shocked enemy, recent critical hit) is off.
 - `best_supports` names the supports PoB does not calculate instead of showing them as worth 0%, and answers in about half the time.
+- Trade searches ask for the right Spirit, critical hit chance and attribute modifier: the site has two of each name, and the rare one was
+  used, which found nothing.
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors

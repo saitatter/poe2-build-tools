@@ -8,7 +8,7 @@ from poe2.character import (augments, effects, gems, instills, passives, pob_syn
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
-from poe2.trade import combos, finish, listings, price_item, report, sales
+from poe2.trade import combos, finish, listings, market, price_item, report, sales
 from poe2.trade.market import CATEGORIES
 
 failures = []
@@ -683,6 +683,14 @@ check("what is not calculated is not called useless", "Not calculated by PoB; re
 check("the debuff for the other skill is counted", "of which 20 because of Shock Shot" in text)
 check("two equal builds have no changes to blame", effects.variants(BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x",
                                                                     BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x") == [])
+
+# the site has some modifiers twice
+crit = "explicit.stat_2375316951"
+names = market.by_text([{"text": "# to Spirit", "id": "usual"}, {"text": "# to Spirit", "id": "rare"},
+                        {"text": "#% increased Critical Hit Chance", "id": "global"}, {"text": "#% increased Critical Hit Chance", "id": crit}])
+check("the modifier that rolls on items is searched, not its rare namesake", names["# to spirit"] == "usual")
+check("critical hit chance of a weapon is its own modifier", names["#% increased critical hit chance"] == "global"
+      and names["#% increased critical hit chance (local)"] == crit)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)
