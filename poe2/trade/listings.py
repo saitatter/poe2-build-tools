@@ -74,6 +74,11 @@ def mods(item, field):
     return [clean(m if isinstance(m, str) else m.get("description", "")) for m in item.get(field, [])]
 
 
+def drawbacks(item):
+    """Modifiers that make an item worse in play while PoB counts nothing for them."""
+    return [m + ", which PoB ignores" for field in ("implicitMods", "explicitMods") for m in mods(item, field) if "reduced Projectile Range" in m]
+
+
 def quality(item):
     for prop in item.get("properties", []):
         if "Quality" in clean(prop["name"]) and prop.get("values"):
@@ -100,6 +105,7 @@ def pob_text(item, named=False):
         lines.append("Sockets: " + " ".join("S" for _ in item["sockets"]))
         inside = {s.get("socket", n): s.get("baseType") or s.get("typeLine") for n, s in enumerate(item.get("socketedItems", []))}
         lines += ["Rune: " + (inside.get(n) or "None") for n in range(len(item["sockets"]))]
+    lines += ["Limited to: " + p["values"][0][0] for p in item.get("properties", []) if clean(p["name"]) == "Limited to" and p.get("values")]
     implicits = (["{enchant}" + m for m in mods(item, "enchantMods")] +
                  ["{enchant}{rune}" + m for m in mods(item, "runeMods")] + mods(item, "implicitMods"))
     lines.append("Implicits: %d" % len(implicits))

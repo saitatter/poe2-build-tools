@@ -130,7 +130,7 @@ def check(engine, xml, texts, market=None):
     lines = ["Worn together:"] + price_lines(items, slots, found["worn"], market) + change_lines(new, old)
     broken = faults(new, old)
     lines.append("PROBLEMS: " + ", ".join(broken) if broken else
-                 "Resistances, attributes, spirit, speed and charm slots are all fine.")
+                 "Resistances, attributes, spirit, speed and charm slots and jewel limits are all fine.")
     lines += ["CAREFUL: " + text for text in cautions(new, old)]
     lines += ["Not counted by PoB on %s: %s" % (items[key - 1][0], " / ".join(mods))
               for key, mods in found["unread"].items() if isinstance(key, int)]

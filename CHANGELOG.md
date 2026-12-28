@@ -54,7 +54,11 @@
   `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
 ### Fixes
+- Every comparison respects how many of a unique jewel may be worn: `best_set` and `check_set` could suggest two that are limited to one.
+- `find_upgrades` marks bows with reduced Projectile Range as broken, and `best_set` leaves them out: Path of Building counts nothing for it.
 - `spirit_options` shows each skill at the highest level the character's attributes allow, not only its level.
+- `find_upgrades` no longer asks quivers and jewels to repair a resistance, and goes on when one slot finds nothing.
+- `passive_swaps`, `instill_value`, `what_next` and the uniques in `find_upgrades` count only the EHP that is left after a hit.
 - `craft_odds` counts resistances for EHP only up to 75%, so its odds are no longer too high for items with several resistances.
 - `what_next` drops steps that make the total worse when measured together.
 - `best_supports` no longer plans more sockets for skills granted by an item or the ascendancy, where Jeweller's Orbs do not work.

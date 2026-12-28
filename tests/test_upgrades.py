@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from poe2.trade import best_set, check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches, uniques
 from poe2.character import passives
 from poe2.core import config
-from poe2.core.measure import FIELDS
+from poe2.core.measure import FIELDS, problems
 from poe2.trade.market import MarketError, RateLimited
 
 failures = []
@@ -192,6 +192,19 @@ kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
 text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=Shop())
 check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
 fu.collect, fu.search, fu.item_link = kept_collect, kept_search, kept_link
+
+
+check("a quiver or jewel is not asked to repair a resistance", [fu.resists(k) for k in ("quiver", "jewel", "ring", "boots")] == [False, False, True, True])
+
+
+check("a drawback PoB ignores is named", listings.drawbacks({"implicitMods": [{"description": "50% reduced Projectile Range"}], "explicitMods": ["+5 to Dexterity"]})
+      == ["50% reduced Projectile Range, which PoB ignores"])
+
+
+check("the limit of a jewel reaches PoB", "Limited to: 1" in listings.pob_text({"typeLine": "Diamond", "name": "Heart", "rarity": "Unique",
+      "properties": [{"name": "Limited to", "values": [["1", 0]]}]}))
+check("two jewels limited to one are a problem", "more of a jewel" in "".join(problems(dict(dict.fromkeys(FIELDS, 75), over=1),
+      dict(dict.fromkeys(FIELDS, 75), over=0))))
 
 
 class Calm:

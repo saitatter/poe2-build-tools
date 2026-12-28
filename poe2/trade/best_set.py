@@ -11,6 +11,7 @@ from poe2.core import builds, cli, config
 from poe2.core.measure import cautions, combined, gains, measure, problems, tables, text_file
 from poe2.core.pob_engine import Engine
 from poe2.trade.find_upgrades import saved_file, variants
+from poe2.trade.listings import drawbacks
 from poe2.trade.kinds import FLASKS, KINDS
 from poe2.trade.market import Market
 from poe2.trade.find_upgrades import item_link
@@ -50,7 +51,7 @@ def candidates(engine, xml, market, listings, budget):
         for entry in entries:
             price = entry["listing"].get("price")
             rate = price and market._rate(price["currency"])
-            if rate and price["amount"] * rate <= budget:
+            if rate and price["amount"] * rate <= budget and not drawbacks(entry["item"]):
                 for runes, text in variants(entry["item"], name):
                     owners.append((entry, price["amount"] * rate, runes))
                     own.append(text)

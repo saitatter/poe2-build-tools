@@ -301,6 +301,37 @@ function passiveNumbers(o)
   return string.format("%.2f\t%.2f\t%d\t%d", o.TotalDPS or 0, o.TotalEHP or 0, missingAttributes(o), o.SpiritUnreserved or 0)
 end
 
+-- how many jewels are worn beyond their "Limited to": PoB counts them all, the game does not let them in
+local limits
+local function jewelLimit(item)
+  if item.limit or item.rarity ~= "UNIQUE" then return item.limit end
+  if not limits then
+    limits = {}
+    for _, list in pairs(data.uniques) do
+      for _, text in pairs(type(list) == "table" and list or {}) do
+        if type(text) == "string" then
+          local name, most = text:match("^%s*([^\n]+)"), text:match("Limited to: (%d+)")
+          if name and most then limits[name] = tonumber(most) end
+        end
+      end
+    end
+  end
+  return limits[item.title or ""]
+end
+function overLimit()
+  local seen, over = {}, 0
+  for id, socket in pairs(build.itemsTab.sockets) do
+    local item = build.spec.allocNodes[id] and build.itemsTab.items[socket.selItemId]
+    local most = item and jewelLimit(item)
+    if most then
+      local name = item.title or item.name
+      seen[name] = (seen[name] or 0) + 1
+      if seen[name] > most then over = over + 1 end
+    end
+  end
+  return over
+end
+
 -- the numbers every item comparison uses, tab separated (order: FIELDS in measure.py); o: the output of quick() or recalc(), if known
 function buildNumbers(o)
   local charms = 0
@@ -310,12 +341,12 @@ function buildNumbers(o)
     local slot = build.itemsTab.slots["Charm " .. n]
     if slot and slot.selItemId ~= 0 then charms = charms + 1 end
   end
-  return string.format("%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%.0f", o.CombinedDPS or 0,
+  return string.format("%.2f\t%.2f\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.1f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%.0f\t%d", o.CombinedDPS or 0,
     o.TotalEHP or 0, o.FireResist or 0, o.ColdResist or 0, o.LightningResist or 0, o.ChaosResist or 0, short,
     o.SpiritUnreserved or 0, o.Life or 0, (o.EffectiveMovementSpeedMod or 1) * 100, o.CharmLimit or 0, charms,
     o.Str or 0, o.Dex or 0, o.Int or 0, o.Mana or 0, o.EnergyShield or 0,
     o.ManaPerSecondCost or 0, o.ManaRegenRecovery or 0, o.PhysicalMaximumHitTaken or 0, o.ChaosMaximumHitTaken or 0,
-    math.min(o.FireMaximumHitTaken or 0, o.ColdMaximumHitTaken or 0, o.LightningMaximumHitTaken or 0))
+    math.min(o.FireMaximumHitTaken or 0, o.ColdMaximumHitTaken or 0, o.LightningMaximumHitTaken or 0), overLimit())
 end
 
 function __run()

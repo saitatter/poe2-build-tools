@@ -20,8 +20,8 @@ import xml.etree.ElementTree as ET
 from poe2.core import config, pob_engine
 from poe2.trade import flasks, report, uniques
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
-from poe2.trade.listings import item_link, mods, pob_text, query_link, search, summary
-from poe2.trade.market import Market, MarketError, ROOT
+from poe2.trade.listings import drawbacks, item_link, mods, pob_text, query_link, search, summary
+from poe2.trade.market import Market, MarketError, RateLimited, ROOT
 from poe2.trade.searches import overlooked, plain_queries, queries, rare_only, restrict, weapon_queries, weighted_query
 from poe2.core.measure import CAP, boss, cautions, combined, gains, measure, problems, text_file
 
@@ -110,16 +110,16 @@ def weights(engine, xml, market, name, base, full=()):
              "move": old["move"] - empty["move"] if name == "boots" else 0}
     # a resistance already under the cap has to be brought back by the replacement, not just left alone
     needs["low"] = {r: CAP - old[r] + max(0, old[r] - empty[r])
-                    for r in ("fire", "cold", "lightning") if old[r] < CAP}
+                    for r in ("fire", "cold", "lightning") if old[r] < CAP and resists(name)}
     needs["res"] += sum(CAP - old[r] for r in needs["low"])
     # attributes the worn item provides and something else needs (e.g. Dexterity on a quiver)
     lost = [a for a in ("str", "dex", "int") if old[a] - empty[a] >= 1]
     short = int(empty["short"] - old["short"])
     needs["attribute"] = None
     if short > 0 and len(lost) == 1:
-        full = {"str": "Strength", "dex": "Dexterity", "int": "Intelligence"}[lost[0]]
-        ids, _ = market.filters({"class": KINDS[name].item_class, "mods": ["+20 to " + full]})
-        needs["attribute"] = ids and (ids[0][0], short, full)
+        stat = {"str": "Strength", "dex": "Dexterity", "int": "Intelligence"}[lost[0]]
+        ids, _ = market.filters({"class": KINDS[name].item_class, "mods": ["+20 to " + stat]})
+        needs["attribute"] = ids and (ids[0][0], short, stat)
     found = []
     for index, mod in enumerate(common, 2):
         score = gains(results[index, slot], results[1, slot])[2]
@@ -131,6 +131,11 @@ def weights(engine, xml, market, name, base, full=()):
     if not common:
         found = [w for w in full if w[1].startswith("explicit.")][:12]
     return sorted(found, key=lambda w: -w[3]), needs
+
+
+def resists(name):
+    """Whether items of this kind roll elemental resistances. A quiver or jewel cannot repair one, so it is not asked to."""
+    return name in ARMOUR or name in ("ring", "amulet", "belt")
 
 
 def least_needed(results, worn):
@@ -386,7 +391,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
         fixes = low and all(new[r] >= CAP for r in low)
         if fixes or (score >= 2 and min(dps) > -3 and ehp > -5):
             broken = problems(new, results[0, slot])
-            broken += ["%s res still %d" % (r, new[r]) for r in low if new[r] < CAP]
+            broken += ["%s res still %d" % (r, new[r]) for r in low if new[r] < CAP and resists(name)] + drawbacks(entry["item"])
             # keeping everything intact comes first, then not needing runes unless they add something
             order = (not broken, score - (0.5 if runes else 0))
             key = entry["id"], slot
@@ -497,8 +502,13 @@ def main():
             from poe2.trade.trade_login import Login
             market.login = Login(engine, xml)
         for name in args.slots:
-            text, found = rank(engine, xml, name, budgets, args.level, args.replay, args.fresh, market,
-                               {k: getattr(args, k) for k in OPTIONS})
+            try:
+                text, found = rank(engine, xml, name, budgets, args.level, args.replay, args.fresh, market,
+                                   {k: getattr(args, k) for k in OPTIONS})
+            except RateLimited:
+                raise
+            except (ValueError, MarketError, PobError) as error:  # one slot without results does not stop the others
+                text, found, failed = str(error), [], True
             best += found
             sys.stdout.buffer.write(("######## %s\n%s\n\n" % (name, text)).encode("utf-8"))
             sys.stdout.flush()

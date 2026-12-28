@@ -5,7 +5,7 @@ from poe2.core import config
 
 # the values of buildNumbers() in pob_engine.py, in the same order
 FIELDS = ("dps", "ehp", "fire", "cold", "lightning", "chaos", "short", "spirit", "life", "move", "charmslots", "charms",
-          "str", "dex", "int", "mana", "es", "manacost", "manaregen", "physhit", "chaoshit", "elementhit")
+          "str", "dex", "int", "mana", "es", "manacost", "manaregen", "physhit", "chaoshit", "elementhit", "over")
 CAP = 75
 
 
@@ -65,6 +65,8 @@ def problems(new, old):
         found.append("spirit %d" % new["spirit"])
     if new["move"] <= old["move"] - 1:
         found.append("move speed %d%% -> %d%%" % (old["move"], new["move"]))
+    if new.get("over", 0) > old.get("over", 0):
+        found.append("%d more of a jewel than its limit allows" % new["over"])
     if new["charmslots"] < min(old["charmslots"], new["charms"]):
         found.append("only %d charm slots for %d charms" % (new["charmslots"], new["charms"]))
     return found
