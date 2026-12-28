@@ -57,7 +57,8 @@ def _augments(engine, xml, known, budget, asked, slots):
             raise
         for socket in sorted({r["socket"] for r in rows if augments.EXTRA not in filled[r["socket"] - 1]}):
             fits = [r for r in rows if r["socket"] == socket and not r["broken"] and known.get(r["name"].lower(), budget + 1) <= budget]
-            for row in sorted(fits, key=lambda r: -r["score"])[:1]:
+            best = augments.best_value(fits, lambda r: known[r["name"].lower()])
+            for row in [best] if best else []:
                 found.append({"kind": "augment", "name": row["name"], "score": row["score"], "damage": sum(row["dps"]) / len(row["dps"]),
                               "ehp": row["ehp"], "price": known[row["name"].lower()], "how": "%s socket %d, in place of %s" % (
                                   augments.SLOTS[slot], socket, filled[socket - 1]),

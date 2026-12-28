@@ -187,10 +187,14 @@ def instill_value(arguments):
 
 
 def augment_value(arguments):
-    from poe2.character import augments
+    from poe2.character import augments, wear
     from poe2.trade.market import Market
-    return augments.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("slot"),
-                          arguments.get("conditions") or "", arguments.get("max_price"))
+    xml = builds.load(arguments.get("build"))
+    if arguments.get("item"):  # not bought yet: put on the working copy first
+        wear.wear(engine(), xml, [arguments["item"]])
+        xml = builds.load("working")
+    return augments.value(engine(), xml, Market(), arguments.get("slot"), arguments.get("conditions") or "", arguments.get("max_price"),
+                          arguments.get("owned") or ())
 
 
 def craft_odds(arguments):
@@ -429,9 +433,12 @@ TOOLS = {
                       "which each beats the worn one. Use before recommending an instill.",
                       schema({"build": COMMON["build"], "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME,
                               "max_price": {"type": "number", "description": "Highest total price in exalted"}})),
-    "augment_value": (augment_value, "Runes, soul cores and idols for the sockets of a worn item: gain and price.",
+    "augment_value": (augment_value, "Every rune (also Kalguuran and Ancient), soul core and idol for the sockets of a worn item, or of one to buy: "
+                      "gain, price and the best for its price. Run it with item for any armour or weapon you recommend.",
                       schema({"slot": {"type": "string", "enum": ["weapon", "helmet", "body", "gloves", "boots"]},
                               "build": COMMON["build"], "conditions": CONDITIONS,
+                              "item": text_property("An item that is not worn yet: a listing found by find_upgrades or its text; replaces the working copy"),
+                              "owned": {"type": "array", "items": {"type": "string"}, "description": "Augments the user has already: they count as free"},
                               "max_price": {"type": "number", "description": "Highest price in exalted"}}, ["slot"])),
     "craft_odds": (craft_odds, "Is a Normal, Magic or Rare item worth crafting on: which modifiers to keep, the best that can roll, odds and cost to beat "
                    "the worn item, plans that combine every orb (Fracturing too), omen, essence, bone, catalyst and reforging material, when to stop. Odds are rough "

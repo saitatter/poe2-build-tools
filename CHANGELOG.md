@@ -61,6 +61,7 @@
   scripted input, which GGG restricts, so it is optional and at your own risk.
 - `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 - `what_next` also says for every worn item whether a bone or the Reforging Bench is worth a try, with the chance of better and worse.
+- `augment_value` also judges the sockets of an item to buy, counts augments you own as free and names the best for its price; `what_next` picks by price too.
 
 ### Fixes
 - `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,

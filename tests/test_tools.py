@@ -95,6 +95,13 @@ rows = [{"socket": 1, "name": n, "effect": "e", "unread": u, "dps": [0.0], "ehp"
     ("Good", 5.0, "", []), ("Broken", 9.0, "", ["fire res 75 -> 60"]), ("Silent", 0.0, "e", []))]
 text = augments.report("body", ["None"], rows, {"good": 3, "broken": 3, "silent": 3})
 check("augments that break something are marked", "BREAKS: fire res" in text and "In the empty socket" in text)
+check("the best augment for its price is named", "BEST FOR ITS PRICE: +5.0" in text)
+two = [dict(rows[0], name="Dear", score=0.7), dict(rows[0], name="Cheap", score=0.2)]
+check("a cheap augment beats a dear one that gives little more", augments.best_value(two, lambda r: {"Dear": 667, "Cheap": 6}[r["name"]])["name"] == "Cheap"
+      and augments.best_value(two[:1], lambda r: 667) is None)
+mine = augments.report("body", ["Old"], two, {"dear": 667, "cheap": 40}, owned=["Dear", "Wand Rune"])
+check("an owned augment is free, one that does not fit is named", "owned | Dear" in mine.split("BEST FOR ITS PRICE")[1].split("\n")[0]
+      and "Do not fit this item or are worn already: wand rune" in mine)
 check("augments PoB cannot count are listed apart", "judge the text" in text and "Silent" in text.split("judge the text")[1])
 
 row = dict.fromkeys(measure.FIELDS, 75)

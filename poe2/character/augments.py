@@ -30,14 +30,26 @@ def rank(engine, xml, slot, conditions=""):
     return sockets, rows
 
 
-def report(slot, sockets, rows, known, conditions="", max_price=None, most=10):
-    price = lambda row: known.get(row["name"].lower())
+POINT = 60  # exalted that one point of score is worth, as in what_next
+
+
+def best_value(rows, price):
+    """The row that gives most after its price; None when nothing priced and unbroken is better than what is there."""
+    fits = [r for r in rows if not r["broken"] and price(r) is not None]
+    best = max(fits, key=lambda r: (r["score"] - price(r) / POINT, r["name"]), default=None)
+    return best if best and best["score"] - price(best) / POINT > 0 else None
+
+
+def report(slot, sockets, rows, known, conditions="", max_price=None, most=10, owned=()):
+    have = {name.lower() for name in owned}
+    unknown = sorted(have - {r["name"].lower() for r in rows} - {s.split(" (gives")[0].lower() for s in sockets})
+    price = lambda row: 0.0 if row["name"].lower() in have else known.get(row["name"].lower())
     affordable = [r for r in rows if not max_price or (price(r) is not None and price(r) <= max_price)]
 
     def show(row):
         return "  %+5.1f | damage %s, EHP %+.1f%% | %s | %s | %s%s" % (
             row["score"], " / ".join("%+.1f%%" % d for d in row["dps"]), row["ehp"],
-            "price unknown" if price(row) is None else "~%.0f ex" % price(row), row["name"], row["effect"],
+            "owned" if row["name"].lower() in have else "price unknown" if price(row) is None else "~%.0f ex" % price(row), row["name"], row["effect"],
             " | BREAKS: " + ", ".join(row["broken"]) if row["broken"] else "")
     lines = ["%s sockets: %s" % (SLOTS[slot], ", ".join("EMPTY" if s == "None" else s for s in sockets))]
     for socket in sorted({r["socket"] for r in rows}):
@@ -46,18 +58,24 @@ def report(slot, sockets, rows, known, conditions="", max_price=None, most=10):
         lines.append("In the empty socket:" if now == "None" else "In place of %s (change against now):" % now)
         good = sorted((r for r in here if not r["broken"]), key=lambda r: (-r["score"], r["name"]))[:most]
         lines += [show(r) for r in good] or ["  nothing in this price range"]
+        worth = best_value(here, price)
+        lines.append("  BEST FOR ITS PRICE: " + ("keep the extra arrow, unless only one target matters" if EXTRA in now else
+                                                show(worth).strip() if worth else "keep what is there"))
+        mine = [r for r in here if r["name"].lower() in have and r not in good]
+        lines += ["  Owned, not among the best:"] + [show(r) for r in sorted(mine, key=lambda r: -r["score"])] if mine else []
         strong = sorted((r for r in here if r["broken"] and r["score"] > 1), key=lambda r: (-r["score"], r["name"]))[:3]
         lines += [show(r) for r in strong]
     silent = sorted({r["name"]: r for r in affordable if r["unread"] and abs(r["score"]) < 0.1 and price(r) is not None}.values(),
                     key=lambda r: price(r))[:15]
     if silent:
         lines += ["PoB does not calculate these; judge the text:"] + ["  ~%.0f ex | %s | %s" % (price(r), r["name"], r["effect"]) for r in silent]
+    lines += ["Do not fit this item or are worn already: " + ", ".join(unknown)] if unknown else []
     lines += ["Damage is per skill: %s." % ", ".join(config.SKILLS),
               "An augment is lost when another one is put in its socket. Mana is not part of the score.", legend(conditions, "", 0)]
     return "\n".join(lines)
 
 
-def value(engine, xml, market, slot, conditions="", max_price=None):
+def value(engine, xml, market, slot, conditions="", max_price=None, owned=()):
     if slot not in SLOTS:
         raise ValueError("unknown slot %s: use one of %s" % (slot, ", ".join(SLOTS)))
     sockets, rows = rank(engine, xml, slot, conditions)
@@ -65,7 +83,7 @@ def value(engine, xml, market, slot, conditions="", max_price=None):
         known, problem = market.ninja(), ""
     except MarketError as error:
         known, problem = {}, "\nNo prices: %s" % error
-    return report(slot, sockets, rows, known, conditions, max_price) + problem
+    return report(slot, sockets, rows, known, conditions, max_price, owned=owned) + problem
 
 
 def main():

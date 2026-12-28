@@ -23,7 +23,8 @@ Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 ## What to advise first
 Start with `what_next` (after `import_character`): everything in one list, the best steps measured together. It covers quality,
 catalysts, runeforging, runes, instilling, bones and the Reforging Bench. For any question about gear or improving, name what it finds
-in each of these without waiting to be asked, also when the answer is "not worth it". Then, in this order:
+in each of these without waiting to be asked, also when the answer is "not worth it". For an
+item to buy, run `augment_value` with `item` and with `owned` (what the user has shown), and name the runes together with the item. Then, in this order:
 1. What costs nothing: `campaign_rewards`, `passive_value`, `passive_swaps`, empty sockets (`stats`), unspent ascendancy points.
 2. Cheap purchases with a clear gain, checked together with `check_set`.
 3. Expensive items last. Compare crafting with buying: a finished item is often cheaper than the attempts.
