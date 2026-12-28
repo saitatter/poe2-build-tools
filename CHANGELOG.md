@@ -55,6 +55,7 @@
   `expedition.bat` opens the map in a window to mark what is important, what must not be blasted and where nothing can be placed.
 
 ### Fixes
+- `sell_plan` and `craft_odds` no longer read an item as having more prefixes or suffixes than it can have.
 - An item list that gives the size of each item keeps two equal items side by side apart.
 - `passive_swaps` and `what_next` no longer miss a swap because the first refunds tried for it cost spirit or attributes; `what_next` also shows the swap with the most EHP.
 - `what_next` no longer lists found items that were compared with something you have replaced since, or that you wear by now.

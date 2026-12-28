@@ -132,6 +132,12 @@ with tempfile.TemporaryDirectory() as folder:
 check("equal items side by side are two when their size is known", counts == [1, 2])
 
 
+read = crafting.identify([("", "+5 to A"), ("", "+5 to B"), ("", "+180 to Accuracy Rating")], [
+    ("Prefix", "a", 1, "+(1-9) to A"), ("Prefix", "b", 1, "+(1-9) to B"), ("Prefix", "low", 1, "+(80-100) to Accuracy Rating"),
+    ("Prefix", "high", 1, "+(80-100) to Accuracy Rating"), ("Suffix", "end", 1, "+(80-100) to Accuracy Rating")], 3)
+check("an item is never read with more prefixes than it can have", sorted(a[0] for a, _, _ in read) == ["Prefix"] * 3 + ["Suffix"])
+
+
 class Hit:
     """A passive with 100% more EHP while not hit recently and 30% less after a hit; another one always gives 10%."""
     def run(self, script, xml, args):

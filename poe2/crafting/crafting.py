@@ -101,7 +101,9 @@ def identify(lines, affixes, limit, notes=None):
                 and all(k[0][1] != c[0][1] for c in chosen if c[0]) and sum(c[0] is not None and c[0][0] == k[0][0] for c in chosen) < limit]
         for size in (1, 2):
             for extra in itertools.combinations(free, size):
-                if len({k[0][1] for k in extra}) == size and fits(index, chosen + list(extra)):
+                sides = [c[0][0] for c in chosen + list(extra) if c[0]]
+                if (len({k[0][1] for k in extra}) == size and max(map(sides.count, sides)) <= limit  # two at once can be one too many
+                        and fits(index, chosen + list(extra))):
                     yield from solve(index + 1, chosen + list(extra), unknown)
         if unknown and not covered:
             yield from solve(index + 1, chosen + [(None, {index: lines[index][1]})], unknown - 1)
