@@ -13,7 +13,7 @@ arguments are for a 2560x1440 game window; other heights are scaled. Normal (12x
 import argparse, ctypes, os, re, sys, time
 
 import numpy
-from PIL import Image, ImageGrab
+from PIL import Image, ImageGrab, PngImagePlugin
 
 from poe2.items.collect_items import clipboard_text
 from poe2.items.items import is_item
@@ -294,6 +294,21 @@ def read_recording(path):
     return {(int(r), int(c)): block.strip() for r, c, block in zip(parts[1::3], parts[2::3], parts[3::3])}
 
 
+def picture_beside(path):
+    """Where the picture of the tab is kept that a scan file was read from."""
+    return os.path.splitext(path)[0] + ".png"
+
+
+def save_picture(image, grid, path):
+    """The tab alone, for stash_map; the place of the grid is written into the file."""
+    x, y, cell, columns, rows = grid
+    edge = cell * (0.25 if columns == 12 else 0.5)
+    left, top = max(0, round(x - edge)), max(0, round(y - edge))
+    info = PngImagePlugin.PngInfo()
+    info.add_text("grid", "%.2f,%.2f,%.4f,%d,%d" % (x - left, y - top, cell, columns, rows))
+    image.crop((left, top, round(x + cell * columns + edge), round(y + cell * rows + edge))).save(path, pnginfo=info)
+
+
 def point(text):
     x, y = text.split(",")
     return int(x), int(y)
@@ -362,6 +377,8 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with open(out, "a", encoding="utf-8", newline="\n") as f:
             f.writelines("===== %s %d,%d %dx%d =====\n%s\n" % ((args.label,) + item) for item in items)
+        if args.fresh or args.plan is not None:
+            save_picture(image, grid, picture_beside(out))
     print("%s: %d items, %d occupied cells, %d hovers, %.1f s"
           % (args.label, len(items), len(occupied), hovers, time.time() - started))
     if unread:

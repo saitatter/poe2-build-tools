@@ -141,7 +141,17 @@ def scan_stash(arguments):
         raise ValueError((done.stderr or done.stdout).strip().splitlines()[-1])
     if arguments.get("triage") is False:
         return done.stdout.strip() + "\nsaved: " + path
+    if arguments.get("window", True):
+        stash_map({})  # opened now: it fills in the prices when they are saved
     return done.stdout.strip() + "\n\n" + triage_items(dict(arguments, file=path, items=None))
+
+
+def stash_map(arguments):
+    from poe2.items import stash_map as window
+    if not os.path.exists(window.OPEN):
+        raise ValueError("no scan yet: scan_stash reads the open tab first")
+    window.start()
+    return "The window \"%s\" is open: prices on the picture of the tab, details of the item under the mouse. It reads new scans and prices by itself." % window.TITLE
 
 
 def triage_items(arguments):
@@ -569,9 +579,13 @@ TOOLS = {
                    schema({"label": text_property("Name of the tab, one word"),
                            "triage": {"type": "boolean", "description": "false = only read the items"},
                            "plan": {"type": "boolean", "description": "true = also try whether crafting first pays, one table"},
+                           "window": {"type": "boolean", "description": "false = do not open the window with the prices on the picture (stash_map)"},
                            "max_cost": {"type": "number", "description": "With plan: most exalted to spend on one item, default 100"},
                            "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8; triage_items with file=data/stash_open.txt goes on"},
                            "build": COMMON["build"]})),
+    "stash_map": (stash_map, "Opens a window for the user: the last scanned stash tab with the price on every item, and on hover its price, whether and how "
+                  "to craft on it for profit, and what is missing for better paid combinations. It shows what scan_stash and triage_items saved; "
+                  "run triage_items with file=data/stash_open.txt and plan=true first when prices are missing. scan_stash opens it by itself.", schema({})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "
                      "disenchant. Default items: the newest collected or scanned list in data/. Trade searches are paced, so a call "
                      "can take minutes; call again for the rest (prices are cached 6 h).",

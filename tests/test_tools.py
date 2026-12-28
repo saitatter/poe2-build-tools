@@ -1,5 +1,5 @@
 """Offline tests of the comparisons, builds and reports; PoB and the network are not needed. Usage: python test_tools.py"""
-import collections, os, subprocess, sys, tempfile
+import collections, os, subprocess, sys, tempfile, types
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -585,6 +585,12 @@ check("the triage sells a fractured item as a base", (verdict, worth) == ("SELL"
 check("and a blank Exceptional one", triage.judge(seller, shoes, None, 2.0, True)[::2] == ("SELL", 33.0))
 check("the ones that are bought as bases are asked about first", sorted([items.parse(BELT % 30), locked], key=triage.urgency)[0] is locked)
 text = "\n".join(triage.table(seller, [("SELL", "A | B", 33.0, "no", "x"), ("CHECK", "C", None, "-", "y")]))
+try:
+    sell_plan.quick(None, None, seller, types.SimpleNamespace(combos={}, price=None), BELT % 30, 1.0, 100, 0.8)
+    unknown = ""
+except ValueError as error:
+    unknown = str(error)
+check("without combination prices crafting is not judged", "has a price yet" in unknown)
 check("the table keeps its columns", all(line.count("|") == 6 for line in text.splitlines()) and "~33 ex" in text)
 
 # what was really earned

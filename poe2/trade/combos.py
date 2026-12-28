@@ -201,11 +201,8 @@ def in_exalted(market, entries):
     return sorted(values)
 
 
-def chance(book, item, worth=None, least=30):
-    """What the saved prices say about an item, without a request: (note, True when it already has the combination) or None.
-    item: from items.parse; worth: its price so far. For the triage: it only points at items that deserve a closer look."""
-    if item["corrupted"] or item["unidentified"] or item["rarity"] not in ("Rare", "Magic") or item["class"] not in book.combos:
-        return None
+def have_of(item):
+    """features() of a parsed item, with its implicits and runes in the totals."""
     text = item["text"]
     fixed = [line.strip() for line in text.splitlines() if re.search(r"\((?:rune|implicit|enchant)\)$", line.strip())]
     header = ""
@@ -213,7 +210,25 @@ def chance(book, item, worth=None, least=30):
         header = line if line.startswith("{") else "" if line.startswith("---") else header
         if "Implicit" in header and not line.startswith("{"):
             fixed.append(line)
-    have = features(item["mods"], base_values(text), fixed)
+    return features(item["mods"], base_values(text), fixed)
+
+
+def closest(book, item, worth=None, most=3):
+    """[(name, price, [(need, part of it that is there)])]: the better paid combinations this item is nearest to."""
+    have = have_of(item)
+    rows = [(share(c, have), book.price(c), c) for c in book.combos.get(item["class"], []) if (book.price(c) or 0) > (worth or 0) + 1]
+    rows.sort(key=lambda r: (-sum(r[0]) / len(r[0]), -r[1]))
+    return [(c.name, price, [(words(Combo(c.kind, c.name, (need,))), round(part, 2)) for need, part in zip(c.needs, parts)])
+            for parts, price, c in rows[:most]]
+
+
+def chance(book, item, worth=None, least=30):
+    """What the saved prices say about an item, without a request: (note, True when it already has the combination) or None.
+    item: from items.parse; worth: its price so far. For the triage: it only points at items that deserve a closer look."""
+    if item["corrupted"] or item["unidentified"] or item["rarity"] not in ("Rare", "Magic") or item["class"] not in book.combos:
+        return None
+    text = item["text"]
+    have = have_of(item)
     affixes = len(re.findall(r"^\{.*(?:Prefix|Suffix) Modifier", text, re.M)) or len(item["mods"])
     room = affixes < (4 if item["class"] == "Jewels" else 6)
     rows = sorted(((book.price(c), c) for c in book.combos[item["class"]] if (book.price(c) or 0) >= max(least, 2 * (worth or 0))), key=lambda r: -r[0])

@@ -51,6 +51,8 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 ## Triage (what to sell, keep, break down)
 - Items: the user runs `collect-items.bat` and presses Ctrl+C on each item (clipboard is only read). PoE2 has no stash API.
 - When the user asks for the open stash tab: `scan_stash` (with `plan=true` for the table). The stash must be open and the user leaves the mouse alone.
+  It opens a window (`stash_map`) with the prices on the picture; it updates itself when `triage_items` with `file=data/stash_open.txt` and
+  `plan=true` prices the rest. In the table "not tried" is an open question, never "not worth crafting": say which items that is.
 - `triage_items` (MCP) or `python -m poe2.items.triage` -> `data/triage_report.md`. Default list: the newer of `stash_items.txt` and `stash_raw.txt`. Items passed as text do not replace the saved report.
 - Jewels are compared in the sockets allocated on the tree; charms and flasks are not evaluated.
 - Prices: official trade site. Cheap currency comes from poe.ninja, because site exchange listings are junk below ~8 ex (user told why; drop it if they ask).

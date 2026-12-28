@@ -337,14 +337,18 @@ def value(engine, xml, market, text, most=100, given=None, refresh=4):
 
 
 def quick(engine, xml, market, book, text, now, most, sells_at):
-    """The plan that brings the most, or None, for the triage: saved combination prices only, no request."""
+    """(the plan that brings the most or None, why there is none), for the triage: saved combination prices only, no request."""
     parsed = parse(text)
     offers = [(c, book.price(c)) for c in book.combos.get(parsed["class"], []) if book.price(c)]
-    if (max((price for _, price in offers), default=0) - now) * sells_at < WORTH_IT:
-        return None
+    if not offers:  # nothing to judge a result by, which is not the same as "does not pay"
+        raise ValueError("no combination of %s has a price yet" % parsed["class"])
+    combo, best = max(offers, key=lambda offer: offer[1])
+    if (best - now) * sells_at < WORTH_IT:
+        return None, "the best paid combination known (%s, %s) does not bring enough more" % (combo.name, show(market, best))
     item = load(engine, xml, market, text.strip())
     buyers = Buyers(item, offers, now, sells_at)
-    return search(available(item, buyers, market.ninja(), most), buyers, item["mods"], most)[0]
+    plan, _, found = search(available(item, buyers, market.ninja(), most), buyers, item["mods"], most)
+    return plan, None if plan else "the best plan of up to %g ex: about %+.0f ex" % (most, found or 0)
 
 
 def main():

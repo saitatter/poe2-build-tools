@@ -63,7 +63,7 @@ def parse(text):
         "ilvl": number("Item Level"), "quality": number("Quality"), "stack": number("Stack Size") or 1,
         "level": number("Level"), "sockets": sum(len(l.split(":")[1].split()) for l in body if l.startswith("Sockets:")),
         "corrupted": "Corrupted" in body,
-        "evasion": any(l.startswith("Evasion Rating:") for l in body) and not any(l.startswith("Armour:") for l in body), "unidentified": "Unidentified" in body, "mods": [],
+        "evasion": any(l.startswith("Evasion Rating:") for l in body) and not any(l.startswith("Armour:") for l in body), "unidentified": any(re.match(r"Unidentified( \(Tier \d+\))?$", l) for l in body), "mods": [],
         "fractured": [],  # the modifiers that cannot be changed any more, also in "mods"
         "note": next((l[6:] for l in body if l.startswith("Note: ")), ""),  # the price it is listed for: "~price 2 chaos"
     }
@@ -88,7 +88,7 @@ def parse(text):
                 continue
             if "Implicit" in header or re.search(r"\((rune|implicit|enchant)\)$", line):
                 continue
-            if line in ("Corrupted", "Mirrored", "Unidentified") or line.startswith(("Note:", '"')):
+            if line in ("Corrupted", "Mirrored") or line.startswith(("Note:", '"', "Unidentified")):
                 continue
             fixed = "Fractured" in header or "(fractured)" in line
             line = re.sub(r"\((?:crafted|desecrated|fractured|augmented)\)", "", line).split(" \u2014 ")[0]

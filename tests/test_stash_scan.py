@@ -113,5 +113,67 @@ real = os.path.join(config.ROOT, "data", "test", "stash_tab1")
 if os.path.exists(real + ".png") and os.path.exists(real + ".txt"):
     every_size("real", full_screen(Image.open(real + ".png")), s.read_recording(real + ".txt"), collections.Counter(read_items(real + ".txt")))
 
+# the window with the prices
+import json, time, types
+
+from poe2.items import stash_map as m
+
+RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
+BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
+rates = {"divine": 300.0, "chaos": 15.0}
+known = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarity": "Rare", "ilvl": 80, "corrupted": False, "unidentified": False,
+         "verdict": "CRAFT", "why": "~30 ex (from 5 ex; 9 listings, x)", "worth": 30.0, "price": {"low": 5.0, "typical": 30.0, "matches": 9, "how": "x"}, "listed": 90.0,
+         "closest": [["life and resistances", 60.0, [["+80 to maximum Life", 0.5], ["80+ total elemental resistance", 1.0]]]],
+         "craft": {"says": "+20 ex for ~10 ex", "why": None, "net": 20.0, "cost": 10.0, "better": 0.4, "worse": 0.1, "hits": [],
+                   "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}, {"name": "Chaos Orb", "cost": 9.0, "stop": 45.0}]}}
+with tempfile.TemporaryDirectory() as folder:
+    scan_file, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
+    with open(scan_file, "w", encoding="utf-8") as f:
+        f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
+    with open(prices, "w", encoding="utf-8") as f:
+        json.dump({"items": [known], "rates": rates, "left": 3}, f)
+    items, got, notes = m.load(scan_file, prices)
+    check("two equal items both get the price, an unknown one waits", [i["verdict"] for i in items] == ["CRAFT", "CRAFT", None] and notes == ["3 items not priced yet"])
+    check("the tier after Unidentified is understood", items[2]["unidentified"] and m.badge(items[2], got)[0][0] == "identify")
+    s.save_picture(image, GRID, s.picture_beside(scan_file))
+    picture, grid = m.tab_picture(scan_file, items)
+    check("the picture of the tab keeps the place of its grid", picture.width < image.width and picture.getpixel((round(grid[0] + CELL), round(grid[1] + 5)))
+          == image.getpixel((round(X + CELL), round(Y + 5))))
+    view, scale, at = m.paint(picture, grid, items, got, (500, 500))
+    centre = lambda item: tuple((a + b) / 2 for a, b in zip(m.box_of(item, grid, scale, at)[:2], m.box_of(item, grid, scale, at)[2:]))
+    check("the item under the mouse is found", all(m.item_at(items, grid, scale, at, *centre(i)) is i for i in items) and m.item_at(items, grid, scale, at, 499, 499) is None)
+    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("30?", "#ffffff"), ("craft +20", m.COLOURS["CRAFT"])])
+    said = "\n".join(text for _, text in m.details(items[0], got))
+    check("the details have the steps, when to stop and what is missing", all(part in said for part in (
+        "1. Exalted Orb", "2. Chaos Orb", "less than 45 ex", "needs +80 to maximum Life (50% there)", "has 80+ total", "probably too much")))
+    untried = dict(items[0], craft={"says": "not tried: x", "why": "not tried: x"})
+    check("not tried is not called not worth it", "Not tried: x." in [text for _, text in m.details(untried, got)])
+    try:
+        import tkinter
+        root = tkinter.Tk()
+    except Exception as error:
+        print("SKIP the window: %s" % error)
+    else:
+        problems = []
+        root.report_callback_exception = lambda *error: problems.append(error)
+        root.geometry("1100x700+0+0")
+        os.utime(scan_file, (time.time() - 60,) * 2), os.utime(prices, (time.time() - 60,) * 2), os.utime(s.picture_beside(scan_file), (time.time() - 60,) * 2)
+        window = m.Window(root, scan_file, None, prices)
+        until = time.time() + 10
+        while time.time() < until and not hasattr(window, "scale"):
+            root.update()
+        spot = m.box_of(window.items[0], window.grid, window.scale, window.at)
+        mouse = types.SimpleNamespace(x=spot[0] + 5, y=spot[1] + 5)
+        window.hover(mouse)
+        check("hovering shows the item", "Dire Loop" in window.words.get("1.0", "end") and str(window.plan["state"]) == "disabled")
+        window.pin(mouse)
+        window.look(None)
+        check("a click keeps it and offers a plan", "Dire Loop" in window.words.get("1.0", "end") and str(window.plan["state"]) == "normal")
+        window.choose("Sell")
+        window.pinned = None
+        window.hover(mouse)
+        check("items of another group are not pointed at", window.over is None and not problems)
+        root.destroy()
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

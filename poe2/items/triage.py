@@ -5,7 +5,7 @@ Usage: python -m poe2.items.triage [ITEMS_FILE] [--build NAME] [--min-sell EXALT
 Default items file: the newer of data/stash_items.txt (collect_items.py) and data/stash_raw.txt.
 The report is also saved to data/triage_report.md.
 """
-import argparse, os, sys
+import argparse, os, re, sys, time
 
 from poe2.core import builds, cli, config
 from poe2.items.items import parse, read_items
@@ -19,6 +19,7 @@ ROOT = config.ROOT
 ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
 SCANNED = os.path.join(ROOT, "data", "stash_raw.txt")
 REPORT = os.path.join(ROOT, "data", "triage_report.md")
+DETAILS = os.path.join(ROOT, "data", "triage_items.json")  # the same for stash_map
 BASE_CLASSES = {"Bows", "Quivers", "Helmets", "Body Armours", "Gloves", "Boots", "Rings", "Amulets", "Belts", "Jewels"}
 MIN_BASE_ILVL = 75
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
@@ -124,7 +125,7 @@ def judge(market, item, upgrade, min_sell, price_it):
             price = base_price
     base = (item["rarity"] in ("Normal", "Magic") and item["class"] in BASE_CLASSES and item["ilvl"] >= MIN_BASE_ILVL
             and not item["corrupted"] and (item["class"] not in ARMOUR or item["evasion"]))
-    item["worth"] = (price or {}).get("typical")
+    item["worth"], item["price"] = (price or {}).get("typical"), price
     destroy = breakdown(None if price_it is False else market, item)
     # never advise destroying something that could be valuable and has no price
     if price is None and (worth_pricing(item) or crafting_base(item)):
@@ -152,16 +153,38 @@ def judge(market, item, upgrade, min_sell, price_it):
 
 
 def craft_first(engine, build_xml, market, book, item, most, sells_at):
-    """(what crafting adds, for the table; the plan or None)"""
+    """(what crafting adds, for the table; the plan or None; why there is none)"""
     if item["corrupted"] or item["unidentified"] or item["class"] not in CATEGORIES or item["rarity"] == "Unique":
-        return "-", None
+        return "-", None, "corrupted: it cannot be changed" if item["corrupted"] else "identify it first" if item["unidentified"] else "this kind is not crafted on"
     if item["worth"] is None:
-        return "not tried: no price", None
+        return "not tried: no price", None, "not tried: the item has no price yet"
     try:
-        plan = sell_plan.quick(engine, build_xml, market, book, item["text"], item["worth"], most, sells_at)
+        plan, why = sell_plan.quick(engine, build_xml, market, book, item["text"], item["worth"], most, sells_at)
     except (ValueError, RuntimeError, MarketError) as error:
-        return "not tried: " + str(error).strip().splitlines()[-1][:120], None
-    return ("+%.0f ex for ~%.0f ex" % (plan.net, plan.cost) if plan else "no"), plan
+        why = "not tried: " + str(error).strip().splitlines()[-1][:120]
+        return why, None, why
+    return ("+%.0f ex for ~%.0f ex" % (plan.net, plan.cost) if plan else "no"), plan, why
+
+
+def detail(market, book, item, verdict, why, craft, sells_at):
+    """One item for data/triage_items.json. craft: what craft_first gave, or None when crafting was not asked for"""
+    price, extra, plan = item.get("price"), None, None
+    if craft:
+        extra, plan = {"says": craft[0], "why": craft[2]}, craft[1]
+    if plan:
+        extra.update(net=plan.net, cost=plan.cost, better=plan.better, worse=plan.worse,
+                     steps=[{"name": step.name, "cost": step.cost, "stop": None if number == 0 or stop == float("inf") else stop / sells_at}
+                            for number, (step, stop) in enumerate(zip(plan.steps, plan.stops))],
+                     hits=[{"chance": chance, "name": combo.name, "needs": combos.words(combo)} for combo, chance in plan.finds])
+    listed = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
+    try:
+        rate = market._rate(listed.group(2)) if listed else None
+    except MarketError:
+        rate = None
+    near = book and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
+    return {"text": item["text"], "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"], "corrupted": item["corrupted"],
+            "unidentified": item["unidentified"], "verdict": verdict, "why": why, "worth": item.get("worth"), "price": price, "craft": extra,
+            "listed": float(listed.group(1)) * rate if rate else None, "closest": combos.closest(book, item, item.get("worth")) if near else []}
 
 
 def table(market, rows):
@@ -207,17 +230,23 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             ledger.record(items)
         except MarketError:
             pass  # no exchange rate now
+    details = []
     if plan_cost is not None and engine and prices:
         planned = []
         for verdict, order, title, why, item in rows:
             item.setdefault("worth", None)
-            extra, plan = craft_first(engine, build_xml, market, book, item, plan_cost, ledger.share()[0]) if verdict not in ("EQUIP", "KEEP") else ("-", None)
-            if plan:
+            # KEEP and EQUIP too: a cheap item can still be worth crafting on
+            item["craft"] = extra, plan, _ = craft_first(engine, build_xml, market, book, item, plan_cost, ledger.share()[0])
+            if plan and verdict != "EQUIP":
                 verdict, order = "CRAFT", -plan.net
                 why = "first %s; run sell_plan before each step; %s" % (plan.steps[0].name, why)
             worth = item["worth"] if item["worth"] is not None else -order if verdict == "SELL" else None
             planned.append((ORDER.index(verdict), order, (verdict, title, worth, extra, why)))
+            details.append(detail(market, book, dict(item, worth=worth), verdict, why, item["craft"], ledger.share()[0]))
         rows = [row for _, _, row in sorted(planned, key=lambda r: r[:2])]
+
+    elif prices:
+        details = [detail(market, book, dict(item, worth=item.get("worth", -order or None)), verdict, why, None, 1) for verdict, order, _, why, item in rows]
 
     lines = ["# Item triage (%d)" % len(rows)]
     if prices:
@@ -245,6 +274,12 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     if save:
         with open(REPORT, "w", encoding="utf-8") as f:
             f.write(report + "\n")
+        if details:
+            try:
+                rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
+            except MarketError:
+                rates = {}
+            market._save(DETAILS, {"time": time.time(), "rates": rates, "problem": problem, "left": len(needy) - len(asked), "items": details})
     return report
 
 

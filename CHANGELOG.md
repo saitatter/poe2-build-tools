@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the
+  price is, whether and how to craft on it for profit, and what it lacks for better paid combinations. `scan_stash` opens it.
 - Path of Building MCP server, trade upgrade search ranked by PoB, item triage and a Claude Code skill.
 - `check_set` equips several items together and reports the total change and what breaks.
 - `find_upgrades` can be limited to a base, required modifiers, energy shield or evasion, waits for rate limits on
@@ -72,6 +74,8 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- The triage says "not tried" instead of "no" when no combination price is known to judge crafting by, and also tries cheap items.
+- Items marked "Unidentified (Tier 3)" are recognised as unidentified.
 - `find_upgrades` names much better items that only lack a few attribute points or a resistance, instead of saying that nothing beats the worn one.
 - `find_upgrades` no longer lists mana flasks that take part of the mana they give from life.
 - The Thaumic Draw is measured with what it does: the damage buffs of Archmage and Mana Tempest count for attacks, so upgrade searches no
