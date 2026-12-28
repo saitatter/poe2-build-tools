@@ -1,6 +1,7 @@
-"""Sort collected items: equip, sell (with an approximate price), keep as a crafting base, salvage or disenchant.
+"""Sort collected items: equip, craft and sell, sell (with an approximate price), keep as a crafting base, salvage or disenchant.
 
-Usage: python -m poe2.items.triage [ITEMS_FILE] [--build NAME] [--min-sell EXALTED] [--no-upgrades] [--no-prices]
+Usage: python -m poe2.items.triage [ITEMS_FILE] [--build NAME] [--min-sell EXALTED] [--no-upgrades] [--no-prices] [--plan [MAX_COST]]
+--plan also tries on every item whether crafting first pays (as sell_plan does) and answers with one table.
 Default items file: the newer of data/stash_items.txt (collect_items.py) and data/stash_raw.txt.
 The report is also saved to data/triage_report.md.
 """
@@ -8,6 +9,7 @@ import argparse, os, sys
 
 from poe2.core import builds, cli, config
 from poe2.items.items import parse, read_items
+from poe2.crafting import sell_plan
 from poe2.trade import combos, price_item, sales
 from poe2.trade.market import CATEGORIES, Market, MarketError
 from poe2.core.measure import text_file
@@ -22,7 +24,7 @@ MIN_BASE_ILVL = 75
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
 WEAPONS_MARTIAL = {"Bows", "Crossbows", "Quarterstaves", "Spears", "One Hand Maces", "Two Hand Maces", "Talismans"}
 WEAPONS_CASTER = {"Wands", "Staves", "Sceptres"}
-ORDER = ["EQUIP", "SELL", "CHECK", "BASE", "SALVAGE", "DISENCHANT", "KEEP"]
+ORDER = ["EQUIP", "CRAFT", "SELL", "CHECK", "BASE", "SALVAGE", "DISENCHANT", "KEEP"]
 
 
 def default_items():
@@ -149,8 +151,30 @@ def judge(market, item, upgrade, min_sell, price_it):
     return "KEEP", "; ".join(notes) or "no price or rule for %s" % (item["class"] or "this item"), None
 
 
+def craft_first(engine, build_xml, market, book, item, most, sells_at):
+    """(what crafting adds, for the table; the plan or None)"""
+    if item["corrupted"] or item["unidentified"] or item["class"] not in CATEGORIES or item["rarity"] == "Unique":
+        return "-", None
+    if item["worth"] is None:
+        return "not tried: no price", None
+    try:
+        plan = sell_plan.quick(engine, build_xml, market, book, item["text"], item["worth"], most, sells_at)
+    except (ValueError, RuntimeError, MarketError) as error:
+        return "not tried: " + str(error).strip().splitlines()[-1][:120], None
+    return ("+%.0f ex for ~%.0f ex" % (plan.net, plan.cost) if plan else "no"), plan
+
+
+def table(market, rows):
+    """rows: [(verdict, title, price or None, what crafting adds, details)]"""
+    cell = lambda text: str(text).replace("|", "/")
+    lines = ["| Do | Item | Sells for | Craft first | Details |", "|---|---|---|---|---|"]
+    return lines + ["| %s |" % " | ".join(map(cell, (verdict, title, "~" + amount(market, worth) if worth is not None else "?", extra, why)))
+                    for verdict, title, worth, extra, why in rows]
+
+
 def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
-           save=True):
+           save=True, plan_cost=None):
+    """plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table"""
     market = market or Market()
     items = [parse(t) for t in texts]
     found, problem = {}, None
@@ -183,6 +207,17 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             ledger.record(items)
         except MarketError:
             pass  # no exchange rate now
+    if plan_cost is not None and engine and prices:
+        planned = []
+        for verdict, order, title, why, item in rows:
+            item.setdefault("worth", None)
+            extra, plan = craft_first(engine, build_xml, market, book, item, plan_cost, ledger.share()[0]) if verdict not in ("EQUIP", "KEEP") else ("-", None)
+            if plan:
+                verdict, order = "CRAFT", -plan.net
+                why = "first %s; run sell_plan before each step; %s" % (plan.steps[0].name, why)
+            worth = item["worth"] if item["worth"] is not None else -order if verdict == "SELL" else None
+            planned.append((ORDER.index(verdict), order, (verdict, title, worth, extra, why)))
+        rows = [row for _, _, row in sorted(planned, key=lambda r: r[:2])]
 
     lines = ["# Item triage (%d)" % len(rows)]
     if prices:
@@ -191,6 +226,10 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
                          "sales." % (market.league, market.divine()))
         except MarketError as error:
             problem = str(error)
+    if plan_cost is not None and engine and prices:
+        lines += [""] + table(market, rows) + ["", "Craft first: average net profit of the best plan of up to %g ex, with the saved combination prices; "
+                                               "%.0f%% of an asking price counts as income (%s)." % ((plan_cost, ledger.share()[0] * 100, ledger.share()[1]))]
+        rows = []
     for verdict in ORDER:
         group = sorted((r for r in rows if r[0] == verdict), key=lambda r: r[1:4])
         if group:
@@ -216,14 +255,17 @@ def main():
     options.add_argument("--min-sell", type=float, default=2.0)
     options.add_argument("--no-upgrades", action="store_true")
     options.add_argument("--no-prices", action="store_true")
+    options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST", help="also try whether crafting first pays")
     args = options.parse_args()
+    if args.plan is not None and (args.no_prices or args.no_upgrades):
+        options.error("--plan needs prices and Path of Building")
     texts = read_items(os.path.abspath(args.file))
     if not texts:
         sys.exit("no items in " + args.file)
     engine = xml = None
     if not args.no_upgrades:
         xml, engine = builds.load(args.build), Engine()
-    cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices))
+    cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, plan_cost=args.plan))
 
 if __name__ == "__main__":
     main()

@@ -53,8 +53,9 @@ Start with `what_next` (after `import_character`): everything in one list, the b
 - poe2wiki.net has a bot check: do not pass it yourself; ask the user to open the page.
 
 ## Selling: as it is, or improve first
-1. `triage_items` for many items; it marks those that have or nearly have a well paid combination (saved prices, no request).
-   Blank Normal bases of item level 80+ can sell for more than the rares around them: never call them worthless without a price.
+1. `triage_items` with `plan=true` for a whole tab: one table with price and whether crafting first pays (about 2 minutes; call again while items are
+   not priced yet). Blank Normal bases of item level 80+ can sell for more than the rares around them: never call them worthless without a price.
+   Without `plan`, it marks those that have or nearly have a well paid combination (saved prices, no request).
 2. `sell_plan` for each marked item. It answers with net profit, share of tries that end below today's price, and the price at which to stop.
    After every orb the user copies the item again and `sell_plan` runs again.
 3. Never advise a step on an item without a price ("DO NOT CRAFT YET"): few similar listings can also mean that it is rare and expensive.

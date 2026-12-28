@@ -56,6 +56,7 @@
 
 - `price_item` and `triage_items` price blank (Normal) bases, Exceptional ones by their quality and sockets, and items with a fractured
   modifier as something to craft on; `sell_plan` also plans blank items.
+- `triage_items` with `plan` answers for a whole tab with one table: sell, craft first or destroy, with prices.
 - `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 
 ### Fixes

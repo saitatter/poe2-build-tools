@@ -336,6 +336,17 @@ def value(engine, xml, market, text, most=100, given=None, refresh=4):
     return report(item, market, now, source, plans, combos, sum(book.entry(c) is None for c in near_first), most, problem, income)
 
 
+def quick(engine, xml, market, book, text, now, most, sells_at):
+    """The plan that brings the most, or None, for the triage: saved combination prices only, no request."""
+    parsed = parse(text)
+    offers = [(c, book.price(c)) for c in book.combos.get(parsed["class"], []) if book.price(c)]
+    if (max((price for _, price in offers), default=0) - now) * sells_at < WORTH_IT:
+        return None
+    item = load(engine, xml, market, text.strip())
+    buyers = Buyers(item, offers, now, sells_at)
+    return search(available(item, buyers, market.ninja(), most), buyers, item["mods"], most)[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("item", help="file with the item text")

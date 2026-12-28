@@ -130,7 +130,8 @@ def triage_items(arguments):
         raise ValueError("no items: pass items=<text> or collect them with collect_items.py into " + path)
     xml = builds.load(arguments.get("build"))
     return triage.triage(texts, engine(), xml, float(arguments.get("min_sell", 2)), arguments.get("prices", True),
-                         max_searched=int(arguments.get("max_searched", 8)), save=not text)
+                         max_searched=int(arguments.get("max_searched", 8)), save=not text,
+                         plan_cost=float(arguments.get("max_cost") or 100) if arguments.get("plan") else None)
 
 
 def find_upgrades(arguments):
@@ -529,5 +530,7 @@ TOOLS = {
                              "file": text_property("Items file"), "build": COMMON["build"],
                              "min_sell": {"type": "number", "description": "Worth listing from this many exalted, default 2"},
                              "prices": {"type": "boolean", "description": "false = only the upgrade check, no network"},
-                             "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8"}})),
+                             "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8"},
+                             "plan": {"type": "boolean", "description": "true = also try on each item whether crafting first pays, and answer with one table"},
+                             "max_cost": {"type": "number", "description": "With plan: most exalted to spend on one item, default 100"}})),
 }
