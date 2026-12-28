@@ -54,6 +54,9 @@ def gains(new, old):
     return dps, ehp, sum(dps) / len(dps) + config.EHP_WEIGHT * ehp
 
 
+HIT = "conditionBeenHitRecently"  # PoB configuration option
+
+
 def problems(new, old):
     found = ["%s res %d -> %d" % (r, old[r], new[r]) for r in ("fire", "cold", "lightning") if new[r] < old[r]]
     if new["short"] > old["short"]:
@@ -99,6 +102,22 @@ def tables(engine, xml, script, conditions="", sometimes="", skills=None, **args
     """The answer of a Lua script as [state][skill] -> lines split at tabs."""
     return [[[line.split("\t") for line in engine.run(script, xml, boss(skill, conditions=state, **args)).splitlines()]
              for skill in skills or config.SKILLS] for state in states(conditions, sometimes)]
+
+
+def after_hit(engine, xml, script, conditions="", skills=None, **args):
+    """The lines of tables() for the first skill when you have been hit recently: some defences hold only while nothing hits you."""
+    state = ",".join(c for c in (conditions, HIT) if c)
+    return tables(engine, xml, script, state, skills=(skills or config.SKILLS)[:1], **args)[0][0]
+
+
+def lasting(calm, hit):
+    """{"ehp": the change that also holds after a hit, "calm": the one while nothing hits you}, from changes in %"""
+    return {"ehp": min(calm, hit), "calm": calm}
+
+
+def unless_hit(row):
+    """What to add to a line when part of the EHP is gone after a hit."""
+    return " | EHP %+.1f%% while not hit recently" % row["calm"] if row.get("calm", row["ehp"]) - row["ehp"] >= 1 else ""
 
 
 def change(new, old):

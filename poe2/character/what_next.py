@@ -9,7 +9,7 @@ import argparse, concurrent.futures, json, os, subprocess, sys, time
 
 from poe2.character import augments, gems, instills, passives, polish
 from poe2.core import builds, cli, config
-from poe2.core.measure import UPTIME, average, change, combined, gains, legend, percent, problems, tables, text_file
+from poe2.core.measure import UPTIME, after_hit, average, change, combined, gains, legend, percent, problems, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
 from poe2.trade import report as pages
 from poe2.trade.market import Market, MarketError
@@ -22,7 +22,7 @@ def _passives(engine, xml, known, budget, asked):
     tree = passives.Tree(engine, xml, 5, asked["conditions"], asked["sometimes"], asked["uptime"])
     return [{"kind": "passives", "name": new["name"], "score": tree.score(row), "damage": average(row["damage"], asked["uptime"]),
              "ehp": row["ehp"], "price": 0, "how": "refund " + " and ".join(r["name"] for r in removed),
-             "step": ("passives", ",".join(sorted(new["ids"])), ",".join(sorted(ids)))}
+             "calm": row["calm"], "step": ("passives", ",".join(sorted(new["ids"])), ",".join(sorted(ids)))}
             for new, removed, ids, row in passives.best_swaps(tree)[:4]]
 
 
@@ -36,7 +36,7 @@ def _instill(engine, xml, known, budget, asked):
         price = instills.cost(row["recipe"], known)
         if row is not now and price is not None and price <= budget and row["short"] <= 0:
             found.append({"kind": "instill", "name": row["name"], "score": score(row) - old[0],
-                          "damage": average(row["damage"], asked["uptime"]) - old[1], "ehp": row["ehp"] - old[2], "price": price,
+                          "damage": average(row["damage"], asked["uptime"]) - old[1], "ehp": row["ehp"] - old[2], "calm": row["calm"] - old[2], "price": price,
                           "how": "%s on the amulet, in place of %s" % (", ".join(instills.EMOTIONS.get(r, r) for r in row["recipe"]),
                                                                        worn or "nothing"), "step": ("instill", row["name"], "")})
     return sorted(found, key=lambda r: -r["score"])[:4]
@@ -136,9 +136,10 @@ def together(engine, xml, steps, asked):
     """The numbers after each step, compared with now: [(damage % per state, ehp %, problems)]"""
     with text_file(["\t".join(s["step"]) for s in steps]) as path:
         found = tables(engine, xml, "together.lua", asked["conditions"], asked["sometimes"], steps=path)
+        hit = [combined([line], 1) for line in after_hit(engine, xml, "together.lua", asked["conditions"], steps=path)]
     damage = [[[float(lines[n][1]) for lines in state] for state in found] for n in range(len(steps) + 1)]
     rows = [combined([lines[n] for lines in found[0]], 1) for n in range(len(steps) + 1)]
-    return [(change(damage[n], damage[0]), gains(rows[n], rows[0])[1], problems(rows[n], rows[0])) for n in range(1, len(rows))]
+    return [(change(damage[n], damage[0]), min(gains(rows[n], rows[0])[1], gains(hit[n], hit[0])[1]), problems(rows[n], rows[0])) for n in range(1, len(rows))]
 
 
 def settle(steps, measure, damage_first=False):
@@ -160,7 +161,7 @@ def settle(steps, measure, damage_first=False):
 
 def report(rows, steps, measured, asked, budget, damage_first=False):
     show = lambda r: "  %+5.1f | damage %+.1f%%, EHP %+.1f%% | %s | %s | %s" % (
-        r["score"], r["damage"], r["ehp"], "~%.0f ex" % r["price"] if r["price"] else r.get("cost") or "gold", r["name"], r["how"])
+        r["score"], r["damage"], r["ehp"], "~%.0f ex" % r["price"] if r["price"] else r.get("cost") or "gold", r["name"], r["how"]) + unless_hit(r)
     lines = ["Up to %.0f ex, best first, each measured alone:" % budget]
     lines += [show(r) for r in sorted(rows, key=lambda r: -worth(r, damage_first))[:20]] or ["  nothing"]
     if steps:

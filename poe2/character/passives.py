@@ -8,7 +8,7 @@ import argparse
 import xml.etree.ElementTree as ET
 
 from poe2.core import builds, cli, config
-from poe2.core.measure import UPTIME, average, boss, change, legend, percent, tables, text_file
+from poe2.core.measure import UPTIME, after_hit, average, boss, change, lasting, legend, percent, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
 
 
@@ -63,12 +63,15 @@ class Tree:
         base = found[0][0][0]
         self.short, self.spirit, self.used, self.level = map(int, base[3:7])
         self.have, self.near = [], []
+        hit = {(line[0], line[1]): line for line in after_hit(engine, xml, "nodes.lua", conditions, skills, near=near)}
+        hit_base = next(line for key, line in hit.items() if key[0] not in ("have", "near"))
         keyed = [[{(line[0], line[1]): line for line in lines[1:]} for lines in state] for state in found]
         for key, line in keyed[0][0].items():
             damage = change([[float(s[key][2]) for s in state] for state in keyed],
                             [[float(lines[0][1]) for lines in state] for state in found])
             ids = lambda text: frozenset(i for i in text.split(",") if i)
-            node = {"name": key[1], "damage": damage, "ehp": (float(line[3]) / float(base[2]) - 1) * 100,
+            node = {"name": key[1], "damage": damage,
+                    **lasting((float(line[3]) / float(base[2]) - 1) * 100, (float(hit[key][3]) / float(hit_base[2]) - 1) * 100),
                     "ids": ids(line[6]), "neighbours": ids(line[7]), "effect": line[8]}
             (self.have if key[0] == "have" else self.near).append(node)
 
@@ -82,9 +85,10 @@ class Tree:
         """Measure [(ids added, ids removed)], each as a whole."""
         with text_file(["%s|%s" % (",".join(sorted(add)), ",".join(sorted(remove))) for add, remove in changes]) as path:
             found = tables(self.engine, self.xml, "combos.lua", items=path, **self.asked)
+            hit = after_hit(self.engine, self.xml, "combos.lua", self.asked["conditions"], self.asked["skills"], items=path)
         base, first = [[float(lines[0][1]) for lines in state] for state in found], found[0][0]
         return [{"damage": change([[float(lines[n][1]) for lines in state] for state in found], base),
-                 "ehp": (float(first[n][2]) / float(first[0][2]) - 1) * 100, "short": int(first[n][3]), "spirit": int(first[n][4])}
+                 **lasting(*((float(lines[n][2]) / float(lines[0][2]) - 1) * 100 for lines in (first, hit))), "short": int(first[n][3]), "spirit": int(first[n][4])}
                 for n in range(1, len(changes) + 1)]
 
 
@@ -149,7 +153,7 @@ def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPT
     good = sorted((n for n in tree.near if tree.score(n) > 0.2), key=lambda n: -tree.score(n) / len(n["ids"]))
     lines.append("Best passives for the next points, each measured alone:")
     lines += ["  %5.2f per point | %d points | damage %s, EHP %+.1f%% | %s | %s" % (
-        tree.score(n) / len(n["ids"]), len(n["ids"]), percent(n["damage"]), n["ehp"], n["name"], n["effect"]) for n in good[:15]]
+        tree.score(n) / len(n["ids"]), len(n["ids"]), percent(n["damage"]), n["ehp"], n["name"] + unless_hit(n), n["effect"]) for n in good[:15]]
     if points:
         lines.append("Plan for %d points, measured together:" % points)
         used = 0
@@ -158,7 +162,7 @@ def swaps(engine, xml, points=0, near=5, conditions="", sometimes="", uptime=UPT
             lines.append("  %d points (%d in total): %s -> damage %s, EHP %+.1f%%" % (
                 cost, used, node["name"], percent(row["damage"]), row["ehp"]))
     best = ["  damage %s, EHP %+.1f%% | take %s (%d points) | refund %s (%d points)" % (
-        percent(row["damage"]), row["ehp"], new["name"], len(new["ids"]), " and ".join(r["name"] for r in removed), len(ids)) + "".join(
+        percent(row["damage"]), row["ehp"], new["name"], len(new["ids"]), " and ".join(r["name"] for r in removed), len(ids)) + unless_hit(row) + "".join(
             "\n      lost: " + r["effect"] for r in removed if r["effect"]) for new, removed, ids, row in best_swaps(tree)]
     lines.append("Swaps without new points, each measured as a whole:")
     lines += best[:10] or ["  none gains anything"]

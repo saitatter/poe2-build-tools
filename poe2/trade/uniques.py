@@ -2,7 +2,7 @@
 import re
 
 from poe2.core import config
-from poe2.core.measure import FIELDS, boss, gains, numbers, problems
+from poe2.core.measure import FIELDS, after_hit, boss, gains, numbers, problems
 from poe2.trade.kinds import KINDS
 
 SEARCHED = 2  # uniques looked up on the trade site per search
@@ -17,11 +17,16 @@ def shortlist(engine, xml, name, level):
     lines = [line.split("\t") for line in engine.run("uniques.lua", xml, boss(
         config.SKILLS[0], slots=kind.slots, type=kind.item, level=level)).splitlines()]
     at = lambda line: (lambda row: dict(row, dps=[row["dps"]]))(numbers(line[-len(FIELDS):]))
+    after = after_hit(engine, xml, "uniques.lua", slots=kind.slots, type=kind.item, level=level)
+    hit, hit_old = {tuple(line[1:6]): at(line) for line in after[1:]}, at(after[0])
     old, best, choices = at(lines[0]), {}, {}
     for line in lines[1:]:
         _, slot, title, base, variant, own, unread = line[:7]
         new = at(line)
         dps, ehp, score = gains(new, old)
+        # only the EHP that is left after a hit counts
+        lasts = min(ehp, gains(hit.get(tuple(line[1:6]), new), hit_old)[1])
+        ehp, score = lasts, score - config.EHP_WEIGHT * (ehp - lasts)
         row = {"title": title, "base": base, "variant": variant, "own": [m for m in own.split("\x1f") if m], "slot": slot, "score": score,
                "damage": dps[0], "ehp": ehp, "broken": problems(new, old), "unread": int(unread)}
         if len(row["own"]) == 1 and not row["broken"] and score >= 2 and ehp > -10:

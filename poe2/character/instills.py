@@ -6,7 +6,7 @@ import argparse
 
 from poe2.core import builds, cli, config
 from poe2.trade.market import Market, MarketError
-from poe2.core.measure import UPTIME, average, breakeven, change, legend, percent, states, tables
+from poe2.core.measure import UPTIME, after_hit, average, breakeven, change, lasting, legend, percent, states, tables, unless_hit
 from poe2.core.pob_engine import Engine
 
 # the name in a recipe -> the item (poe.ninja and the currency exchange)
@@ -45,11 +45,13 @@ def rank(engine, xml, conditions="", sometimes="", known=None, most=None):
                 names = [name for name, line in parts[0][0].items() if name == worn or abs(float(line[3]) / pool - 1) > 0.001
                          or (bases[0][0] and abs(float(line[2]) / bases[0][0] - 1) > 0.001)]
                 only = "|".join(names) or "none"
+    after = after_hit(engine, xml, "instills.lua", conditions, only=only, **limit)
+    hit, hit_pool = {line[1]: float(line[3]) for line in after if line[0] == "node"}, float(after[1][2])
     rows = []
     for name in names:
         line = parts[0][0][name]
         rows.append({"name": name, "damage": change([[float(s[name][2]) for s in state] for state in parts], bases),
-                     "ehp": (float(line[3]) / pool - 1) * 100, "short": int(line[4]) - int(first[3]),
+                     **lasting((float(line[3]) / pool - 1) * 100, (hit[name] / hit_pool - 1) * 100), "short": int(line[4]) - int(first[3]),
                      "recipe": line[6].split("+"), "effect": line[7]})
     return worn, rows
 
@@ -63,7 +65,7 @@ def report(worn, rows, known, conditions="", sometimes="", uptime=UPTIME, max_pr
         price = cost(row["recipe"], known)
         text = "  %5.1f | damage %s, EHP %+.1f%% | %s | %s | %s | %s" % (
             score(row), percent(row["damage"]), row["ehp"], "price unknown" if price is None else "~%.0f ex" % price,
-            row["name"], ", ".join(EMOTIONS.get(r, r) for r in row["recipe"]), row["effect"])
+            row["name"], ", ".join(EMOTIONS.get(r, r) for r in row["recipe"]), row["effect"]) + unless_hit(row)
         if row is not now and sometimes:
             text += " | more damage than the worn one: " + breakeven(row["damage"], old)
         return text + ("; %d attribute points short" % row["short"] if row["short"] > 0 else "")

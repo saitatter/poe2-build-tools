@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from poe2.trade import best_set, check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches, uniques
 from poe2.character import passives
 from poe2.core import config
+from poe2.core.measure import FIELDS
 from poe2.trade.market import MarketError, RateLimited
 
 failures = []
@@ -191,6 +192,17 @@ kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
 text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=Shop())
 check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
 fu.collect, fu.search, fu.item_link = kept_collect, kept_search, kept_link
+
+
+class Calm:
+    """A unique with 30% more EHP that is gone after a hit."""
+    def run(self, script, xml, args):
+        ehp = 100 if "conditionBeenHitRecently" in (args.get("conditions") or "") else 130
+        line = lambda value: "\t".join(str({"dps": 100, "ehp": value}.get(f, 0)) for f in FIELDS)
+        return "base\t%s\nunique\tBelt\tCalm\tLinen Belt\t\t\t0\t%s" % (line(100), line(ehp))
+
+
+check("a unique is not credited with EHP that a hit takes away", abs(uniques.shortlist(Calm(), "", "belt", 90)[0]["ehp"]) < 1e-9)
 
 
 def offer(number, price, score, fire=0):

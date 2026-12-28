@@ -100,6 +100,22 @@ check("worse mana is pointed out, better mana is not", "mana +0/s -> -25/s" in "
 check("a smaller largest hit is pointed out", "physical hit survived 75 -> 60" in "".join(measure.cautions(dict(row, physhit=60), row)))
 
 
+class Hit:
+    """A passive with 100% more EHP while not hit recently and 30% less after a hit; another one always gives 10%."""
+    def run(self, script, xml, args):
+        hurt = measure.HIT in (args.get("conditions") or "")
+        ehp = {"calm": 70 if hurt else 200, "always": 110}
+        if script == "combos.lua":
+            return "0\t100\t100\t0\t0\n1\t100\t%d\t0\t0" % ehp["calm"]
+        return "\n".join(["base\t100\t100\t0\t0\t5\t90"] + ["near\t%s\t100\t%d\t0\t0\t1\t2\t" % one for one in ehp.items()])
+
+
+tree = passives.Tree(Hit(), "", 5)
+check("defence that a hit takes away does not count", {n["name"]: round(n["ehp"]) for n in tree.near} == {"calm": -30, "always": 10}
+      and round(tree.together([(["1"], [])])[0]["ehp"]) == -30)
+check("what holds only while not hit is still named", "+100.0% while not hit" in measure.unless_hit(tree.near[0]) and not measure.unless_hit(tree.near[1]))
+
+
 class Worn:
     def run(self, script, xml, args):
         line = lambda dps, **more: "\t".join(str(dict(row, dps=dps, ehp=100, short=0, **more)[f]) for f in measure.FIELDS)
