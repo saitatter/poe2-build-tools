@@ -672,6 +672,13 @@ row = lambda score, total, broken=(): {"score": score, "total": total, "broken":
 rows = [row(5, 50), row(4, 60), row(3, 70), row(2, 80), row(20, 900), row(30, 2000), row(40, 10, ["x"])]
 check("the budget holds for the finished item", [r["score"] for r in finish.pick(rows, 1000)] == [5, 4, 3, 20])
 check("nothing is offered that the finished worn item beats", finish.pick([row(0.4, 5)], 1000) == [])
+check("a much better item that needs a repair is named", [r["score"] for r in finish.nearly(rows, 1000)] == [40])
+check("a repair is not suggested for a small gain, nor over the budget", finish.nearly([row(5, 50), row(6, 10, ["x"]), row(40, 2000, ["x"])], 1000) == [])
+entry = {"item": {"name": "Dire Song", "typeLine": "Bow"}, "listing": {"account": {"name": "a#1"}}}
+real, finish.item_link = finish.item_link, lambda market, entry: "link"
+text = "\n".join(finish.repairs(None, [dict(row(20, 900, ["9 attribute points short"]), entry=entry, done=[])]))
+finish.item_link = real
+check("the repair says what is missing", "Dire Song" in text and "9 attribute points short" in text and "fix_requirements" in text)
 
 # supports in a skill that holds others
 measured = lambda kind, name, damage, own, **more: dict({"kind": kind, "name": name, "colour": "2", "lineage": False, "hidden": False, "damage": damage, "own": own,

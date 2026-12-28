@@ -109,6 +109,24 @@ def pick(rows, budget, most=4):
     return shown + [strongest] if strongest and strongest not in shown else shown
 
 
+def nearly(rows, budget, most=2):
+    """Items that lose a requirement and are still clearly better than everything offered: often a few attribute points on the tree repair them."""
+    best = max([r["score"] for r in rows if not r["broken"] and r["total"] <= budget], default=0)
+    found = [r for r in rows if r["broken"] and r["total"] <= budget and r["score"] >= max(0, best) + 2]
+    return sorted(found, key=lambda r: -r["score"])[:most]
+
+
+def repairs(market, rows):
+    """Report lines for the rows of nearly()."""
+    lines = ["Better, but something has to be repaired first (fix_requirements shows which attribute points of the tree can change):"] if rows else []
+    for row in rows:
+        item = row["entry"]["item"]
+        lines += ["  %+.1f against the finished worn item | ~%.0f ex in total | %s, %s | %s" % (
+            row["score"], row["total"], item.get("name") or "-", item["typeLine"], ", ".join(row["broken"])),
+            "      do: " + ("; ".join(row["done"]) or "nothing"), "      " + item_link(market, row["entry"])]
+    return lines
+
+
 def report(engine, xml, market, slot, results, owners, known, budget, wanted=None, chances=2):
     mine, rows = compare(engine, xml, slot, results, owners, known, budget, wanted)
     if not mine:
@@ -116,11 +134,11 @@ def report(engine, xml, market, slot, results, owners, known, budget, wanted=Non
     damage = lambda row: ", ".join("%s %+.1f%%" % pair for pair in zip(config.SKILLS, row["dps"]))
     lines = ["\n#### %s IN FINAL FORM: every item with the sure improvements that pay for themselves, the worn one too" % slot,
              "Worn item finished: score %+.1f for ~%.0f ex (%s)" % (mine["score"], mine["spent"], "; ".join(mine["done"]) or "nothing left to do")]
-    shown = pick(rows, budget)
+    shown, almost = pick(rows, budget), repairs(market, nearly(rows, budget))
     if not shown:
         best = next((r for r in rows if not r["broken"]), None)
-        return lines + ["Nothing found beats it within %.0f ex%s: improve the worn item instead." % (
-            budget, " (closest %+.1f)" % best["score"] if best else "")]
+        return lines + ["Nothing that can be worn at once beats it within %.0f ex%s%s" % (
+            budget, " (closest %+.1f)" % best["score"] if best else "", "." if almost else ": improve the worn item instead.")] + almost
     more = odds(engine, xml, market, known, slot, [r["text"] for r in shown[:chances]])
     for number, row in enumerate(shown):
         item = row["entry"]["item"]
@@ -131,4 +149,4 @@ def report(engine, xml, market, slot, results, owners, known, budget, wanted=Non
         if number < len(more) and more[number]:
             lines.append("      may also help (a gamble, not counted): " + more[number])
         lines.append("      " + item_link(market, row["entry"]))
-    return lines
+    return lines + almost
