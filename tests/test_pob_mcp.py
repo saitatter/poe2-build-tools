@@ -220,7 +220,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 34)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 35)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})

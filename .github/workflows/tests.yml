@@ -44,3 +44,5 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install numpy scipy pillow
           python tests/test_expedition.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_stash_scan.py

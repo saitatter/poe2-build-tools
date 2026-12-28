@@ -120,6 +120,18 @@ def rebuild_guide(arguments):
                       "The .build files in builds/ and the gear in data/current_gear.txt are used as they are."])
 
 
+def scan_stash(arguments):
+    """Runs apart from the server: it takes the mouse, and numpy and Pillow are only needed here."""
+    path = os.path.join(ROOT, "data", "stash_open.txt")
+    done = subprocess.run([sys.executable, "-m", "poe2.items.stash_scan", "--fresh", "--out", path, "--label", arguments.get("label") or "tab"],
+                          capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=300, cwd=ROOT)
+    if done.returncode:
+        raise ValueError((done.stderr or done.stdout).strip().splitlines()[-1])
+    if arguments.get("triage") is False:
+        return done.stdout.strip() + "\nsaved: " + path
+    return done.stdout.strip() + "\n\n" + triage_items(dict(arguments, file=path, items=None))
+
+
 def triage_items(arguments):
     from poe2.items import items, triage
     text = arguments.get("items")
@@ -523,6 +535,15 @@ TOOLS = {
                               "name": text_property("Build file name, default " + config.GUIDE_BUILD),
                               "active": text_property("Loadout opened by default"),
                               "overwrite": {"type": "boolean", "description": "Replace an existing file (backed up)"}})),
+    "scan_stash": (scan_stash, "Read the stash tab that is open in the game: finds the items in a screenshot, moves the mouse over each one once and presses "
+                   "Ctrl+C, then sorts and prices them like triage_items. SCRIPTED INPUT INTO THE GAME, which GGG restricts: call it only when "
+                   "the user asks for the open tab to be read, and tell them to leave the mouse alone meanwhile. Never clicks an item. Needs numpy and Pillow.",
+                   schema({"label": text_property("Name of the tab, one word"),
+                           "triage": {"type": "boolean", "description": "false = only read the items"},
+                           "plan": {"type": "boolean", "description": "true = also try whether crafting first pays, one table"},
+                           "max_cost": {"type": "number", "description": "With plan: most exalted to spend on one item, default 100"},
+                           "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8; triage_items with file=data/stash_open.txt goes on"},
+                           "build": COMMON["build"]})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "
                      "disenchant. Default items: the newest collected or scanned list in data/. Trade searches are paced, so a call "
                      "can take minutes; call again for the rest (prices are cached 6 h).",

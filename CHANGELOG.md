@@ -57,6 +57,8 @@
 - `price_item` and `triage_items` price blank (Normal) bases, Exceptional ones by their quality and sockets, and items with a fractured
   modifier as something to craft on; `sell_plan` also plans blank items.
 - `triage_items` with `plan` answers for a whole tab with one table: sell, craft first or destroy, with prices.
+- `scan_stash` (`python -m poe2.items.stash_scan`) reads the open stash tab, normal or quad: it hovers each item once and presses Ctrl+C. This is
+  scripted input, which GGG restricts, so it is optional and at your own risk.
 - `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 
 ### Fixes

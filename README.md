@@ -13,7 +13,7 @@
   <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
-  <img src="https://img.shields.io/badge/MCP-33%20tools-b45309" alt="MCP server with 33 tools">
+  <img src="https://img.shields.io/badge/MCP-35%20tools-b45309" alt="MCP server with 35 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -38,7 +38,7 @@
 - **Crafting with odds** - Plans combine orbs, omens, essences, bones and reforging, with the cost and the point at which to stop.
 - **Selling help** - Prices from similar listings, and whether a cheap improvement pays before you sell.
 - **Expedition routes** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
-- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide.
+- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide. Only the optional stash scanner sends input to the game (mouse moves and Ctrl+C).
 
 Not affiliated with or endorsed by Grinding Gear Games.
 
@@ -197,6 +197,7 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `price_item` | what people ask for an item like yours |
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
+| `scan_stash` | reads the open stash tab for you and prices it (scripted mouse and Ctrl+C, see the warning below) |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant; with `plan` one table that also says what to craft on first |
 | `sales` | what you listed, what it sold for and the share of the asking price you really get |
 
@@ -255,6 +256,9 @@ python -m poe2.trade.search_item --prices "regal orb"
 - `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
 - `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
 - For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
+- Or let the scanner read the open stash tab: `python -m poe2.items.stash_scan --plan` (needs `pip install numpy pillow`, and the game on the
+  main screen). **Warning:** it moves the mouse and presses Ctrl+C in the game. It never clicks an item, but GGG restricts scripted
+  input and may act against accounts that use it. Everything else here works without it.
 
 </details>
 
