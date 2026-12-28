@@ -13,7 +13,7 @@
   <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
-  <img src="https://img.shields.io/badge/MCP-35%20tools-b45309" alt="MCP server with 35 tools">
+  <img src="https://img.shields.io/badge/MCP-37%20tools-b45309" alt="MCP server with 37 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -117,6 +117,8 @@ The tools are an MCP server, so you ask in plain words and the assistant picks t
 | "Find me better gear, I have 100 exalted" | `find_upgrades` per slot, then `check_set` |
 | "I have 300 exalted for several slots" | `find_upgrades` per slot, then `best_set` |
 | "Can I buy both of these?" | `check_set` |
+| "Why do I keep dying?" | `weak_spots` |
+| "Which skill for bosses, which for maps?" | `skills` |
 | "Are any of my passives a waste?" | `passive_swaps` |
 | "What should I instill, and which rune goes here?" | `instill_value`, `augment_value` |
 | "Is shocking the boss worth it?" | `condition_value` |
@@ -156,13 +158,15 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 
 | Tool | What it does |
 |---|---|
-| `import_character` | refresh the build from your live character; the old file is backed up |
+| `import_character` | refresh the build from your live character, and what each change did to damage and EHP; the old file is backed up |
 | `stats` | life, resistances, attributes, largest hit survived, mana while attacking, DPS |
 | `what_next` | everything to improve now in one list, with the best steps measured together |
 | `polish` | gem levels, quality, runeforged bases and catalysts for what you already wear |
 | `passive_value`, `passive_swaps` | weak passives, a plan for the next points, swaps of points already spent |
 | `instill_value`, `augment_value` | notables for the amulet; runes and soul cores for a slot, with prices |
-| `gem_quality`, `best_supports` | 20% quality per gem; the best support gems for a skill |
+| `skills` | every skill side by side: damage to a boss and a normal enemy, cost, what it reaches, what PoB leaves out |
+| `weak_spots` | why the character dies, worst first with a fix, and which numbers are wasted |
+| `gem_quality`, `best_supports` | 20% quality per gem; the best support gems for a skill, also for skills inside Mirage Deadeye |
 | `spirit_options` | heralds and buffs the free spirit allows |
 | `condition_value`, `affinity_value` | what shock, Onslaught and other conditions add; what each affinity adds |
 | `weapon_set_value` | passives and weapons for one skill only, on a second weapon set |

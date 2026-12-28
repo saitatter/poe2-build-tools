@@ -21,6 +21,8 @@ requirements, passive values, crafting and trials. Add dated facts with their so
 Before any crafting advice read [crafting-knowledge.md](crafting-knowledge.md).
 
 ## What to advise first
+Dying too easily: `weak_spots`. A question about skills or bosses: `skills` first, the usual skill may not be the best one for one target.
+Before recommending a skill read who can use it: weapon, mount (`stats` warns), attributes, and its cost with supports against Mana or Runic Ward.
 Start with `what_next` (after `import_character`): everything in one list, the best steps measured together. It covers quality,
 catalysts, runeforging, runes, instilling, bones and the Reforging Bench. For any question about gear or improving, name what it finds
 in each of these without waiting to be asked, also when the answer is "not worth it". For an
@@ -71,7 +73,7 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 - `sell_plan` leaves out: quality, sockets and runes to add, Vaal Orbs (`corrupt_value`), Fracturing, and the value of a free place.
 
 ## Headless PoB (no GUI, no screenshots)
-- Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
+- Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `skills`, `weak_spots`, `best_supports`, `compare_item`, `check_set`, `passive_value`, `passive_swaps`,
   `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `sales`, `wear_items`, `what_next`,
   `polish`, `condition_value`, `affinity_value`, `best_set`, `weapon_set_value`, `timeless_value`,
   `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.

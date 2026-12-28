@@ -33,12 +33,16 @@ def uptime(arguments):
     return usual if arguments.get("uptime") is None else float(arguments["uptime"])
 
 
+def headed(path, text):
+    """The answer under the name of the build and when it was saved."""
+    return "%s (saved %s)\n%s" % (os.path.basename(path), time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path))), text)
+
+
 def run(script, arguments, keys):
     path = build_path(arguments.get("build"))
     args = {k: arguments[k] for k in keys if arguments.get(k) not in (None, "")}
     text = engine().run(script, pob_engine.load_build(path), args)
-    saved = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
-    return "%s (saved %s)\n%s" % (os.path.basename(path), saved, text)
+    return headed(path, text)
 
 
 def list_builds(arguments):
@@ -61,14 +65,22 @@ def stats(arguments):
     return "%s\nDisabled: %s" % (run("stats.lua", arguments, ("loadout", "skill", "off", "boss", "conditions")), arguments["off"] or "nothing")
 
 
+def skills(arguments):
+    from poe2.character import skills as compared
+    path = build_path(arguments.get("build"))
+    return headed(path, compared.value(engine(), builds.load(path), arguments.get("conditions") or "", arguments.get("loadout")))
+
+
+def weak_spots(arguments):
+    from poe2.character import weak_spots as judge
+    path = build_path(arguments.get("build"))
+    return headed(path, judge.value(engine(), builds.load(path), arguments.get("conditions") or ""))
+
+
 def best_supports(arguments):
+    from poe2.character import supports
     arguments.setdefault("off", config.DISABLED)
-    arguments.setdefault("exclude", "Hit and Run,Ambrosia")
-    text = run("supports.lua", arguments,
-               ("skill", "sockets", "lineage", "off", "exclude", "top", "loadout", "boss"))
-    return text + ("\nDisabled for the comparison: %s. Excluded: %s. Extra projectiles or Lightning Rods are "
-                   "counted as one, so judge Multishot yourself. Support capacity is shared by all skills: two "
-                   "results cannot both use the last free slot of a colour." % (arguments["off"], arguments["exclude"]))
+    return headed(build_path(arguments.get("build")), supports.value(engine(), builds.load(arguments.get("build")), arguments))
 
 
 def compare_item(arguments):
@@ -370,7 +382,14 @@ TOOLS = {
     "stats": (stats, "Life, resistances, attributes, spirit, augments and instilled notable, DPS of the main or given "
               "skill, skill setup, supports that block each other and effects PoB does not count.",
               schema(dict(COMMON, skill=SKILL, conditions=CONDITIONS))),
-    "best_supports": (best_supports, "Best support gems for a skill by PoB DPS. Takes up to a few minutes.", schema(
+    "skills": (skills, "Every skill of the build side by side: damage to a boss and to a normal enemy, mana and Runic Ward cost, how many "
+               "enemies it reaches, and what PoB leaves out. Use it to choose the skill for bosses and for maps.",
+               schema({"build": COMMON["build"], "loadout": COMMON["loadout"], "conditions": CONDITIONS})),
+    "weak_spots": (weak_spots, "Why does the character die, worst first with a fix (resistances, weakest hit, bleeding and other ailments, mana that "
+                   "runs out, flasks that cost life, Runic Ward), and which numbers are wasted (resistance over the cap, penetration, accuracy).",
+                   schema({"build": COMMON["build"], "conditions": CONDITIONS})),
+    "best_supports": (best_supports, "Best support gems for a skill by PoB DPS, and which ones PoB does not calculate. Also for a skill that "
+                      "holds others or sits inside one (Mirage Deadeye): both damages, its duration and what fits a free socket.", schema(
         dict(COMMON, skill=SKILL,
              sockets={"type": "integer", "minimum": 1, "maximum": 5, "description": "Support sockets, default 5"},
              exclude=text_property("Support families to leave out. Default 'Hit and Run,Ambrosia'; empty = none"),
@@ -383,12 +402,12 @@ TOOLS = {
                                  slot=text_property("Only this slot, e.g. Ring 1")), ["item"])),
     "import_character": (import_character, "Refresh a build from the live character (tree, jewels, items, skills) "
                          "with PoB's own import code, no window. The old file is backed up. Uses the login made in "
-                         "PoB's Import tab. Ends with the output of stats.",
+                         "PoB's Import tab. Says what each change did to damage and EHP. Ends with the output of stats.",
                          schema({"build": text_property("Build file name, default " + DEFAULT_BUILD),
                                  "character": text_property("Character name, default " + config.CHARACTER)})),
     "find_upgrades": (find_upgrades, "Search the trade site for one slot, for the modifiers PoB finds best on this character, "
                       "equip every listing found in PoB and return the best per price step, with links. Keeps "
-                      "resistances, attributes, spirit, speed and charms; tries resistance runes in empty sockets. "
+                      "resistances, attributes, spirit, speed and charms. "
                       "For rings it also tries two at once. Flasks and charms are listed, not ranked. "
                       "Read-only. Takes 1-5 minutes (paced requests); listings under 30 min old are reused.",
                       schema({"slot": text_property("Kind of item: " + ", ".join(KINDS) + "; or the name of any base. Not needed with base"),

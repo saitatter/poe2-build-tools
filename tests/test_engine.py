@@ -1,0 +1,103 @@
+"""Tests of the calculations on a small build made here, so they do not depend on what the character wears. Path of Building must be
+installed; the network and saved builds are not needed. Usage: python tests/test_engine.py
+"""
+import os, re, sys
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+from poe2.core import config
+config.SKILLS, config.DISABLED, config.EHP_WEIGHT = ["Lightning Arrow", "Bow Shot"], "", 0.5
+from poe2.character import effects, skills, supports, weak_spots
+from poe2.core.measure import boss
+from poe2.core.pob_engine import Engine
+
+failures = []
+
+
+def check(label, condition):
+    print(("PASS " if condition else "FAIL ") + label)
+    if not condition:
+        failures.append(label)
+
+
+GEAR = {
+    "Weapon 1": "Rarity: RARE\nTest Bow\nWarmonger Bow\nItem Level: 82\nQuality: 20\nSockets: S S\nRune: Countess Seske's Rune of Archery\nRune: None\n"
+                "Implicits: 0\nAdds 60 to 100 Fire Damage\n120% increased Physical Damage",
+    "Helmet": "Rarity: RARE\nTest Hat\nTrapper Hood\nItem Level: 82\nQuality: 0\nSockets: S\nRune: None\nImplicits: 0\n+100 to maximum Life\n+30% to Fire Resistance",
+    "Body Armour": "Rarity: RARE\nTest Coat\nSlipstrike Vest\nItem Level: 82\nQuality: 20\nImplicits: 0\n+150 to maximum Life\n15% of Damage is taken from Mana before Life",
+    "Gloves": "Rarity: RARE\nTest Grip\nRuneforged Engraved Bracers\nItem Level: 82\nQuality: 20\nRunic Ward: 100\nImplicits: 0\n+90 to maximum Life",
+    "Amulet": "Rarity: RARE\nTest Charm\nAzure Amulet\nItem Level: 82\nImplicits: 0\n+40% to Cold Resistance\n+100 to Dexterity",
+    "Flask 2": "Rarity: MAGIC\nAged Ultimate Mana Flask\nImplicits: 0\n65% increased Mana Recovered\nRemoves 15% of Mana Recovered from Life when used",
+    "Charm 1": "Rarity: MAGIC\nThawing Charm\nImplicits: 0",
+}
+MIRAGE = [("Mirage Deadeye", 20), ("Electrocuting Arrow", 17), ("Elemental Armament II", 1)]
+SKILLS = [[("Lightning Arrow", 19), ("Elemental Armament II", 1), ("Multishot II", 1)], [("Bow Shot", 20), ("Spectral Volley", 1), ("Close Combat II", 1)],
+          [("Rhoa Mount", 15)], [("Voltaic Barrier", 20), ("Prolonged Duration II", 1)], MIRAGE]
+
+
+# a skill of the ascendancy and the attack every bow has are not gems, so PoB needs to be told which ones they are
+KNOWN = {"Bow Shot": ' gemId="Metadata/Items/Gem/SkillGemPlayerDefaultBow" skillId="MeleeBowPlayer" variantId="PlayerDefaultBow"',
+         "Mirage Deadeye": ' skillId="MetaMirageDeadeyePlayer"'}
+SOURCE = {"Bow Shot": ' slot="Weapon 1" source="Default Attack"'}
+
+
+def build(gear=GEAR, groups=SKILLS):
+    items = "".join('<Item id="%d">\n%s\n</Item>' % (n, text) for n, text in enumerate(gear.values(), 1))
+    slots = "".join('<Slot name="%s" itemId="%d"/>' % (slot, n) for n, slot in enumerate(gear, 1))
+    gems = "".join('<Skill enabled="true" mainActiveSkill="1"%s>%s</Skill>' % (SOURCE.get(group[0][0], ""), "".join(
+        '<Gem nameSpec="%s" level="%d" quality="0" enabled="true" count="1" enableGlobal1="true" enableGlobal2="true"%s/>' % (
+            name, level, KNOWN.get(name, "")) for name, level in group)) for group in groups)
+    return ('<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build level="92" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1" '
+            'targetVersion="0_1"/><Skills activeSkillSet="1"><SkillSet id="1">%s</SkillSet></Skills><Items activeItemSet="1">%s<ItemSet id="1">%s</ItemSet>'
+            '</Items><Tree activeSpec="1"><Spec classId="2" ascendClassId="1" nodes=""/></Tree><Config/></PathOfBuilding2>' % (gems, items, slots)).encode("utf-8")
+
+
+engine, plain = Engine(), build()
+
+# what stats warns about
+text = engine.run("stats.lua", plain, {})
+afoot = next((line for line in text.splitlines() if "work while mounted" in line), "")
+check("skills that fail while mounted are named, bow skills are not", "Voltaic Barrier" in afoot and "Lightning Arrow" not in afoot and "Mirage" not in afoot)
+check("a skill that costs more Runic Ward than there is cannot be used", re.search(r"Voltaic Barrier costs \d+ of your \d+ Runic Ward.*CANNOT be used", text) is not None)
+check("a flask that costs life is named", "Flask 2 costs life" in text)
+on_foot = engine.run("stats.lua", build(groups=[g for g in SKILLS if g[0][0] != "Rhoa Mount"]), {})
+check("without a mount nothing is said about one", "while mounted" not in on_foot)
+
+# every skill side by side
+rows = skills.read(engine.run("skills.lua", plain, boss("Lightning Arrow")))
+parts = {(r["name"], r["part"]) for r in rows.values()}
+check("both parts of Lightning Arrow are measured", {("Lightning Arrow", "Projectile"), ("Lightning Arrow", "Beam")} <= parts)
+shot = next(r for r in rows.values() if r["name"] == "Bow Shot")
+check("a support PoB does not calculate is named", "Spectral Volley" in shot["hidden"] and shot["mana"] == 0)
+check("a skill inside another one says so", any(r["name"] == "Electrocuting Arrow" and r["holder"] == "Mirage Deadeye" for r in rows.values()))
+number = lambda skill: float(engine.run("numbers.lua", plain, boss(skill)).split("\t")[0])
+check("the comparison has the damage of the other tools", abs(shot["dps"] - number("Bow Shot")) < 0.02)
+
+# supports
+text = supports.value(engine, plain, {"skill": "Bow Shot", "boss": "Pinnacle", "sockets": 5})
+check("no socket is offered on a skill that takes no jeweller's orb", "BEST 2 sockets" in text and "BEST 3" not in text and "Jeweller's Orbs do not work" in text)
+check("0% of a support PoB does not calculate is explained", "NOT CALCULATED by PoB, at least in part: Spectral Volley :: Supports" in text)
+text = supports.value(engine, plain, {"skill": "Electrocuting Arrow"})
+check("a skill inside another one is found through its holder", text.startswith("Mirage Deadeye holds") and "Electrocuting Arrow (skill)" in text)
+check("its effect on the skill used by hand is measured", re.search(r"Your own Lightning Arrow: \d+ DPS, of which \d+ because of Electrocuting Arrow", text) is not None)
+check("supports for a free socket are ranked", "Deliberation" in text.split("For a free socket:")[1] and "Elemental Armament II [R]: +2" in text)
+
+# why it dies
+found = weak_spots.read(engine.run("weak.lua", plain, boss("Lightning Arrow")))
+check("the numbers behind the weak spots are read", found["flask"][0][3] == 15 and found["value"]["DryEHP"] < found["value"]["TotalEHP"] and found["afoot"] == ["Voltaic Barrier"])
+check("a charm that stops an ailment is read", "Immune to Freeze" in found["charm"][0][1])
+
+# what an import changed
+changed = build(dict(GEAR, Helmet=GEAR["Helmet"].replace("+100 to maximum Life", "+10 to maximum Life")),
+                SKILLS[:4] + [[("Mirage Deadeye", 20), ("Lightning Arrow", 17), ("Elemental Armament II", 1)]])
+text = effects.report(engine, plain, changed)
+print(text)
+check("a change that lowers the damage is blamed", "WARNING" in text and "Mirage Deadeye: Electrocuting Arrow 17 -> Lightning Arrow 17" in text.split("WARNING")[1])
+check("a weaker helmet shows as less EHP", re.search(r"EHP -\d[\d.]*% \| Helmet", text) is not None)
+check("the same build has no changes", effects.report(engine, plain, plain) == "")
+
+check("the build is as before", engine.run("numbers.lua", plain, boss("Bow Shot")) == engine.run("numbers.lua", build(), boss("Bow Shot")))
+
+print("\n%d failure(s)" % len(failures))
+sys.stdout.flush()
+os._exit(1 if failures else 0)

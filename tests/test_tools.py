@@ -3,7 +3,8 @@ import collections, os, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.character import augments, gems, instills, passives, pob_sync, polish, requirements, simulate, sockets, timeless, wear, weapon_sets, what_next
+from poe2.character import (augments, effects, gems, instills, passives, pob_sync, polish, requirements, simulate, skills, sockets, supports, timeless, weak_spots, wear,
+                            weapon_sets, what_next)
 from poe2.core import builds, config, measure, pob_engine
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
@@ -181,8 +182,8 @@ class Worn:
 GAIN = {"a": 5, "b": 4, "c": 3}
 clash = lambda some: [([sum(GAIN[s] for s in some[:n]) - (6 if {"a", "c"} <= set(some[:n]) else 0)], 0.0, []) for n in range(1, len(some) + 1)]
 check("a step that works against the others is left out", what_next.settle(["a", "b", "c"], clash) == (["a", "b"], clash(["a", "b"])))
-skills = len(config.SKILLS)
-numbers = lambda light, pool_: [0.0] * skills + [pool_, 0.0, 0.0, 0.0, 75.0, 75.0, light, 0.0, 0.0]
+count = len(config.SKILLS)
+numbers = lambda light, pool_: [0.0] * count + [pool_, 0.0, 0.0, 0.0, 75.0, 75.0, light, 0.0, 0.0]
 shield = crafting.Shield([[(75, (1.0,))], [(75, (1.0,))], [(45, (1.0,)), (60, (1.1,)), (75, (1.2,))]])
 capped = crafting.Judge(numbers(75.0, 1.2), shield.without(numbers(45.0, 1.0)), 0, shield)
 gem = lambda: crafting.Mod("Suffix", "L", 1, 1, ("+30% to Lightning Resistance",), tuple(a - b for a, b in zip(shield.without(numbers(75.0, 1.2)), shield.without(numbers(45.0, 1.0)))), False)
@@ -634,6 +635,43 @@ for script in sorted(pob_engine.PURE):
         code = f.read()
     if "io.open" in code or "REAL_REQUIRE" in code or "SaveDB" in code or "Download" in code:
         check("only scripts that just calculate are kept: " + script, False)
+
+
+# why the character dies, and what is wasted
+state = {"Life": 2000, "Mana": 600, "EnergyShield": 0, "Ward": 160, "WardRegenRecovery": 8, "TotalEHP": 14000, "DryEHP": 11000, "ManaPerSecondCost": 180,
+         "ManaRegenRecovery": 60, "EvadeChance": 80, "LifeRegenRecovery": 100, "LifeLeechGainRate": 0, "AccuracyHitChance": 100, "CritChance": 40, "SpiritUnreserved": 0,
+         "PhysicalMaximumHitTaken": 3000}
+for element in ("Fire", "Cold", "Lightning", "Chaos"):
+    state.update({element + "Resist": 75, element + "ResistMax": 75, element + "ResistTotal": 75, element + "MaximumHitTaken": 9000})
+found = weak_spots.read("\n".join("value\t%s\t%g" % pair for pair in dict(state, FireResist=65, ColdResistTotal=120).items()) +
+                        "\ncharm\tMy Charm\tImmune to Freeze\nflask\tMana Flask\t0\t500\t15\nward\tBarrier\t150\nresist\tLightning\t50\t54\t80\nresist\tFire\t50\t54\t5\nimmune\tPoison")
+said = " | ".join(what for _, what, _ in weak_spots.dangers(found))
+check("a missing resistance is given as damage taken", "Fire resistance 65 of 75: 40% more fire damage" in said and "Cold resistance" not in said)
+check("the weak side is named", "Physical hits are the weak side" in said)
+check("bleeding is named, an immunity and a charm are respected", "No protection from bleeding" in said and "poison" not in said.lower() and "Being frozen is stopped only while My Charm" in said)
+check("mana that runs out costs defence too", "empty after 5 s" in said and "21% of the EHP" in said)
+check("a flask that costs life and a costly Ward skill are named", "Mana Flask takes 75 life" in said and "Barrier spends 150 of 160" in said)
+waste = " | ".join(weak_spots.wasted(found))
+check("too much penetration and resistance is wasted, a small share is not judged", "Lightning penetration 54" in waste and "Fire penetration" not in waste and "Cold resistance is 45 over" in waste)
+
+# skills side by side
+line = "skill\t%d\t%s\t%s\t%s\t%s\t2\t%s\t%s\t0\t%s\t0\t0\t0\t0\t%s"
+rows = skills.read("\n".join([line % (1, "", "Shot", "", "3000", "0", "0", "1", "Volley"), line % (2, "", "Arrow", "Beam", "1000", "100", "50", "5", ""),
+                              line % (3, "Mirage", "Arrow", "", "900", "0", "0", "1", "")]))
+text = skills.report(rows, rows, 300, 40)
+check("the best skill for one target is said", "use Shot: 3.0 times the damage of Arrow" in text and "not all calculated: Volley" in text)
+check("mana that runs out is shown for skills used by hand", "empty after 5 s of use" in text and "Arrow in Mirage | no mana" in text)
+
+# supports in a skill that holds others
+measured = lambda kind, name, damage, own, **more: dict({"kind": kind, "name": name, "colour": "2", "lineage": False, "hidden": False, "damage": damage, "own": own,
+                                                       "active": 5, "cooldown": 10, "text": "text"}, **more)
+text = supports.meta_report("Mirage", "Arrow", {"inner": "Shock Shot", "gems": [["Shock Shot", "skill", ""]], "room": {"2": (5, 6), "3": (5, 5)}, "alone": 80, "rows": [
+    measured("now", "", 100, 100), measured("add", "Good", 120, 100), measured("add", "Blue", 130, 100, colour="3"), measured("add", "Silent", 100, 100, hidden=True)]})
+check("a support without room comes last and says so", text.index("Good [G]") < text.index("Blue [B]") and "NO ROOM" in text.split("Blue [B]")[1].split("\n")[0])
+check("what is not calculated is not called useless", "Not calculated by PoB; read their text before calling them useless: Silent" in text)
+check("the debuff for the other skill is counted", "of which 20 because of Shock Shot" in text)
+check("two equal builds have no changes to blame", effects.variants(BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x",
+                                                                    BUILD.replace("</Items>", "</Items><Skills><SkillSet id='1'/></Skills><Tree><Spec nodes='1'/></Tree>") % "x") == [])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

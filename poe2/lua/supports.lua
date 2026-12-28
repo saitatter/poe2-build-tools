@@ -35,6 +35,8 @@ local function isLineage(gemData)
   return (gemData.grantedEffect.isLineage or (gemData.tags and gemData.tags.lineage)) and true or false
 end
 
+local meta = active.gemData and active.gemData.grantedEffect.skillTypes[SkillType.Meta]
+if meta then return out("META") end  -- its sockets hold skills as well: meta.lua
 if (base.CombinedDPS or base.TotalDPS or 0) == 0 then
   out("PoB has no DPS for " .. ARGS.skill .. " (a triggered or buff skill), so its supports cannot be ranked by damage.")
   out("Compare what the gems do instead.")
@@ -42,7 +44,7 @@ if (base.CombinedDPS or base.TotalDPS or 0) == 0 then
   return
 end
 
-local evals, cache = 0, {}
+local evals, cache, lastSkill = 0, {}, nil
 local function evaluate(list)
   local names = {}
   for _, g in ipairs(list) do names[#names + 1] = g.name end
@@ -58,6 +60,7 @@ local function evaluate(list)
   build.skillsTab:ProcessSocketGroup(group)
   local o, env = quick()
   evals = evals + 1
+  lastSkill = env.player.mainSkill
   local applied = {}
   for _, e in ipairs(env.player.mainSkill.effectList) do applied[e.grantedEffect] = true end
   local all = true
@@ -81,13 +84,17 @@ local function legal(list)
   return true
 end
 
--- every support that PoB applies to this skill
+-- every support that PoB applies to this skill. Its own test comes first: calculating each of the 650 to find the 240 that fit took most
+-- of the time
+evaluate({})
+local bare = lastSkill
 local pool = {}
 for _, gemData in pairs(data.gems) do
   local e = gemData.grantedEffect
   local skipped = false
   for name in (ARGS.exclude or ""):gmatch("[^,]+") do skipped = skipped or family(gemData) == name end
-  if e and e.support and not skipped and (ARGS.lineage == "1" or not isLineage(gemData)) then
+  if e and e.support and not skipped and (ARGS.lineage == "1" or not isLineage(gemData))
+      and calcLib.canGrantedEffectSupportActiveSkill(e, bare) then
     if evaluate({ gemData }).applies then pool[#pool + 1] = gemData end
   end
 end
@@ -160,11 +167,21 @@ if top > 0 then
   for _, g in ipairs(current) do candidates[#candidates + 1] = g end
 end
 local baseDps = evaluate(current).dps
+-- 0% is not the same as "does nothing": PoB has no calculation for some effects
+local quiet = {}
+for _, row in ipairs(single) do
+  if math.abs(row[2] / baseDps - 1) < 0.0005 and #unmappedStats(row[1].grantedEffect) > 0 then quiet[#quiet + 1] = row[1].name end
+end
+for _, g in ipairs(current) do
+  if #unmappedStats(g.grantedEffect) > 0 then out("NOT CALCULATED by PoB, at least in part: " .. g.name .. " :: " .. gemText(g.grantedEffect)) end
+end
+table.sort(quiet)
+if #quiet > 0 then out("Not calculated, so shown nowhere below; read their text before calling them useless: " .. table.concat(quiet, ", ")) end
 out("-- best single additions to the current supports")
 for i = 1, math.min(18, #single) do
   local g, dps = single[i][1], single[i][2]
-  local desc = g.grantedEffect.description or (g.grantedEffect.statSets and g.grantedEffect.statSets[1] and g.grantedEffect.statSets[1].description) or ""
-  out(string.format("  %+5.1f%%  %s :: %s", (dps / baseDps - 1) * 100, describe({ g }), (desc:gsub("%s+", " "))))
+  out(string.format("  %+5.1f%%  %s%s :: %s", (dps / baseDps - 1) * 100, describe({ g }),
+    #unmappedStats(g.grantedEffect) > 0 and " (only partly calculated)" or "", gemText(g.grantedEffect)))
 end
 
 for n = math.min(math.max(#current, 2), sockets), sockets do

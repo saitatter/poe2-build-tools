@@ -53,6 +53,20 @@ for n, gem in ipairs(group.gemList) do
   local effect = n > 1 and gem.gemData and gem.gemData.grantedEffect
   if effect and #unmappedStats(effect) > 0 then hidden[#hidden + 1] = gem.nameSpec end
 end
+local afoot = notWhileMounted()
+if #afoot > 0 then notes[#notes + 1] = "Rhoa Mount: only Bow, thrown Spear and Mark skills work while mounted, so not " .. table.concat(afoot, ", ") end
+for name, cost in pairs(wardCosts()) do
+  local ward, back = o.Ward or 0, o.WardRegenRecovery or 0
+  notes[#notes + 1] = string.format("%s costs %d of your %d Runic Ward per use, supports included%s%s", name, cost, ward,
+    back > 0 and string.format(" (%.0f s to regenerate)", cost / back) or "",
+    cost > ward and ": it CANNOT be used" or cost > 0.5 * ward and ": it leaves little of your last protection, and needs the Ward nearly full" or "")
+end
+for _, slot in ipairs(build.itemsTab.orderedSlots) do
+  local flask = slot.slotName:match("^Flask") and build.itemsTab.items[slot.selItemId]
+  for _, line in ipairs(flask and flask.explicitModLines or {}) do
+    if line.line:match("Recovered from Life when used") then notes[#notes + 1] = slot.slotName .. " costs life: " .. line.line end
+  end
+end
 if #hidden > 0 then notes[#notes + 1] = "PoB does not calculate all of: " .. table.concat(hidden, ", ") .. " (a real effect may be missing from the DPS)" end
 for _, name in ipairs(itemSlots()) do
   local item = build.itemsTab.items[build.itemsTab.slots[name].selItemId]

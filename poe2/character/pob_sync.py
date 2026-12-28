@@ -57,6 +57,16 @@ def diff(old, new):
     return "\n".join(lines) + (STALE if summary(old) == summary(new) else "")
 
 
+def effect(engine, old, new):
+    """What the difference did to the damage and defence. It never stops an import."""
+    from poe2.character import effects
+    try:
+        text = effects.report(engine, load_build(old), load_build(new))
+    except (PobError, ValueError, ET.ParseError) as error:
+        text = "The effect of the changes could not be measured: %s" % error
+    return "\n" + text if text else ""
+
+
 @contextlib.contextmanager
 def login():
     """Arguments for scripts that use login.lua; keeps a renewed login, because the old one stops working."""
@@ -77,7 +87,8 @@ def sync(name, character):
     folder = tempfile.mkdtemp(prefix="pob_sync_")
     updated = os.path.join(folder, "build.xml")
     with login() as args:
-        text = Engine().run("sync.lua", load_build(path),
+        engine = Engine()
+        text = engine.run("sync.lua", load_build(path),
                             dict(args, character=character, out=updated.replace("\\", "/")))
     summary(updated)  # refuse to replace the build with something unreadable
     backup = os.path.join(ROOT, "data", "backup", "%s %s.xml" % (name, time.strftime("%Y%m%d-%H%M%S")))
@@ -86,7 +97,7 @@ def sync(name, character):
     shutil.copyfile(updated, path)
     shutil.rmtree(folder, ignore_errors=True)
     note = "\nPoB is open: reopen the build there before saving, or it overwrites this import." if pob_is_open() else ""
-    return "%s\nsaved %s\nbackup %s\n%s%s" % (text.strip(), path, backup, diff(backup, path), note)
+    return "%s\nsaved %s\nbackup %s\n%s%s%s" % (text.strip(), path, backup, diff(backup, path), effect(engine, backup, path), note)
 
 
 def main():
@@ -95,7 +106,7 @@ def main():
     parser.add_argument("--character", default=config.CHARACTER)
     parser.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"))
     args = parser.parse_args()
-    cli.run(lambda: diff(*args.diff) if args.diff else sync(args.build, args.character))
+    cli.run(lambda: diff(*args.diff) + effect(Engine(), *args.diff) if args.diff else sync(args.build, args.character))
 
 if __name__ == "__main__":
     main()

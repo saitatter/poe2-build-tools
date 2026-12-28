@@ -63,6 +63,11 @@
 - `what_next` also says for every worn item whether a bone or the Reforging Bench is worth a try, with the chance of better and worse.
 - `augment_value` also judges the sockets of an item to buy, counts augments you own as free and names the best for its price; `what_next` picks by price too.
 - The Expedition planner has a new look, sliders that fade its lines, numbers and icon frames, and plans in about 2 seconds instead of 7.
+- `stats` warns about skills that cannot be used while riding a Rhoa, flasks that cost life and skills that use up the Runic Ward.
+- `import_character` says how much damage and EHP the changes gave or cost and which change did it, with a warning when one made the build worse.
+- `skills` compares all skills of the build on a boss and a normal enemy, with cost, reach and what PoB leaves out.
+- `weak_spots` says why the character dies, worst first with a fix, and which numbers are wasted.
+- `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
 - `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,
@@ -96,6 +101,7 @@
 - `search_item` gives one short link and a page of links instead of a very long link per listing.
 - `stats` leaves out the skills that `config.json` disables, like the other tools.
 - `passive_swaps` marks refunds that look free only because their condition (shocked enemy, recent critical hit) is off.
+- `best_supports` names the supports PoB does not calculate instead of showing them as worth 0%, and answers in about half the time.
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors

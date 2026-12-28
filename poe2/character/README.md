@@ -3,6 +3,10 @@
 | Module | MCP tool | What it does |
 |---|---|---|
 | `pob_sync.py` | `import_character` | replaces the saved build with the live character |
+| `effects.py` | (used by `import_character`) | what each change of an import did to damage and EHP |
+| `skills.py` | `skills` | every skill side by side, on a boss and on a normal enemy |
+| `weak_spots.py` | `weak_spots` | why the character dies, worst first, and which numbers are wasted |
+| `supports.py` | `best_supports` | supports for a skill, also for one inside another skill |
 | `passives.py` | `passive_value`, `passive_swaps`, `campaign_rewards` | value of passives, swaps, missing campaign rewards |
 | `instills.py` | `instill_value` | notables to instill on the amulet |
 | `augments.py` | `augment_value` | runes and soul cores for a slot |

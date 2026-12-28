@@ -250,6 +250,12 @@ local function gemStats(effect, use)
   end
 end
 
+-- the text of a gem, on one line
+function gemText(effect)
+  local text = effect.description or (effect.statSets and effect.statSets[1] and effect.statSets[1].description) or ""
+  return (text:gsub("%s+", " "))
+end
+
 -- effects of a gem that PoB has no calculation for, by their internal names
 function unmappedStats(effect)
   local found = {}
@@ -289,6 +295,45 @@ function supportConflicts(group)
 end
 
 gemNeeds = { Str = 0, Dex = 0, Int = 0 }
+-- skills that cannot be used from the back of a Rhoa: the gem allows "Bow, thrown Spear, and Mark Skills" only
+function notWhileMounted()
+  local mounted, found = false, {}
+  for _, group in ipairs(build.skillsTab.socketGroupList) do
+    local gem = group.enabled ~= false and group.gemList[1]
+    local effect = gem and gem.gemData and gem.gemData.grantedEffect
+    local types = effect and effect.skillTypes
+    if types then
+      mounted = mounted or effect.name == "Rhoa Mount"
+      local weapons, only = effect.weaponTypes or {}, true
+      for weapon in pairs(weapons) do only = only and (weapon == "Bow" or weapon == "Spear") end
+      local rides = types[SkillType.Bow] or types[SkillType.Mark] or types[SkillType.Persistent] or types[SkillType.HasReservation]
+      if not rides and not effect.fromTree and next(weapons) and not only then found[#found + 1] = effect.name end
+    end
+  end
+  return mounted and found or {}
+end
+
+-- {skill: Runic Ward per use, supports included}
+function wardCosts()
+  local found, main = {}, build.mainSocketGroup
+  for index, group in ipairs(build.skillsTab.socketGroupList) do
+    local spends = false
+    for _, gem in ipairs(group.enabled ~= false and group.gemList or {}) do
+      local effect = gem.enabled ~= false and gem.gemData and gem.gemData.grantedEffect
+      local level = effect and effect.levels and (effect.levels[gem.level] or effect.levels[1])
+      spends = spends or (level and level.cost and level.cost.Ward ~= nil)
+      if effect and effect.support then gemStats(effect, function(stat) spends = spends or stat:match("^base_ward_cost") ~= nil end) end
+    end
+    if spends then
+      build.mainSocketGroup = index
+      local cost = (quick()).WardCost or 0
+      if cost > 0 then found[group.gemList[1].nameSpec] = cost end
+    end
+  end
+  build.mainSocketGroup = main
+  return found
+end
+
 function neededAttribute(o, a) return math.max(o["Req" .. a] or 0, gemNeeds[a]) end
 function missingAttributes(o)
   local short = 0
@@ -372,7 +417,7 @@ class PobError(Exception):
 # Scripts that only calculate: the same build, arguments and PoB give the same answer, so it is kept for a few days. Never add one
 # that writes a file, reads the network or logs in.
 PURE = {name + ".lua" for name in ("affinities", "augments", "bases", "campaign", "combos", "conditions", "corruption", "craft", "craft_measure", "gems", "instills", "item",
-                                   "nodes", "notables", "pairs", "polish", "requirements", "set", "sockets", "spirit", "stats", "supports", "together", "triage", "uniques", "upgrades", "worn")}
+                                   "nodes", "notables", "pairs", "polish", "requirements", "set", "sockets", "spirit", "skills", "stats", "supports", "meta", "weak", "numbers", "together", "triage", "uniques", "upgrades", "worn")}
 ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
 KEPT = 3 * 24 * 3600
 

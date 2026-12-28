@@ -154,7 +154,7 @@ def gear(first):
     text, error = tool("corrupt_value", {"item": "Rarity: Rare\nX\nGemini Bow\n--------\nItem Level: 80\n--------\nCorrupted"}, show=False)
     check("a corrupted item cannot be corrupted", error and "corrupted already" in text)
 
-    calls = {"polish": "each measured alone", "condition_value": "conditionEnemyShocked", "affinity_value": "Pale Sovereign's Demand",
+    calls = {"skills": "Damage to ONE target", "weak_spots": "Why this character dies", "polish": "each measured alone", "condition_value": "conditionEnemyShocked", "affinity_value": "Pale Sovereign's Demand",
              "timeless_value": "an average jewel", "weapon_set_value": "Passives for one weapon set"}
     for name, wanted in calls.items():
         text, error = tool(name, {}, show=False)
@@ -207,8 +207,7 @@ def everything(first):
 
 def supports(first):
     text, error = tool("best_supports", {"skill": "Bow Shot", "sockets": 5})
-    check("no socket is offered on a skill that takes no jeweller's orb", not error and "BEST 4 sockets" in text and "BEST 5" not in text
-          and "Jeweller's Orbs do not work" in text)
+    check("a skill that takes no jeweller's orb says so", not error and "Jeweller's Orbs do not work" in text)  # the sockets: test_engine.py
     text, error = tool("best_supports", {"skill": "Lightning Arrow", "sockets": 5}, show=False)
     check("supports search", "BEST 5 sockets" in text and not error and "Jeweller's Orbs do not work" not in text)
 
@@ -221,7 +220,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 35)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 37)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
