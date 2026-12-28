@@ -94,17 +94,98 @@ err = PCall(launch.main.Init, launch.main)
 assert(not err, err)
 runCallback("OnFrame")
 
+-- The Thaumic Draw lets the buffs of Archmage and Mana Tempest work on attacks too. PoB shows the line and leaves it out, so the
+-- quiver looked bad: each damage modifier of these buffs gets a second copy for attacks, which counts only while the line is worn.
+for skill, stat in pairs({ Archmage = "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana",
+    ManaTempest = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff" }) do
+  local effect, name = data.skills[skill .. "Player"], skill == "ManaTempest" and "Mana Tempest" or skill
+  local line, flag = "Benefits granted by " .. name .. " also apply to Attacks", skill .. "OnAttacks"
+  local known = modLib.parseModCache[line]
+  local set = effect and effect.statSets[1]
+  local map = set and set.statMap[stat]
+  if map and not (known and known[1]) then  -- a PoB that learns the line itself is left alone
+    local both = copyTable(map)
+    for _, old in ipairs(map) do
+      local extra = copyTable(old)
+      if extra.flags == ModFlag.Spell then extra.flags = ModFlag.Attack end
+      for _, tag in ipairs(extra) do if tag.skillType == SkillType.Spell then tag.skillType = SkillType.Attack end end
+      extra[#extra + 1] = { type = "Condition", var = flag }
+      both[#both + 1] = extra
+    end
+    set.statMap[stat] = both
+    modLib.parseModCache[line] = { { modLib.createMod("Condition:" .. flag, "FLAG", true, "") }, nil }
+  end
+end
+
 local lines = {}
 function out(...)
   local t = {}
   for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
   lines[#lines + 1] = table.concat(t, " ")
 end
+-- skills an item brings that reserve Spirit; a new item switches them on by itself, also when there is no Spirit left for them
+local function granted()
+  local found = {}
+  for _, group in ipairs(build.skillsTab.socketGroupList) do
+    local first = group.gemList[1]
+    local effect = first and first.gemData and first.gemData.grantedEffect
+    if group.enabled ~= false and (group.source or ""):match("^Item:") and effect and effect.skillTypes and effect.skillTypes[SkillType.HasReservation] then
+      found[#found + 1] = group
+    end
+  end
+  return found
+end
+-- The import also lists the skill of an item as a gem of its own, with the level written on the item: it would count twice.
+function dropCopies()
+  local list = build.skillsTab.socketGroupList
+  for _, slot in pairs(build.itemsTab.slots) do
+    local item = build.itemsTab.items[slot.selItemId]
+    for _, grant in ipairs(item and item.grantedSkills or {}) do
+      local own
+      for _, group in ipairs(list) do
+        if (group.source or ""):match("^Item:") and group.gemList[1] and group.gemList[1].skillId == grant.skillId then own = group end
+      end
+      for n = own and #list or 0, 1, -1 do
+        local first = list[n].gemList[1]
+        if not list[n].source and first and first.skillId == grant.skillId and first.level == grant.level then
+          for i = 2, #list[n].gemList do own.gemList[#own.gemList + 1] = list[n].gemList[i] end
+          table.remove(list, n)
+          if n < build.mainSocketGroup then build.mainSocketGroup = build.mainSocketGroup - 1 end
+          build.skillsTab:ProcessSocketGroup(own)
+        end
+      end
+    end
+  end
+end
+-- only PoB's main pass adds and removes the skills that items grant, so it runs when a change of items changed them
+local grants
+local function grantedNow()
+  local found = {}
+  for name, slot in pairs(build.itemsTab.slots) do
+    local item = build.itemsTab.items[slot.selItemId]
+    for _, grant in ipairs(item and item.grantedSkills or {}) do found[#found + 1] = name .. item.id .. grant.skillId end
+  end
+  table.sort(found)
+  return table.concat(found, ",")
+end
+-- what the Spirit is not enough for stays off, and stats says so
+local function settle()
+  leftOff = {}
+  dropCopies()
+  local o = recalc()
+  grants = grantedNow()
+  if (o.SpiritUnreserved or 0) >= 0 then return end
+  for _, group in ipairs(granted()) do
+    group.enabled = false
+    leftOff[#leftOff + 1] = group.gemList[1].nameSpec
+  end
+  if #leftOff > 0 then recalc() end
+end
 function recalc() build.buildFlag = false; build.calcsTab:BuildOutput(); return build.calcsTab.mainOutput end
 -- the numbers of recalc() at a fifth of the time: one pass for the main skill, without the breakdowns of the Calcs tab and
 -- the other skills. Charms and weapon sets are settled as in BuildOutput. Returns the output and the environment; mainOutput and
 -- mainEnv stay those of the last recalc().
-function quick()
+local function quickPass()
   local calcs = build.calcsTab.calcs
   local function pass()
     local env = calcs.initEnv(build, "CALCULATOR")
@@ -121,6 +202,21 @@ function quick()
     build.skillsTab:CacheSocketGroupWeaponSetValidity(env)
   end
   return env.player.output, env
+end
+function quick()
+  local now = grantedNow()
+  if now ~= grants then
+    build.calcsTab.calcs.initEnv(build, "MAIN")
+    grants = now
+  end
+  local o, env = quickPass()
+  local off = (o.SpiritUnreserved or 0) < 0 and granted() or {}
+  if #off > 0 then
+    for _, group in ipairs(off) do group.enabled = false end
+    o, env = quickPass()
+    for _, group in ipairs(off) do group.enabled = true end
+  end
+  return o, env
 end
 -- a function that calculates the build with a change ({ addNodes, removeNodes... }) without applying it
 function calculator()
@@ -414,6 +510,7 @@ function __run()
   assert(#errors == 0, table.concat(errors, "\n"))
   build = launch.main.modes["BUILD"]
   assert(build and build.calcsTab and build.calcsTab.mainOutput, "build did not load")
+  settle()
   assert(loadfile(SCRIPT))()
   assert(#errors == 0, table.concat(errors, "\n"))
   return table.concat(lines, "\n")

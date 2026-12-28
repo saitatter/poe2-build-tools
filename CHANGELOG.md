@@ -74,6 +74,9 @@
 ### Fixes
 - `find_upgrades` names much better items that only lack a few attribute points or a resistance, instead of saying that nothing beats the worn one.
 - `find_upgrades` no longer lists mana flasks that take part of the mana they give from life.
+- The Thaumic Draw is measured with what it does: the damage buffs of Archmage and Mana Tempest count for attacks, so upgrade searches no
+  longer make it look far worse than it is. A skill of an item without enough Spirit is left out, and `stats` says so and shows the level the attributes allow.
+- `import_character` no longer counts a skill granted by an item twice.
 - `find_upgrades` for jewels searches Megalomaniac by the passives that are worth most to the build, and counts the damage of companions,
   which it did not know.
 - `find_upgrades` with a high `max_price` also searches the prices between the usual limits and that price, instead of only the top.

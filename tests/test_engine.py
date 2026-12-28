@@ -121,6 +121,26 @@ done = finish.finished(engine, plain, "Weapon 1", [bow], prices, spend=5)
 check("nothing is bought over the limit, and the missing arrow is said", done[1]["spent"] <= 5 and any("WITHOUT the extra arrow" in d for d in done[1]["done"]))
 check("the build is as before", engine.run("numbers.lua", plain, boss("Bow Shot")) == engine.run("numbers.lua", build(), boss("Bow Shot")))
 
+# The Thaumic Draw: the buffs of Archmage and Mana Tempest work on attacks, which PoB itself leaves out
+DRAW = ("Rarity: UNIQUE\nThe Thaumic Draw\nVolant Quiver\nItem Level: 79\nImplicits: 2\nGrants Skill: Level 18 Archmage\n"
+        "Grants Skill: Level 18 Mana Tempest\n+200 to maximum Mana%s")
+LINES = "".join("\nBenefits granted by %s also apply to Attacks" % name for name in ("Archmage", "Mana Tempest"))
+damage = lambda gear, skill, groups=SKILLS: float(engine.run("numbers.lua", build(gear, groups), boss(skill)).split("\t")[0])
+with_draw, no_lines = dict(GEAR, **{"Weapon 2": DRAW % LINES}), dict(GEAR, **{"Weapon 2": DRAW % ""})
+check("Mana Tempest of the quiver counts for an attack that costs mana", damage(with_draw, "Lightning Arrow") > 1.1 * damage(no_lines, "Lightning Arrow"))
+check("but not for one that costs none", abs(damage(with_draw, "Bow Shot") - damage(no_lines, "Bow Shot")) < 0.01)
+rich = dict(with_draw, Amulet=GEAR["Amulet"] + "\n+200 to Spirit")
+check("Archmage counts too when there is Spirit for it", damage(rich, "Bow Shot") > 1.02 * damage(with_draw, "Bow Shot"))
+text = engine.run("stats.lua", build(with_draw), {})
+check("without Spirit it is left out, and stats says so", "Archmage of an item is left out" in text)
+check("the level that the attributes allow is shown", re.search(r"Mana Tempest of The Thaumic Draw works at level \d+, not 18", text) is not None)
+copies = SKILLS + [[("Archmage", 18)], [("Mana Tempest", 18)]]
+old_quiver = "Rarity: RARE\nOld Quiver\nVolant Quiver\nItem Level: 80\nImplicits: 0\n+200 to maximum Mana"
+tried, old = measure(engine, build(dict(GEAR, **{"Weapon 2": old_quiver})), [DRAW % LINES, DRAW % ""], "Weapon 2")
+check("the skills of a quiver that is only tried on count too", tried[1, "Weapon 2"]["dps"][0] > 1.1 * tried[2, "Weapon 2"]["dps"][0]
+      and abs(tried[1, "Weapon 2"]["dps"][0] / damage(with_draw, "Lightning Arrow") - 1) < 0.001)
+check("the import's copy of an item's skill does not count twice", damage(with_draw, "Lightning Arrow", copies) == damage(with_draw, "Lightning Arrow"))
+
 print("\n%d failure(s)" % len(failures))
 sys.stdout.flush()
 os._exit(1 if failures else 0)

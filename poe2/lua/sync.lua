@@ -20,6 +20,8 @@ tab.lastCharacterHash, tab.lastRealm, tab.lastLeague = common.sha1(data.name), "
 tab:ImportPassiveTreeAndJewels(data)
 tab:ImportItemsAndSkills(data)
 recalc()
+dropCopies()
+recalc()
 local file = assert(io.open(ARGS.out, "wb"))
 file:write((assert(build:SaveDB("file"), "PoB could not serialise the build")))
 file:close()

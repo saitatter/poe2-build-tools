@@ -112,8 +112,10 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 
 ## What PoB does not calculate (read the notes at the end of `stats`)
 - A zero is not a verdict. Triggers, explosions, pierce, ailment chance and buffs that grow in a fight show no gain: say
-  "PoB does not calculate it" and compare the text. Seen: Attrition, Innervate, Volt, Herald of Thunder's supports, and
-  "Benefits granted by Archmage also apply to Attacks" (add it by hand with `mods` in `simulate_set`, and say that it is a guess).
+  "PoB does not calculate it" and compare the text. Seen: Attrition, Innervate, Volt, Herald of Thunder's supports
+  and Fork. The Thaumic Draw is counted since 2026-12-28 (damage of Archmage and Mana Tempest on attacks); its extra split targets are not,
+  and Mana Tempest counts as always on.
+- Before calling a unique bad, read every skill it grants and what each one costs: Mana Tempest needs no Spirit, only Archmage does.
 - Never state how often a condition holds as if it were measured. Use `sometimes` and report the break-even uptime.
 - Electrocuted is not stunned: electrocute has its own buildup. "Immobilised" covers electrocuted, frozen, pinned and heavy stunned.
 - PoB counts some temporary effects all the time: a build with Electrocuting Arrow shows about 13% more damage on every skill

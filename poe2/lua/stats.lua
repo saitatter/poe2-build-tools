@@ -48,6 +48,21 @@ for _, g in ipairs(build.skillsTab.socketGroupList) do
   local first = g.gemList[1]
   for _, conflict in ipairs(first and supportConflicts(g) or {}) do notes[#notes + 1] = first.nameSpec .. ": " .. conflict end
 end
+for _, name in ipairs(leftOff) do
+  notes[#notes + 1] = name .. " of an item is left out: there is not enough free Spirit for it. The import cannot tell which skills are switched on in the game"
+end
+for _, g in ipairs(build.skillsTab.socketGroupList) do
+  local gem = g.gemList[1]
+  local item = gem and gem.sourceLevel and g.enabled ~= false and g.sourceItem
+  for _, grant in ipairs(item and item.grantedSkills or {}) do
+    if grant.skillId == gem.skillId and gem.level < grant.level then
+      notes[#notes + 1] = string.format("%s of %s works at level %d, not %d: your level or attributes are too low for more", gem.nameSpec, item.title or item.name, gem.level, grant.level)
+    end
+  end
+  if gem and gem.skillId == "ManaTempestPlayer" and g.enabled ~= false then
+    notes[#notes + 1] = "Mana Tempest: PoB counts it as always on. It works only inside its storm and drains Mana (1% of the maximum per second and 30% of what you spend)"
+  end
+end
 local hidden = {}
 for n, gem in ipairs(group.gemList) do
   local effect = n > 1 and gem.gemData and gem.gemData.grantedEffect

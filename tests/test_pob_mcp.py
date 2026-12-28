@@ -56,7 +56,7 @@ def quick(first):
     items = {k: v.strip() for k, v in zip(parts[1::2], parts[2::2])}
     text, error = tool("compare_item", {"item": items["ring1"]})
     check("ring is tried in both ring slots", "in Ring 1" in text and "in Ring 2" in text and not error)
-    text, error = tool("compare_item", {"item": "Rarity: Normal\nCrude Bow"})
+    text, error = tool("compare_item", {"item": "Rarity: Normal\nCrude Bow", "skill": config.SKILLS[0]})
     check("a plain bow lowers DPS", not error and re.search(r"DPS .*\(-\d", text) is not None)
     text, error = tool("compare_item", {"item": "not an item"})
     check("bad item text is reported", error)
