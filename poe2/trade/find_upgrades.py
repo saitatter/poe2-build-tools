@@ -17,7 +17,7 @@ Read-only: it only searches; buying is up to the player. Raw listings are kept i
 import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
 
-from poe2.core import config, pob_engine
+from poe2.core import builds, config, pob_engine
 from poe2.trade import flasks, report, uniques
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
 from poe2.trade.listings import drawbacks, item_link, mods, pob_text, query_link, search, summary
@@ -178,9 +178,36 @@ def with_rune(item, rune):
     return empty, "\n".join(lines)
 
 
-def variants(item, name):
-    """(runes to add or "", PoB text): empty sockets of armour are also tried with a Greater resistance rune."""
+def worn_runes(xml, name):
+    """(names of the runes in the worn armour of this kind, their lines in PoB), ((), ()) when it has none."""
+    if name not in ARMOUR:
+        return (), ()
+    lines = builds.worn(ET.fromstring(xml), [KINDS[name].slots]).get(KINDS[name].slots, "").split("\n")
+    return (tuple(line[6:].strip() for line in lines if line.startswith("Rune: ") and line[6:].strip() != "None"),
+            tuple(line.strip() for line in lines if "{rune}" in line))
+
+
+def with_worn(item, runes):
+    """PoB text with the runes of the worn item instead of its own; None if they do not fit."""
+    names, effects = runes
+    if not names or item.get("corrupted") or len(item.get("sockets", [])) < len(names):
+        return None
+    lines = pob_text(item).split("\n")
+    own = [line for line in lines if "{rune}" in line]
+    lines = [line for line in lines if "{rune}" not in line]
+    at = next(n for n, line in enumerate(lines) if line.startswith("Implicits:"))
+    lines[at] = "Implicits: %d" % (int(lines[at].split()[1]) - len(own) + len(effects))
+    lines[at + 1:at + 1] = effects
+    return "\n".join(lines)
+
+
+def variants(item, name, runes=((), ())):
+    """(runes to add or "", PoB text): empty sockets of armour are also tried with a Greater resistance rune, and with
+    the runes of the worn item, which would otherwise make every listing without them look worse than it is."""
     yield "", pob_text(item)
+    text = with_worn(item, runes)
+    if text:
+        yield "new copies of the worn runes (%s)" % ", ".join(runes[0]), text
     for rune in RUNES if name in ARMOUR else ():
         count, text = with_rune(item, rune)
         if count:
@@ -379,13 +406,13 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
         listings, weighted = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
     except Unusable as error:
         return unranked(market, name, budgets, level, options, error), []
-    owners, texts, checked = [], [], 0
+    owners, texts, checked, mine = [], [], 0, worn_runes(xml, name)
     for entry in listings.values():
         price = entry["listing"].get("price")
         rate = price and market._rate(price["currency"])
         if rate:
             checked += 1
-            for runes, text in variants(entry["item"], name):
+            for runes, text in variants(entry["item"], name, mine):
                 owners.append((entry, price["amount"] * rate, runes))
                 texts.append(text)
     results, worn = measure(engine, xml, texts, KINDS[name].slots)
@@ -444,7 +471,7 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
                          "this): fix_requirements finds a way" % new["equip"])
         lines += ["  CAREFUL: " + text for text in cautions(new, old)]
         if runes:
-            lines.append("  counted with %s added to the empty sockets (not in the price)" % runes)
+            lines.append("  counted with %s in its sockets (not in the price; runes already there are destroyed)" % runes)
         for field in ("enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods",
                       "desecratedMods"):
             lines += ["    %s%s" % ("(%s) " % field[:-4] if field != "explicitMods" else "", m)

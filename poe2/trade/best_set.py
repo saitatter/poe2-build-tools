@@ -10,7 +10,7 @@ import argparse, math, os, time
 from poe2.core import builds, cli, config
 from poe2.core.measure import cautions, combined, gains, measure, problems, tables, text_file
 from poe2.core.pob_engine import Engine
-from poe2.trade.find_upgrades import saved_file, variants
+from poe2.trade.find_upgrades import saved_file, variants, worn_runes
 from poe2.trade.listings import drawbacks
 from poe2.trade.kinds import FLASKS, KINDS
 from poe2.trade.market import Market
@@ -47,12 +47,12 @@ def candidates(engine, xml, market, listings, budget):
     """[{slot: [candidate]}, texts, old]; candidate: price, entry, runes, text number, change = (log damage per skill, log EHP, SUMS)."""
     slots, texts, old = {}, [], None
     for name, entries in listings.items():
-        owners, own = [], []
+        owners, own, mine = [], [], worn_runes(xml, name)
         for entry in entries:
             price = entry["listing"].get("price")
             rate = price and market._rate(price["currency"])
             if rate and price["amount"] * rate <= budget and not drawbacks(entry["item"]):
-                for runes, text in variants(entry["item"], name):
+                for runes, text in variants(entry["item"], name, mine):
                     owners.append((entry, price["amount"] * rate, runes))
                     own.append(text)
         results, _ = measure(engine, xml, own, KINDS[name].slots)

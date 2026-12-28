@@ -109,6 +109,11 @@ item = {"id": "a", "name": "Dusk <Joy>", "typeLine": "Covert Hood", "baseType": 
 count, text = fu.with_rune(item, "Greater Storm Rune")
 check("a rune fills the empty sockets only", count == 1 and "Implicits: 2" in text and text.count("{rune}+18% to Lightning") == 1)
 check("no rune in a corrupted item", fu.with_rune(dict(item, corrupted=True), "Greater Storm Rune") == (0, None))
+mine = ("Rune A",), ("{enchant}{rune}15% of Damage is taken from Mana before Life",)
+moved = [text for runes, text in fu.variants(item, "body", mine) if "worn runes" in runes]
+check("armour is also measured with the runes of the worn one", len(moved) == 1 and moved[0].count("{rune}") == 1 and mine[1][0] in moved[0])
+check("runes do not move into a corrupted item or too few sockets", fu.with_worn(dict(item, corrupted=True), mine) is None
+      and fu.with_worn(dict(item, sockets=[]), mine) is None and fu.with_worn(item, ((), ())) is None)
 check("no rune options for a ring", len(list(fu.variants(item, "ring"))) == 1 and len(list(fu.variants(item, "helmet"))) == 4)
 
 folder = tempfile.mkdtemp()
