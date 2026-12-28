@@ -51,8 +51,9 @@ check("an unknown loadout is reported", named)
 
 
 # passives
-def node(name, damage, ids, neighbours=(), ehp=0.0):
-    return {"name": name, "damage": [damage], "ehp": ehp, "ids": frozenset(ids), "neighbours": frozenset(neighbours), "effect": ""}
+def node(name, damage, ids, neighbours=(), ehp=0.0, spirit=0):
+    return {"name": name, "damage": [damage], "ehp": ehp, "ids": frozenset(ids), "neighbours": frozenset(neighbours), "effect": "",
+            "short": 0, "spirit": spirit}
 
 
 class FakeTree(passives.Tree):
@@ -74,6 +75,8 @@ found = {(new["name"], tuple(sorted(r["name"] for r in removed))) for new, remov
 check("a swap refunds enough points", ("good", ("weak",)) not in found and ("cheap", ("weak",)) in found)
 check("a path keeps the passive it starts from", not any(new == "good" and "root" in removed for new, removed in found))
 check("a strong branch is never refunded", not any("strong" in removed for _, removed in found))
+tree = FakeTree([node("costs spirit %d" % n, 0, "s%d" % n, spirit=-25) for n in range(5)] + [node("fits", -1, "f")], [node("new", 8, "4", "x")])
+check("refunds that cost spirit do not crowd out the one that fits", "fits" in [r["name"] for _, removed, _ in passives.pairs(tree) for r in removed])
 tree = FakeTree([], [node("a", 8, "12"), node("b", 9, "123"), node("c", 9, "39")])
 check("the plan reuses points on a shared path", [(n["name"], cost) for n, cost, _ in passives.plan(tree, 3)] in (
     [("a", 2), ("b", 1)], [("b", 3)]))

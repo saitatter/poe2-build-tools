@@ -20,10 +20,12 @@ FOUND_FOR = 24 * 3600  # seconds a found upgrade is still worth naming
 
 def _passives(engine, xml, known, budget, asked):
     tree = passives.Tree(engine, xml, 5, asked["conditions"], asked["sometimes"], asked["uptime"])
+    found = passives.best_swaps(tree)
+    toughest = sorted(found[4:], key=lambda f: -f[3]["ehp"])[:1]  # the best four are often all damage
     return [{"kind": "passives", "name": new["name"], "score": tree.score(row), "damage": average(row["damage"], asked["uptime"]),
              "ehp": row["ehp"], "price": 0, "how": "refund " + " and ".join(r["name"] for r in removed),
              "calm": row["calm"], "step": ("passives", ",".join(sorted(new["ids"])), ",".join(sorted(ids)))}
-            for new, removed, ids, row in passives.best_swaps(tree)[:4]]
+            for new, removed, ids, row in found[:4] + [f for f in toughest if f[3]["ehp"] > max(b[3]["ehp"] for b in found[:4])]]
 
 
 def _instill(engine, xml, known, budget, asked):

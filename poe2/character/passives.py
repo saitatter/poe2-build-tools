@@ -72,7 +72,8 @@ class Tree:
             ids = lambda text: frozenset(i for i in text.split(",") if i)
             node = {"name": key[1], "damage": damage,
                     **lasting((float(line[3]) / float(base[2]) - 1) * 100, (float(hit[key][3]) / float(hit_base[2]) - 1) * 100),
-                    "ids": ids(line[6]), "neighbours": ids(line[7]), "effect": line[8]}
+                    "ids": ids(line[6]), "neighbours": ids(line[7]), "effect": line[8],
+                    "short": int(line[4]), "spirit": int(line[5])}
             (self.have if key[0] == "have" else self.near).append(node)
 
     def score(self, row):
@@ -92,7 +93,7 @@ class Tree:
                 for n in range(1, len(changes) + 1)]
 
 
-def pairs(tree, most=60):
+def pairs(tree, most=90):
     """[(passive to take, branches to refund)] that fit, best estimate first. A path must still start at an allocated node."""
     found = []
     refunds = sorted((h for h in tree.have if tree.score(h) > -12), key=lambda h: -tree.score(h))
@@ -110,8 +111,10 @@ def pairs(tree, most=60):
     found.sort(key=lambda f: (-f[0], f[1]["name"], len(f[3])))
     kept, seen = [], {}
     for estimate, new, removed, ids in found:
-        if seen.get(new["name"], 0) < 3:  # a few ways to pay for each passive
-            seen[new["name"]] = seen.get(new["name"], 0) + 1
+        # a few ways to pay for each passive; those that cost spirit or attributes must not crowd out the ones that fit
+        way = new["name"], all(map(tree.allowed, removed))
+        if seen.get(way, 0) < 3:
+            seen[way] = seen.get(way, 0) + 1
             kept.append((new, removed, ids))
     return kept[:most]
 
