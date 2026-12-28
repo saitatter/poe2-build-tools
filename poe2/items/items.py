@@ -12,7 +12,7 @@ def read_items(path):
     """Item texts from a collector or scanner file.
 
     The scanner marks each block "===== tab row,column =====": a big item appears once per cell, so equal
-    texts in touching cells are one item. Each cell of a stackable is its own stack. The same text in the same
+    texts in touching cells are one item, unless the marker ends with the size of the item ("2x3"). Each cell of a stackable is its own stack. The same text in the same
     cell is a tab that was scanned twice.
     """
     if not os.path.exists(path):
@@ -25,11 +25,11 @@ def read_items(path):
         block = block.strip()
         if not is_item(block):
             continue
-        cell = re.match(r"===== (\S+) (\d+),(\d+) =====", marker)
+        cell = re.match(r"===== (\S+) (\d+),(\d+)( \d+x\d+)? =====", marker)
         if cell:
             tab, row, column = cell.group(1), int(cell.group(2)), int(cell.group(3))
             seen = cells.setdefault((tab, block), set())
-            reach = 0 if "Stack Size:" in block else 1
+            reach = 0 if "Stack Size:" in block or cell.group(4) else 1
             touching = any(abs(row - r) + abs(column - c) <= reach for r, c in seen)
             seen.add((row, column))
             if touching:

@@ -122,6 +122,16 @@ check("a jewel socket nearby is listed with its cost and left out of the total",
       and "not in the total" in shown and what_next.choose([offered], 100) == [])
 
 
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "scan.txt")
+    counts = []
+    for size in ("", " 1x1"):
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines("===== tab %d,4%s =====\nRarity: Normal\nRuby Charm\n" % (row, size) for row in (10, 11))
+        counts.append(len(items.read_items(path)))
+check("equal items side by side are two when their size is known", counts == [1, 2])
+
+
 class Hit:
     """A passive with 100% more EHP while not hit recently and 30% less after a hit; another one always gives 10%."""
     def run(self, script, xml, args):
