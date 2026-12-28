@@ -10,11 +10,11 @@ Usage: python -m poe2.items.expedition --window [screenshot.png]   (mark places 
        python -m poe2.items.expedition screenshot.png --calibrate   (one explosive placed as far from the detonator as possible)
 """
 import argparse, json, os, sys, urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy import fft
+from scipy import fft, ndimage
 
 from poe2.core import config
 
@@ -135,17 +135,64 @@ def templates():
     return out
 
 
+class Search:
+    """Looks for icons on a picture of half the size first and measures only the promising places on the full one."""
+    PAD = 32
+    LOWER = 0.25  # half the size blurs: how much worse a real icon may fit there
+
+    def __init__(self, image):
+        self.half = Picture(image.convert("RGB").reduce(2))
+        pixels = np.asarray(image.convert("RGB"), dtype=np.float32) / 255
+        self.size = pixels.shape[:2]
+        self.pixels = np.pad(pixels - pixels.mean(), ((self.PAD,) * 2, (self.PAD,) * 2, (0, 0)))
+
+    def fit(self, template, xs, ys):
+        """The same number as Picture.correlation(), at these places only."""
+        pixels = np.asarray(template, dtype=np.float32) / 255
+        size = len(pixels)
+        weight = np.where(pixels[..., 3] > 0.5, pixels[..., 3], 0)
+        total = weight.sum()
+        colour = pixels[..., :3] - (pixels[..., :3] * weight[..., None]).sum((0, 1)) / total
+        weights = np.repeat(weight[..., None], 3, 2)
+        norm = (colour ** 2 * weights).sum()
+        step, out = np.arange(size) - size // 2 + self.PAD, []
+        for part in np.array_split(np.arange(len(xs)), len(xs) // 2000 + 1):
+            patch = self.pixels[ys[part, None, None] + step[:, None], xs[part, None, None] + step[None]]
+            cross = np.tensordot(patch, colour * weights, 3)
+            means = np.einsum("nijc,ij->nc", patch, weight)
+            spread = np.tensordot(patch ** 2, weights, 3) - (means ** 2).sum(1) / total
+            out.append(cross / np.sqrt(np.maximum(spread, total * 3e-3) * norm))
+        return np.concatenate(out)
+
+    def promising(self, template, least, most=150):
+        """Places on the full picture around the peaks on the small one."""
+        small = template.resize((round(template.width / 2),) * 2, Image.BOX)
+        fit = self.half.correlation(small)
+        ys, xs = np.where((fit >= least) & (fit == ndimage.maximum_filter(fit, 3)))
+        order = np.argsort(-fit[ys, xs])[:most]
+        xs, ys = xs[order] * 2, ys[order] * 2
+        # one look at each place first; the pixels around it only where that is not far off
+        inside = (xs < self.size[1]) & (ys < self.size[0])
+        xs, ys = xs[inside], ys[inside]
+        close = np.max([self.fit(template, xs + i, ys + i) for i in range(3)], axis=0) >= least - 0.2
+        around = np.array([(x, y) for y in range(-2, 4) for x in range(-2, 4)])
+        places = (np.stack([xs[close], ys[close]], 1)[:, None] + around[None]).reshape(-1, 2)
+        places = np.unique(places[(places >= 0).all(1) & (places[:, 0] < self.size[1]) & (places[:, 1] < self.size[0])], axis=0)
+        return places[:, 0], places[:, 1]
+
+
 def find_icons(image, looks, threshold=THRESHOLD):
     """[(kind, x, y, fit)]: the best fitting kind at each place, one icon per place."""
-    picture = Picture(image)
+    search = image if isinstance(image, Search) else Search(image)
 
     def places(job):
         kind, look = job
-        fit = picture.correlation(look)
-        ys, xs = np.where(fit >= STRICT.get(kind, threshold))
-        return [(float(fit[y, x]), kind, int(x), int(y)) for y, x in zip(ys, xs)]
+        least = STRICT.get(kind, threshold)
+        xs, ys = search.promising(look, least - search.LOWER)
+        fit = search.fit(look, xs, ys)
+        return [(float(fit[i]), kind, int(xs[i]), int(ys[i])) for i in np.where(fit >= least)[0]]
 
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(8) as pool:
         found = list(pool.map(places, [(kind, look) for kind, pictures in looks.items() for look in pictures]))
     kept = []
     for fit, kind, x, y in sorted((f for part in found for f in part), reverse=True):
@@ -179,22 +226,38 @@ def useful(spots, covers, coarse):
     return sorted(keep)
 
 
-def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=(), must=(), forbid=(), quick=False):
+def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=(), must=(), forbid=(), pool=None, step=None):
     """The best chain of several searches, as [(x, y, [indexes of targets uncovered])], and its value.
 
     must: indexes of targets that come before all others, as many as can be reached; forbid: those no blast may touch.
-    quick: one search only. One search depends on where its grid happens to lie, so it is repeated on shifted grids and then around the best chains."""
+    One search depends on where its grid happens to lie, so it is repeated on shifted grids and then around the best chains.
+    pool: a ProcessPoolExecutor makes it several times faster (threads wait for each other here).
+    step: called as step(done, total, best so far) after every search; when it returns False the rest is dropped."""
     if not targets or count < 1:
         return [], 0.0
-    search = lambda shift, around=None: search_chain(targets, start, count, reach, radius, values, max_remnants, avoid, shift, around,
-                                                        must, forbid)
-    if quick:
-        return search(0)
-    with ThreadPoolExecutor(4) as pool:
-        first = list(pool.map(search, (0, 0.25, 0.5, 0.75)))
-        first.sort(key=lambda found: -found[1])
-        closer = list(pool.map(lambda found: search(0, [c[:2] for c in found[0]]), [f for f in first[:3] if f[0]]))
-    return max(first + closer, key=lambda found: found[1])
+    own = None if pool else ThreadPoolExecutor(4)
+    pool, shifts, tries = pool or own, (0, 0.25, 0.5, 0.75), 3
+    best, done = ([], 0.0), 0
+    try:
+        jobs = [(shift, None) for shift in shifts]
+        first = []
+        for _ in range(2):
+            asked = [pool.submit(search_chain, targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must, forbid)
+                     for shift, around in jobs]
+            for answer in as_completed(asked):
+                done += 1
+                best = max(best, answer.result(), key=lambda found: found[1])
+                if step and step(done, len(shifts) + tries, best) is False:
+                    for other in asked:
+                        other.cancel()
+                    return best
+            first += [a.result() for a in asked]
+            first.sort(key=lambda found: -found[1])
+            jobs = [(0, [c[:2] for c in found[0]]) for found in first[:tries] if found[0]]
+        return max(first, key=lambda found: found[1])
+    finally:
+        if own:
+            own.shutdown(wait=False)
 
 
 def search_chain(targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must=(), forbid=(), width=10):
@@ -322,7 +385,46 @@ def read(image):
     """The icons on a screenshot, without those of the game's own panels."""
     # the bottom of the screen has a button with the same explosive icon, the top left the party portraits
     found = find_icons(image.crop((0, 0, image.width, int(HEIGHT * 0.83))), templates())
-    return [f for f in found if f[1] > 330 or f[2] > 460]
+    return [f for f in found if not in_portraits(f[1], f[2])]
+
+
+def in_portraits(x, y):
+    return x <= 330 and y <= 460
+
+
+PARTS = ((0.35, 1, 0, 1), (0, 0.65, 0, 1), (0, 1, 0, 0.65), (0, 1, 0.35, 1))  # left, right, top, bottom of what stays visible
+COVERED, AHEAD = 0.74, 0.02  # lowest fit of a partly covered detonator, and how far it has to be ahead of the next place
+
+
+def detonator(image, found, looks=None):
+    """((x, y) or None, sure). A detonator half under a label such as "Checkpoint" is looked for by its visible parts; that is a guess."""
+    seen = next((f[1:3] for f in found if f[0] == "detonator"), None)
+    if seen:
+        return seen, True
+    search = Search(image.crop((0, 0, image.width, int(HEIGHT * 0.83))))
+
+    def candidates(look):
+        parts, size = [], look.width
+        for left, right, top, bottom in PARTS:
+            pixels = np.array(look.convert("RGBA"))
+            seen = np.zeros(pixels.shape[:2], bool)
+            seen[int(top * size):round(bottom * size), int(left * size):round(right * size)] = True
+            pixels[~seen, 3] = 0
+            parts.append(Image.fromarray(pixels))
+        places = np.unique(np.concatenate([np.stack(search.promising(part, COVERED - search.LOWER), 1) for part in parts]), axis=0)
+        # two parts have to agree: a single one resembles many patches of ground
+        fit = np.sort(np.stack([search.fit(part, places[:, 0], places[:, 1]) for part in parts]), axis=0)[-2:].mean(0)
+        return [(float(v), int(x), int(y)) for v, (x, y) in zip(fit, places)]
+
+    with ThreadPoolExecutor(4) as pool:
+        places = [p for part in pool.map(candidates, templates()["detonator"] if looks is None else looks) for p in part]
+    places = sorted((p for p in places if not in_portraits(p[1], p[2])
+                     and all(abs(p[1] - f[1]) > 10 or abs(p[2] - f[2]) > 10 for f in found)), reverse=True)
+    if not places:
+        return None, False
+    fit, x, y = places[0]
+    other = next((p[0] for p in places if abs(p[1] - x) > 12 or abs(p[2] - y) > 12), 0)
+    return ((x, y), False) if fit >= COVERED and fit - other >= AHEAD else (None, False)
 
 
 def counted(targets, ids):
@@ -384,7 +486,9 @@ def main():
     found = read(image)
     start = tuple(float(v) for v in args.start.split(",")) if args.start else None
     if start is None:
-        start = next((f[1:3] for f in found if f[0] == "detonator"), None)
+        start, sure = detonator(image, found)
+        if start and not sure:
+            print("The detonator is partly covered; guessed at %d,%d. If that is wrong, give --start X,Y." % start)
     if start is None:
         sys.exit("The detonator was not found on the overlay: give its place with --start X,Y (at %d px screen height)." % HEIGHT)
     if args.calibrate:
@@ -398,7 +502,8 @@ def main():
         return
     targets = [f[:3] for f in found if f[0] not in MARKERS]
     avoid = [tuple(float(v) for v in a.split(",")) for a in args.avoid]
-    chain, score = plan(targets, start, args.explosives, reach * MARGIN, radius * MARGIN, values, args.max_remnants, avoid)
+    with ProcessPoolExecutor(4) as pool:
+        chain, score = plan(targets, start, args.explosives, reach * MARGIN, radius * MARGIN, values, args.max_remnants, avoid, pool=pool)
     counts = lambda ids: counted(targets, ids)
     print("Found: " + (counts(range(len(targets))) or "nothing"))
     if not os.path.exists(learned_path("golden chest")):

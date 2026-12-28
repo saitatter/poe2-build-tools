@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.items import expedition as e
-from poe2.items.expedition_window import Marks, Window
+from poe2.items.expedition_window import Marks, Window, marks_layer
 
 failures = []
 
@@ -92,8 +92,8 @@ else:
                         110, 38, values, True, os.path.join(folder, "marks.json"), os.path.join(folder, "plan.png"))
 
         def mouse(x, y, button):
-            scale = window.scale()
-            return types.SimpleNamespace(x=(x - window.view[0]) * scale, y=(y - window.view[1]) * scale, num=button, state=0)
+            x, y = window.on_canvas(x, y)
+            return types.SimpleNamespace(x=x, y=y, num=button, state=0)
 
         window.press(mouse(100, 200, 1))
         window.release(mouse(100, 200, 1))
@@ -104,6 +104,26 @@ else:
             time.sleep(0.02)
         check("the window shows the plan for a marked remnant", "important: 1 of 1" in window.status.get())
         check("the marks are saved", os.path.exists(window.saved))
+        check("the progress bar is gone when the plan is there", not window.fill.place_info())
+        layer = lambda **more: np.asarray(marks_layer((300, 200), lambda x, y: (x / 2, y / 2), 0.5, window.marks, window.chain, 38,
+                                                      dict(dict(lines=0, numbers=0, frames=0), **more)))[..., 3]
+        window.marks.must = []
+        check("everything faded out leaves the map free", not layer().any())
+        check("the lines get fainter", 0 < layer(lines=30).max() < layer(lines=90).max())
+        # Shift+click on the detonator is all it takes: no Enter needed
+        window.marks.start, window.chain = None, []
+        window.start()
+        check("a plan without a detonator says what is missing", "Shift+click" in window.status.get())
+        event = mouse(300, 200, 1)
+        event.state = 1
+        window.press(event)
+        window.release(event)
+        check("the plan starts by itself after the detonator is marked", window.status.get().startswith("Planning"))
+        until = time.time() + 30
+        while time.time() < until and ("Uncovers" not in window.status.get() or "better one" in window.status.get()):
+            root.update()
+            time.sleep(0.02)
+        check("and is shown", bool(window.chain))
         window.close()
 
 # against every order of the targets themselves: spots between targets can only add to it
@@ -144,6 +164,18 @@ found = sorted((k, x, y) for k, x, y, _ in e.find_icons(image, looks))
 check("the icons are found where they are and nothing else is", found == [("currency", 100, 80), ("currency", 200, 250), ("unique", 300, 200)])
 looks = {"golden chest": [e.learn(image, "golden chest", 300, 200)]}
 check("a learned icon is found again", [f[:3] for f in e.find_icons(image, looks)] == [("golden chest", 300, 200)])
+
+# half of a detonator under a label
+wide = Image.fromarray(np.random.RandomState(1).randint(40, 90, (1440, 900, 3), np.uint8))
+art = drawn("#c0a060", (9, 3, 12, 19))
+ImageDraw.Draw(art).rectangle((4, 13, 18, 16), fill="#403020")
+wide.paste(art, (600 - 11, 700 - 11), art)
+check("a detonator in the open is certain", e.detonator(wide, [("detonator", 600, 700, 0.9)]) == ((600, 700), True))
+ImageDraw.Draw(wide).rectangle((585, 688, 595, 712), fill="white")
+place, sure = e.detonator(wide, [], [art])
+check("a covered detonator is found as a guess", place is not None and abs(place[0] - 600) < 3 and abs(place[1] - 700) < 3 and not sure)
+empty = Image.fromarray(np.random.RandomState(2).randint(40, 90, (1440, 900, 3), np.uint8))
+check("no detonator is guessed on bare ground", e.detonator(empty, [], [art]) == (None, False))
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

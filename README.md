@@ -89,7 +89,7 @@ You know more than the picture shows, for example which remnant offers a Divine 
 | Shift + click | where the detonator is |
 | Wheel, middle button | zoom, move |
 
-Press Enter to plan and Ctrl+Z to undo.
+Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by itself. The sliders fade the lines, numbers and icon frames; hold Space to hide them all.
 
 <p align="center">
   <img src="docs/screenshots/expedition-marks.jpg" alt="Close-up: pink circles are important, a red cross is never blasted, red circles are blocked" width="80%">
