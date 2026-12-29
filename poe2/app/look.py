@@ -18,6 +18,8 @@ QMainWindow, QDialog, #page, QStackedWidget { background: %(BACK)s; }
 #side { background: %(SIDE)s; border-right: 1px solid %(EDGE)s; }
 #brand { color: %(GOLD)s; font-size: 15px; font-weight: 600; }
 #panel, #bar { background: %(PANEL)s; }
+#item { background: #0a0a0c; border: 1px solid #6b4f24; }
+#item QTextBrowser { background: #0a0a0c; }
 #card { background: %(PANEL)s; border: 1px solid %(EDGE)s; border-radius: 6px; }
 #quiet { color: %(MUTED)s; }
 #head { color: %(GOLD)s; font-size: 11px; font-weight: 600; }
@@ -77,7 +79,7 @@ QStatusBar::item { border: none; }
 """ % globals()
 
 # glyphs of the icon font that Windows has; without it the buttons only have their words
-GLYPHS = {"stash": 0xE7B8, "todo": 0xE9D5, "expedition": 0xE707, "wealth": 0xE9D2, "sales": 0xE8EC, "settings": 0xE713, "collect": 0xE722, "price": 0xE8EF,
+GLYPHS = {"help": 0xE897, "stash": 0xE7B8, "todo": 0xE9D5, "expedition": 0xE707, "wealth": 0xE9D2, "sales": 0xE8EC, "settings": 0xE713, "collect": 0xE722, "price": 0xE8EF,
           "all": 0xE8FD, "import": 0xE896, "stop": 0xE71A, "copy": 0xE8C8, "web": 0xE774, "filter": 0xE71C, "again": 0xE72C, "sold": 0xE8FB, "undo": 0xE7A7,
           "off": 0xE74D, "add": 0xE710, "list": 0xEA37, "picture": 0xE8B9, "craft": 0xE90F, "character": 0xE77B, "open": 0xE8E5, "paste": 0xE77F, "plan": 0xE768,
           "clear": 0xE75C, "check": 0xE73E, "back": 0xE72B, "listed": 0xE8EC, "withdrawn": 0xE711, "menu": 0xE700, "show": 0xE7B3, "save": 0xE74E}
@@ -183,34 +185,58 @@ def with_orbs(text, folder, known, size=15):
 # as in the game
 LINES = {"implicit": "#8888ff", "mod": "#8888ff", "rune": "#b4b4ff", "enchant": "#b4b4ff", "crafted": "#b4b4ff", "fractured": "#a29162", "desecrated": "#7fb06a",
          "bad": "#d22020", "plain": "#7f7f7f", "property": "#ffffff"}
+ONE = {"Gloves": "Gloves", "Boots": "Boots", "Staves": "Staff", "Quarterstaves": "Quarterstaff", "Foci": "Focus"}  # a class as the game writes it on an item
 RANGES = re.compile(r"(?<=\d)\(-?[\d.]+--?[\d.]+\)")
 
 
-def affix_words(part):
-    """The small line over a modifier: its name, tier and level. "~": the tier was worked out from the value."""
-    tier = "Tier %s%d%s" % ("~" if part.get("guess") else "", part["tier"], " of %d" % part["of"] if part.get("of") else "")
-    return "%s%s &nbsp;<span style='color:%s'>%s</span>%s" % (part["side"], " &quot;%s&quot;" % html.escape(part["name"]) if part["name"] else "",
-                                                             GOLD if part["tier"] == 1 else "#a8adb8", tier, " &nbsp;level %d" % part["level"] if part.get("level") else "")
+def small_caps(code, size):
+    """The letters of the game: small ones as capitals of this size. Qt has font-variant for it, but a line without any capital came out as
+    other signs (6.7.1). The text itself stays as it is, for copying."""
+    pieces = re.split(r"(<[^>]*>|&[^;\s]+;)", code)
+    pieces[::2] = [re.sub(r"[a-z\u00df-\u00ff]+", lambda run: "<span style='font-size:%dpx; text-transform:uppercase'>%s</span>" % (size, run.group()), piece)
+                   for piece in pieces[::2]]
+    return "".join(pieces)
 
 
-def item_box(item, rows, colour):
-    """The item as HTML that looks like the one in the game. rows: affixes.rows()"""
-    names = "<br>".join(map(html.escape, item["title"].split(", ")))
-    out, line = [], "<hr style='background-color:%s' width='70%%'>" % colour
+def tier_words(parts):
+    """At the right end of a modifier: "T3/8", "~" when the tier was worked out from the value, "+" for two in one line."""
+    return "+".join("<span style='color:%s'>%sT%d</span>%s" % (GOLD if part["tier"] == 1 else "#c8c8c8", "~" if part.get("guess") else "", part["tier"],
+                                                               "/%d" % part["of"] if part.get("of") else "") for part in parts)
+
+
+def item_box(item, rows, colour, foot=""):
+    """The item as HTML that looks like the one in the game with Alt held: the kind of modifier at the left, its tier at the right.
+    rows: affixes.rows(); foot: HTML under it, where the game has the price of a vendor."""
+    side = "<td width='58' align='%s' valign='middle' style='font-size:11px; color:#9a9a9a'>%s</td>"
+    sections, parts = [], []
     for style, what in rows:
         if style == "line":
-            out.append(line)
+            sections.append([])
         elif style == "affix":
-            out.append("<p style='margin:5px 0 0 0; font-size:11px; color:#7f7f7f'>%s</p>" % affix_words(what))
-        else:
-            words = RANGES.sub(lambda r: "<span style='color:#7f7f7f'>%s</span>" % r.group(), html.escape(what))
+            parts.append(what)
+        elif not what.startswith("Item Level: "):
+            words = RANGES.sub(lambda r: "<span style='color:#7474b8'>%s</span>" % r.group(), html.escape(what))
             if style == "property":
-                label, value = words.split(": ", 1)
-                words = "<span style='color:#7f7f7f'>%s:</span> %s" % (label, value)
-            out.append("<p style='margin:0; font-size:13px; color:%s'>%s</p>" % (LINES[style], words))
-    return ("<table width='100%%' cellspacing='0' cellpadding='7' style='margin-top:14px; border:1px solid %s; border-collapse:collapse'>"
-            "<tr><td align='center' bgcolor='#23201a' style='color:%s; font-family:Palatino Linotype; font-size:16px'>%s</td></tr>"
-            "<tr><td align='center' bgcolor='#0b0b0d'>%s</td></tr></table>" % (colour, colour, names, "".join(out[1:] if out and out[0] == line else out)))
+                name, value = words.split(": ", 1)
+                words = "<span style='color:#8a8a8a'>%s:</span> %s" % (name, value)
+            kind = parts[0]["side"] if parts else "Implicit" if style == "implicit" else ""
+            sections[-1].append((kind, "<td align='center' style='color:%s'>%s</td>" % (LINES[style], small_caps(words, 12)), tier_words(parts)))
+            parts = []
+    level = " <span style='color:#ffffff'>Item Level %d</span>" % item["ilvl"] if item["ilvl"] else ""
+    out = [small_caps("<p align='center' style='margin:0; color:#8a8a8a'>%s%s</p>" % (html.escape(ONE.get(item["class"], re.sub("s$", "", item["class"]))), ":" + level if level else ""), 12)]
+    for section in filter(None, sections):
+        section.sort(key=lambda row: {"Prefix": 0, "Suffix": 1}.get(row[0], 2))  # as the game does
+        lines, last = "", None
+        for kind, words, tiers in section:
+            lines += "<tr>%s%s%s</tr>" % (side % ("left", kind if kind != last else ""), words, side % ("right", tiers))
+            last = kind
+        out.append("<table width='100%%' cellspacing='0' cellpadding='1'>%s</table>" % lines)
+    names = small_caps("<br>".join(map(html.escape, item["title"].split(", "))), 15)
+    rule = ("<table align='center' width='75%' cellspacing='0' cellpadding='0' style='margin-top:4px; margin-bottom:4px'>"
+            "<tr><td bgcolor='#6b4f24' style='font-size:1px'>&nbsp;</td></tr></table>")
+    return ("<div style='font-family:Palatino Linotype; font-size:15px'><table width='100%%' cellspacing='0' cellpadding='6' "
+            "style='border:1px solid %s; border-collapse:collapse'><tr><td align='center' bgcolor='#2b2417' style='color:%s; font-size:18px'>%s</td></tr></table>"
+            "<table width='100%%' cellspacing='0' cellpadding='8'><tr><td>%s</td></tr></table></div>" % (GOLD, colour, names, rule.join(out + ([foot] if foot else []))))
 
 
 class Bar(QWidget):

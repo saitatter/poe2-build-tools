@@ -6,12 +6,13 @@ Keys: Ctrl+F search (Enter: in all tabs), arrows the next item, Ctrl+Tab the nex
 """
 import html, json, os, tempfile, time, webbrowser
 
-from PyQt6.QtCore import QRect, QSize, Qt, QTimer
-from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
-from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLineEdit, QMenu, QStackedWidget, QTabBar, QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLineEdit, QMenu, QSizePolicy, QStackedWidget, QTabBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                              QWidget)
 
 from poe2.app import dialogs
+from poe2.app.card import Card
 from poe2.app.look import BAD, GOLD, GOOD, Bar, button, explain, icon, item_box, label, menu_head, pixmap, with_orbs
 from poe2.items import affixes, one, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
 from poe2.items.items import bare, is_item, parse
@@ -54,6 +55,7 @@ class TabView(QWidget):
         if self.size_made != size:
             view, self.scale, self.at = paint(page.picture, page.grid, page.items, page.rates, size, page.shown, page.pinned, [e[2] for e in page.left], page.orbs())
             self.made, self.size_made = pixmap(view, ratio), size
+            QTimer.singleShot(0, page.place)  # the items may lie elsewhere now
         pen.drawPixmap(0, 0, self.made)
         if page.over:
             left, top, right, bottom = (v / ratio for v in box_of(page.over, page.grid, self.scale, self.at))
@@ -81,7 +83,7 @@ class TabView(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             item = self.item(event.position())
             self.page.checked = None
-            self.page.keep(None if item is self.page.pinned else item)
+            self.page.keep(None if item is self.page.pinned and self.page.opened else item)
 
     def contextMenuEvent(self, event):
         self.page.context(self.item(event.pos()), event.globalPos())
@@ -106,6 +108,7 @@ class StashPage(QWidget):
         self.path, self.given, self.file, self.told = path, image, details_file, told or (lambda *_: None)
         self.items, self.rates, self.notes, self.left, self.picture, self.grid = [], {}, [], [], None, None
         self.group, self.over, self.pinned, self.checked = "All", None, None, None  # checked: priced, but in no tab
+        self.opened = False  # whether the card of the pinned item stays open; after a right click it does not
         self.stamp, self.job, self.progress, self.board, self.outside = None, None, None, None, None  # outside: a job of stash_run beside the window
         self.message, self.plans, self.asking, self.written, self.imported = "", {}, None, None, None
         self.base, self.tab, self.files = path, "Tab 1", (path, details_file)  # the tab of the command line, and the file of its prices
@@ -162,27 +165,20 @@ class StashPage(QWidget):
             self.chips[name] = chip
             row.addWidget(chip)
         row.addStretch(1)
-        everything.addWidget(chips)
-
-        find = QWidget()
-        find.setObjectName("bar")
-        row = QHBoxLayout(find)
-        row.setContentsMargins(10, 0, 10, 8)
         self.find = QLineEdit()
-        self.find.setPlaceholderText("Search name, class or modifier")
+        self.find.setPlaceholderText("Search")
         self.find.addAction(icon("show", MUTED), QLineEdit.ActionPosition.LeadingPosition)
         self.find.setClearButtonEnabled(True)
-        self.find.setFixedWidth(280)
+        self.find.setMinimumWidth(110)
+        self.find.setMaximumWidth(260)
         self.find.textChanged.connect(lambda _: self.redraw())
         self.find.returnPressed.connect(lambda: self.find.text().strip() and self.open_tab(stash_jobs.ALL))
-        explain(self.find, "Search", "Shows only items with these words. Enter searches in all tabs.", "Ctrl+F")
-        self.shape = button("Show as list", "list", "Switches between the picture of the tab and a list that can be sorted.", self.toggle_list)
-        self.sum = label("")
-        self.sum.setStyleSheet("color: %s; font-size: 14px" % GOLD)
-        for widget in (self.find, self.shape, self.sum):
-            row.addWidget(widget)
-        row.addStretch(1)
-        everything.addWidget(find)
+        explain(self.find, "Search", "Shows only items with these words in the name, class or modifiers. Enter searches in all tabs.", "Ctrl+F")
+        self.shape = button("List", "list", "Switches between the picture of the tab and a list that can be sorted.", self.toggle_list)
+        row.addWidget(self.find, 3)
+        row.addWidget(self.shape)
+        row.addWidget(button("", "help", "What the colours and marks on the items mean.", self.legend))
+        everything.addWidget(chips)
 
         below = QHBoxLayout()
         below.setSpacing(0)
@@ -199,8 +195,13 @@ class StashPage(QWidget):
         self.strip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.strip.currentChanged.connect(lambda n: n >= 0 and self.strip.tabData(n) != self.tab and self.open_tab(self.strip.tabData(n)))
         self.new = button("", "add", "Makes an empty tab to collect items in.", self.new_tab)
-        strip.addWidget(self.strip, 1)
+        self.sum = label("")
+        self.sum.setStyleSheet("color: %s" % GOLD)
+        self.sum.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.sum.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # cut off before the window has to grow
+        strip.addWidget(self.strip)
         strip.addWidget(self.new)
+        strip.addWidget(self.sum, 1)
         left.addLayout(strip)
         self.views = QStackedWidget()
         self.canvas = TabView(self)
@@ -216,6 +217,11 @@ class StashPage(QWidget):
         self.rows.header().setSortIndicatorShown(True)
         self.rows.header().sectionClicked.connect(lambda n: self.sort_by(COLUMNS[n][0]))
         self.rows.itemSelectionChanged.connect(self.picked)
+        self.rows.setMouseTracking(True)
+        self.rows.itemEntered.connect(lambda line, _: self.look(self.items[line.data(0, Qt.ItemDataRole.UserRole)]))
+        self.rows.viewportEntered.connect(lambda: self.look(None))
+        self.rows.viewport().installEventFilter(self)
+        self.rows.verticalScrollBar().valueChanged.connect(lambda _: self.place())
         self.rows.itemDoubleClicked.connect(lambda *_: self.show_in_tab())
         self.rows.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.rows.customContextMenuRequested.connect(self.context_row)
@@ -223,45 +229,30 @@ class StashPage(QWidget):
         self.views.addWidget(self.rows)
         left.addWidget(self.views, 1)
 
-        side = QWidget()
-        side.setObjectName("panel")
-        side.setFixedWidth(410)
-        panel = QVBoxLayout(side)
-        panel.setContentsMargins(0, 0, 0, 12)
         self.tiers = 0, {}  # when the file was written, {text of an item: its modifiers as the site described them}
-        self.words = QTextBrowser()
-        self.words.setOpenLinks(False)
-        self.words.document().setDocumentMargin(16)
-        panel.addWidget(self.words, 1)
-        self.tools = {}
-
-        def group(title, *made):
-            head = label(title, "head")
-            head.setContentsMargins(14, 4, 0, 0)
-            panel.addWidget(head)
-            row = QHBoxLayout()
-            row.setContentsMargins(12, 0, 12, 0)
-            row.setSpacing(5)
-            for key, text, glyph, main, help, command in made:
-                self.tools[key] = button(text, glyph, help, command, main)
-                self.tools[key].setStyleSheet("padding: 6px 7px")
-                row.addWidget(self.tools[key], 1)
-            panel.addLayout(row)
-
-        group("PRICE OF THIS ITEM",
-              ("again", "Search", "again", False, "Asks the trade site for the price of this item again.", self.search_again),
+        self.card = Card(self, (
+            (("again", "Search", "again", False, "Asks the trade site for the price of this item again.", self.search_again),
               ("mods", "Compare by", "filter", False, "Choose which modifiers and lowest rolls a similar item must have, then search with those.", self.choose_mods),
               ("page", "Open", "web", False, "Opens the search for similar items on the trade site, in your browser.", self.open_page),
-              ("note", "Copy", "copy", False, "Copies the price as a note such as \"~price 2 chaos\", to paste as the price of the item in the game.", self.copy_note))
-        group("WHAT HAPPENED TO IT",
-              ("listed", "Listed", "listed", False, "Records the price you listed it for. The app then says when it is far off.", lambda: self.note("listed")),
+              ("note", "Copy", "copy", False, "Copies the price as a note such as \"~price 2 chaos\", to paste as the price of the item in the game.", self.copy_note)),
+            (("listed", "Listed", "listed", False, "Records the price you listed it for. The app then says when it is far off.", lambda: self.note("listed")),
               ("sold", "Sold", "sold", False, "Records what it sold for. Prices of similar items are learned from your sales.", lambda: self.note("sold")),
               ("withdrawn", "Withdrawn", "withdrawn", False, "Records that you took it off sale without selling it.", lambda: self.note("withdrawn")),
-              ("undo", "Undo", "undo", False, "Takes back what you recorded for this item.", lambda: self.note("undo")))
-        group("BEFORE SELLING", ("plan", "Plan crafting", "craft", True, "Works out whether a cheap improvement pays, with steps, costs and when to stop. Takes a minute or more.", self.ask))
-        below.addWidget(side)
+              ("undo", "Undo", "undo", False, "Takes back what you recorded for this item.", lambda: self.note("undo"))),
+            (("plan", "Plan crafting", "craft", True, "Works out whether a cheap improvement pays, with steps, costs and when to stop. Takes a minute or more.", self.ask),)), self.let_go_item)
+        self.words, self.tools = self.card.words, self.card.tools
         for keys, command in (("Ctrl+F", self.to_search), ("Escape", self.let_go), ("Ctrl+Tab", lambda: self.next_tab(1)), ("Ctrl+Shift+Tab", lambda: self.next_tab(-1))):
             QShortcut(QKeySequence(keys), self, command, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Leave:
+            self.look(None)
+        return False
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.look(None)
+        QTimer.singleShot(0, self.place)
 
     # -- what is on disk
     def homes(self):
@@ -503,6 +494,7 @@ class StashPage(QWidget):
             os.remove(name)
             self.plans[text] = "No plan: " + job.last_line() if job.failed else job.text
             self.message = "crafting plan ready" if not job.failed else "no plan"
+            self.opened = True
             self.tell()
 
     def controls(self):
@@ -577,8 +569,8 @@ class StashPage(QWidget):
     # -- the menu of the right mouse button
     def context(self, item, place):
         if item:
-            self.checked = None
-            self.keep(item)
+            self.checked = self.over = None
+            self.keep(item, opened=False)  # the menu is beside it
         self.menu_for(item).popup(place)
 
     def menu_for(self, item):
@@ -720,6 +712,7 @@ class StashPage(QWidget):
                 else:
                     self.pinned, self.checked = None, entry
                     stash_jobs.learn([entry], self.rates)
+                self.opened = True
                 self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.rates) if entry["worth"] is not None else "no price")
                 self.choose(self.group)
         if job.over:
@@ -818,7 +811,7 @@ class StashPage(QWidget):
         everything, listed = self.tab == stash_jobs.ALL, self.as_list()
         self.views.setCurrentWidget(self.rows if listed else self.canvas)
         self.rows.setColumnHidden(3, not everything)
-        self.shape.setText("Show the picture" if listed else "Show as list")
+        self.shape.setText("Picture" if listed else "List")
         self.shape.setIcon(icon("picture" if listed else "list"))
         self.shape.setEnabled(not everything)
 
@@ -872,7 +865,7 @@ class StashPage(QWidget):
         chosen = self.rows.selectedItems()
         item = self.items[chosen[0].data(0, Qt.ItemDataRole.UserRole)] if chosen else None
         if item and item is not self.pinned:
-            self.pinned, self.checked = item, None
+            self.pinned, self.checked, self.opened = item, None, True
             self.tell()
 
     def context_row(self, place):
@@ -888,9 +881,13 @@ class StashPage(QWidget):
         if self.find.text():
             self.find.setText("")
         else:
-            self.checked = None
-            self.keep(None)
+            self.let_go_item()
         self.canvas.setFocus()
+
+    def let_go_item(self):
+        self.checked = None
+        self.rows.clearSelection()
+        self.keep(None)
 
     def next_tab(self, by):
         names = self.names()
@@ -910,12 +907,12 @@ class StashPage(QWidget):
             self.checked = None
             self.keep(found[0])
 
-    def keep(self, item):
-        self.pinned = item
+    def keep(self, item, opened=True):
+        self.pinned, self.opened = item, opened
         self.redraw()
         self.tell()
 
-    # -- the picture and the panel
+    # -- the picture and the card
     def choose(self, group):
         self.group = group
         for name, chip in self.chips.items():
@@ -940,33 +937,73 @@ class StashPage(QWidget):
         if item is not self.over:
             self.over = item
             self.canvas.update()
-            if not self.pinned:
-                self.tell()
+            self.tell()
+
+    def legend(self):
+        menu = self.menu = QMenu(self)
+        for style, words in LEGEND:
+            menu_head(menu, words, "head" if style == "head" else None)
+        menu.popup(QCursor.pos())
 
     def tell(self):
-        """Writes the panel: the kept item, else the price checked one, else the one under the mouse."""
-        item = self.current() or self.over
-        parts = details(item, self.rates) if item else [
-            ("title", "Point at an item"), ("quiet", "Click keeps it here, right click shows what you can do with it. The mouse wheel scrolls this text."),
-            ("quiet", "Prices are what sellers ask, not sales.")] + LEGEND
-        if item and item["text"] in self.plans:
-            parts[3:3] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
-        looks = {"title": (RARITY.get(item["rarity"], TEXT) if item else TEXT, 19, 600, 0), "big": (COLOURS.get(item["verdict"], TEXT) if item else TEXT, 14, 600, 8),
-                 "plain": (TEXT, 13, 400, 3), "head": (GOLD, 11, 600, 16), "good": (GOOD, 13, 400, 3), "bad": (BAD, 13, 400, 3), "quiet": (MUTED, 13, 400, 3)}
-        text = "".join(self.drawn(item) if style == "item" else "<p style='color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0'>%s</p>" % (looks[style] + (with_orbs(words.strip("\n"), self.icon_folder, self.orbs()),))
-                       for style, words in parts)
+        """Writes the card: everything about the kept or price checked item, else in short the one under the mouse."""
+        kept = self.current() if self.opened or not self.pinned else None
+        item = kept or self.over
+        if not item:
+            self.written = None
+            self.words.clear()
+            self.card.hide()
+            return self.planning()
+        parts = [part for part in details(item, self.rates)[2:] if part[0] != "item"]  # without the title and the line under it
+        if not kept:
+            end = next((n for n, part in enumerate(parts) if part[0] == "head" and part[1] != "PRICE"), len(parts))
+            parts = [part for part in parts[:end] if part[0] not in ("head", "quiet")]
+        elif item["text"] in self.plans:
+            parts[1:1] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
+        looks = {"big": (COLOURS.get(item["verdict"], TEXT), 14, 600, 0), "plain": (TEXT, 13, 400, 3), "head": (GOLD, 11, 600, 14), "good": (GOOD, 13, 400, 3),
+                 "bad": (BAD, 13, 400, 3), "quiet": (MUTED, 13, 400, 3)}
+        foot = "".join("<p style='font-family:Segoe UI; color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0' align='%s'>%s</p>" % (
+            looks[style] + ("left" if kept else "center", with_orbs(words.strip("\n"), self.icon_folder, self.orbs()))) for style, words in parts)
+        text = self.drawn(item, foot)
         if text != self.written:  # writing the same again would scroll back to the top
             self.written = text
             self.words.setHtml(text)
         self.planning()
+        self.place()
 
-    def drawn(self, item):
+    def place(self):
+        """Puts the card beside its item."""
+        kept = self.current() if self.opened or not self.pinned else None
+        item = kept or self.over
+        if item and self.written:
+            top = self.bar.parentWidget().height()  # the buttons and the progress stay free
+            self.card.show_at(self.where(item), bool(kept), QRect(0, top, self.width(), self.height() - top))
+
+    def where(self, item):
+        """The place of an item on this page, None when it is not to be seen."""
+        if not any(item is one for one in self.items):
+            return None
+        if not self.as_list():
+            if not self.canvas.scale:
+                return None
+            ratio = self.canvas.devicePixelRatioF()
+            left, top, right, bottom = (round(v / ratio) for v in box_of(item, self.grid, self.canvas.scale, self.canvas.at))
+            return QRect(self.canvas.mapTo(self, QPoint(left, top)), QSize(right - left, bottom - top))
+        for n in range(self.rows.topLevelItemCount()):
+            line = self.rows.topLevelItem(n)
+            if self.items[line.data(0, Qt.ItemDataRole.UserRole)] is item:
+                box = self.rows.visualItemRect(line)
+                inside = box.intersected(self.rows.viewport().rect())
+                return QRect(self.rows.viewport().mapTo(self, inside.topLeft()), inside.size()) if not inside.isEmpty() else None
+        return None
+
+    def drawn(self, item, foot=""):
         """The item with the tiers and ranges of its modifiers."""
         file = affixes.file_of(self.base)
         changed = os.path.getmtime(file) if os.path.exists(file) else 0
         if changed != self.tiers[0]:
             self.tiers = changed, Market._load(file)
-        return item_box(item, affixes.rows(item["text"], self.tiers[1].get(bare(item["text"]))), RARITY.get(item["rarity"], TEXT))
+        return item_box(item, affixes.rows(item["text"], self.tiers[1].get(bare(item["text"]))), RARITY.get(item["rarity"], TEXT), foot)
 
     def possible(self, item):
         """{tool: whether it can be used on this item now}"""

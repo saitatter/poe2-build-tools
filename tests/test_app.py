@@ -34,11 +34,11 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
          "closest": [], "craft": {"says": "+20 ex for ~10 ex", "why": None, "net": 20.0, "cost": 10.0, "better": 0.4, "worse": 0.1, "hits": [],
                                   "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}]}}
 
-from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QPushButton
 
-from poe2.app import pages, session, stash as page_module, window as w
+from poe2.app import card, pages, session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -86,6 +86,13 @@ with tempfile.TemporaryDirectory() as folder:
     check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
     unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
     check("every button says what it does", not unexplained)
+    room = QRect(0, 50, 1000, 700)
+    for name, anchor, high, wanted in (("above", QRect(500, 600, 50, 50), 300, (304, 294)), ("below", QRect(500, 100, 50, 50), 300, (304, 155)),
+                                       ("at the right", QRect(100, 300, 50, 200), 600, (155, 99)), ("inside the page", QRect(0, 700, 50, 50), 300, (0, 394))):
+        put = card.spot(anchor, 440, high, room)
+        check("the card goes " + name, (put.x(), put.y()) == wanted and put.height() == high and room.contains(put) and not put.intersects(anchor))
+    tight = card.spot(QRect(330, 300, 50, 50), 440, 650, QRect(0, 50, 700, 700))
+    check("a card too tall for any side leaves the item free", not tight.intersects(QRect(330, 300, 50, 50)) and tight.height() < 650)
     check("the app draws the icons itself", (0, 255, 255) in {c[:3] for _, c in stash_paint.paint(
         page.picture, page.grid, page.items, page.rates, (900, 900), icons=page.orbs())[0].getcolors(10 ** 6)})
 
@@ -94,10 +101,17 @@ with tempfile.TemporaryDirectory() as folder:
     page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
     said = lambda: page.words.toPlainText()
     check("hovering shows the item", "Dire Loop" in said() and not page.tools["plan"].isEnabled())
+    check("beside the item, and the mouse goes through it", page.card.isVisibleTo(page) and not page.card.kept
+          and not page.card.geometry().intersects(page.where(page.over)))
+    page.look(None)
+    check("it goes with the mouse", not page.card.isVisibleTo(page))
+    page.context(page.items[0], page.mapToGlobal(page.rect().center()))
+    page.menu.close()
+    check("a right click opens the menu without the card", page.pinned is page.items[0] and not page.card.isVisibleTo(page))
     page.canvas.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, page.canvas, *spot))
     page.look(None)
     check("a click keeps it and offers a plan", "Dire Loop" in said() and page.tools["plan"].isEnabled())
-    check("prices in the panel have the icon, not the name", "orb" not in said() and "img" in page.words.toHtml() and not stash_paint.PRICE.search(said().split("Item Level")[0]))
+    check("prices in the panel have the icon, not the name", "orb" not in said() and "img" in page.words.toHtml() and not stash_paint.PRICE.search(said()))
     page.choose("Sell")
     page.pinned = None
     page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
@@ -187,7 +201,7 @@ with tempfile.TemporaryDirectory() as folder:
           and stash_tab.listed_price(page.items[0]) == 30 and (255, 0, 255) in {c for _, c in page.picture.getcolors(10 ** 6)})
     page.keep(page.items[0])
     seen = page.words.toPlainText()
-    check("the panel shows the item with tier and range", 'Prefix "Robust"' in seen and "Tier 5" in seen and "+66(60-69) to maximum Life" in seen)
+    check("the panel shows the item with tier and range", "Prefix" in seen and "T5" in seen and "+66(60-69) to maximum Life" in seen)
     page.let_go()
     page.open_tab(jobs.ALL)
     there = next(i for i in page.items if i["home"][0] == "public 19")
