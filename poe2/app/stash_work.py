@@ -1,10 +1,12 @@
 """What the stash page runs: collecting, importing, pricing a tab, all of them or one item, and how far it is."""
-import json, os, tempfile, time, webbrowser
+import html, json, os, tempfile, time, webbrowser
 
 from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QInputDialog
 
-from poe2.app import dialogs
+from poe2.app import dialogs, stash_shown
+from poe2.app.overlay import KEYS, Overlay, name_of
 from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
@@ -21,6 +23,7 @@ class Work:
         self.asking, self.imported = None, None  # the item a plan was asked for; what the import found
         self.single, self.single_of, self.waiting_single = None, None, None
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
+        self.peek, self.watched = Overlay(), None  # the price over the game, and the copied item it waits for
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
 
@@ -75,7 +78,9 @@ class Work:
             if said:
                 self.say(said)
         elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
-            self.price_one({"text": content.replace("\r\n", "\n").strip()})
+            self.watched = content.replace("\r\n", "\n").strip()
+            self.peek.show_words(name_of(self.watched), "<p>Searching the trade site...</p>", QCursor.pos(), answered=False)
+            self.price_one({"text": self.watched})
 
     def collected(self):
         hand, self.hand, self.page.stamp = self.hand, None, None
@@ -298,6 +303,8 @@ class Work:
         for event in job.events():
             if event["phase"] == "limit":
                 self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
+                if asked == self.watched:
+                    self.peek.show_words(name_of(asked), "<p>%s</p>" % self.message.capitalize(), answered=False)
             elif event["phase"] == "result":
                 entry = event["item"]
                 if inside:
@@ -311,17 +318,37 @@ class Work:
                     stash_jobs.learn([entry], self.page.rates)
                 self.page.opened = True
                 self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.page.rates) if entry["worth"] is not None else "no price")
+                if asked == self.watched:
+                    self.show_over(entry)
                 self.page.choose(self.page.group)
         if job.over:
             self.single = None
             if job.failed:
                 self.message = "no price: " + job.last_line()
+                if asked == self.watched:
+                    self.peek.show_words(name_of(asked), "<p>%s</p>" % html.escape(self.message))
             for name in files:
                 os.remove(name)
             if self.waiting_single:
                 (item, chosen), self.waiting_single = self.waiting_single, None
                 self.price_one(item, chosen)
         self.controls()
+
+    def show_over(self, entry):
+        """The short card of a price checked item, over the game."""
+        known = next((i for i in self.page.items if i["text"] == entry["text"]), None) or dict(entry)
+        if "learned" not in known:
+            stash_jobs.learn([known], self.page.rates)
+        self.peek.show_words(entry["title"], stash_shown.words(known, self.page.rates, False, None, 1.0, self.page.icon_folder, self.page.orbs()))
+        self.watched = None
+
+    def hotkey(self):
+        """The key that turns price checking on and off from inside the game: what happened is shown there."""
+        if self.hand:
+            return self.peek.show_words("Price check", "<p>A tab is being collected: end that first.</p>", QCursor.pos())
+        self.price_check()
+        self.peek.show_words("Price check %s" % ("on" if self.checking else "off"),
+                             "<p>%s</p>" % ("Point at an item and press Ctrl+C." if self.checking else "%s turns it on again." % KEYS), QCursor.pos())
 
     def price_check(self):
         """While on, every item copied with Ctrl+C is priced."""
@@ -331,10 +358,14 @@ class Work:
         if self.checking:
             self.copied = stash_hand.clipboard_change()  # not what was copied before
             self.ears.start(100)
+        if not self.checking:
+            self.watched = None
+            self.peek.dismiss()
         self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
 
     def close(self):
         self.ears.stop()
+        self.peek.dismiss()
         if self.hand:
             self.hand.finish()
         if self.single:

@@ -268,11 +268,14 @@ with tempfile.TemporaryDirectory() as folder:
 
     acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
     stash_hand.clipboard = lambda: result["text"]
+    page.work.peek.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.work.price_check()
     copies[0] += 1
     check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
           and "Searched 2 hours ago" in said() and "--details" not in commands[0])
-    page.work.price_check()
+    check("its price is also shown over the game", page.work.peek.isVisible() and "Lone Loop" in page.work.peek.text() and "Ask about" in page.work.peek.text())
+    page.work.hotkey()
+    check("the key switches price checking off and says so", not page.work.checking and "Price check off" in page.work.peek.text())
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
     page.checked = None
 

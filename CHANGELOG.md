@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Features
+- Price check over the game: with **Price on Ctrl+C** on, the price of a copied item shows beside the mouse, and Ctrl+Shift+D switches it on and off.
+
 ### Fixes
 - A stash tab that was taken away comes back also after the folder of the program was moved or renamed.
 
