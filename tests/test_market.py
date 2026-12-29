@@ -122,6 +122,10 @@ kept["official %s divine orb" % asking.league]["time"] -= 3601
 asking._save(market.SITE, kept)
 asking.divine()
 check("an hour later it is asked again", len(sent) == 2)
+kept["official %s divine orb" % asking.league]["value"] = {"failed": "HTTP 401 from the site: Unauthorized"}
+asking._save(market.SITE, kept)
+asking.divine()
+check("but not when it wants a login", len(sent) == 2)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)

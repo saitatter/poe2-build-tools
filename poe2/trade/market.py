@@ -34,7 +34,7 @@ UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJe
 TOTAL, TOTAL_WINDOW = 15, 300   # requests of all kinds together
 CAREFUL, CAREFUL_FOR = 8, 1800  # the same, for this many seconds after a refusal has ended
 CACHE_HOURS = 6
-REFUSED_HOURS = 1  # an exchange price that the site would not give is not asked for again before this
+REFUSED_HOURS, LOGIN_HOURS = 1, 24  # an exchange price that the site would not give, or only with a login, is not asked for again before this
 NINJA_FLOOR = 10  # exalted; below this poe.ninja's price of a unique can be many times under what the site asks
 CHEAP_HOURS = 48  # an item worth under 2 exalted rarely becomes worth selling
 
@@ -69,6 +69,10 @@ class MarketError(Exception):
 
 def _failed(answer):
     return isinstance(answer, dict) and "failed" in answer
+
+
+def _again(answer):
+    return LOGIN_HOURS if re.match("HTTP 40[13] ", answer["failed"]) else REFUSED_HOURS
 
 
 class RateLimited(MarketError):
@@ -343,7 +347,7 @@ class Market:
             self._ids = self._cached("currency ids", 168, lambda: {
                 e["text"].lower(): e["id"] for g in self._get(TRADE + "/data/static", policy="data")["result"]
                 for e in g["entries"] if e.get("text")})
-        answer = self._cached("official %s %s" % (self.league, key), 3, lambda: self._ask_official(key), lambda a: REFUSED_HOURS if _failed(a) else 3)
+        answer = self._cached("official %s %s" % (self.league, key), 3, lambda: self._ask_official(key), lambda a: _again(a) if _failed(a) else 3)
         if _failed(answer):
             raise MarketError(answer["failed"])
         self._official[key] = answer
