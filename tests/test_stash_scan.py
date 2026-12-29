@@ -355,6 +355,10 @@ with tempfile.TemporaryDirectory() as folder:
         window.open_tab("Tab 1")
         window.open_tab(jobs.new_tab(window.base, "Rings"))
         check("a new tab starts empty", window.tab == "Rings" and window.items == [] and not problems)
+        check("the tabs are side by side, the open one marked", list(window.tab_buttons) == ["Tab 1", "Rings"]
+              and window.tab_buttons["Rings"].look[0] == m.TAB_ON and window.tab_buttons["Tab 1"].look[0] == m.TAB)
+        window.tab_buttons["Tab 1"].invoke()
+        check("a click on a tab opens it", window.tab == "Tab 1" and len(window.items) > 0)
         check("two tabs cannot have the same name", bool(refused(lambda: jobs.new_tab(window.base, "Rings"))))
         window.open_tab("Tab 1")
         check("and the first tab is still there", len(window.items) > 0)

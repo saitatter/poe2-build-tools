@@ -27,6 +27,7 @@ BACK, PANEL, FIELD, TEXT, MUTED, GOLD = "#121316", "#1c1e23", "#2a2d34", "#e4e4e
 COLOURS = {"CRAFT": "#c58bff", "SELL": "#7fd97f", "EQUIP": "#5fb8ff", "CHECK": "#ffb454", "BASE": "#9fb4c8", "KEEP": "#8d929c",
            "SALVAGE": "#a8806a", "DISENCHANT": "#a8806a", None: "#8d929c"}
 RARITY = {"Unique": "#d9803c", "Rare": "#f2e36b", "Magic": "#8a8aff", "Normal": "#d8d8d8", "Currency": "#c9b88a"}
+TAB, TAB_INK, TAB_ON, TAB_INK_ON = "#35291a", "#b9a780", "#8a6a36", "#fff2c6"  # the stash tabs: leather and parchment
 GROUPS = (("All", None), ("Craft first", ("CRAFT",)), ("Sell", ("SELL",)), ("Not known yet", ("CHECK", "BASE", None)),
           ("For you", ("EQUIP",)), ("Salvage", ("SALVAGE",)), ("Disenchant", ("DISENCHANT",)), ("Little value", ("KEEP",)), ("Not done", ()))
 SAYS = {"CRAFT": "CRAFT FIRST, THEN SELL", "SELL": "SELL AS IT IS", "EQUIP": "BETTER THAN WHAT YOU WEAR", "CHECK": "CHECK BY HAND",
@@ -440,12 +441,7 @@ class Window:
                         for name, _ in GROUPS}
         view = tk.Frame(root, background=PANEL)
         view.pack(side="top", fill="x")
-        self.tab_box = ttk.Combobox(view, values=list(stash_jobs.tabs(self.base)), state="readonly", width=16)
-        self.tab_box.set(self.tab)
-        self.tab_box.pack(side="left", padx=(8, 6), pady=(0, 8))
-        self.tab_box.bind("<<ComboboxSelected>>", lambda _: self.open_tab(self.tab_box.get()))
-        self.new = button(view, "New tab...", self.new_tab, side="left", pady=(0, 8))
-        tk.Label(view, text="Search", background=PANEL, foreground=MUTED).pack(side="left", padx=(12, 4), pady=(0, 8))
+        tk.Label(view, text="Search", background=PANEL, foreground=MUTED).pack(side="left", padx=(8, 4), pady=(0, 8))
         self.find = tk.StringVar()
         tk.Entry(view, textvariable=self.find, width=22, background=FIELD, foreground=TEXT, insertbackground=TEXT, relief="flat").pack(
             side="left", ipady=4, pady=(0, 8))
@@ -475,6 +471,15 @@ class Window:
         for style, colour, letters, above in (("title", TEXT, ("Segoe UI", 14, "bold"), 0), ("big", TEXT, ("Segoe UI", 11, "bold"), 8), ("plain", TEXT, None, 1),
                                               ("head", GOLD, ("Segoe UI", 9, "bold"), 12), ("good", "#8fdc8f", None, 1), ("bad", "#ff9a80", None, 1), ("quiet", MUTED, None, 1)):
             self.words.tag_configure(style, foreground=colour, spacing1=above, **({"font": letters} if letters else {}))
+        # the tabs side by side above the items, as in the game's stash; the mouse wheel slides them when there are many
+        self.strip = tk.Canvas(root, background=BACK, highlightthickness=0, height=34)
+        self.strip.pack(side="top", fill="x", padx=(8, 0))
+        self.tab_row = tk.Frame(self.strip, background=BACK)
+        self.strip.create_window(0, 0, window=self.tab_row, anchor="nw")
+        self.tab_row.bind("<Configure>", lambda _: self.strip.configure(scrollregion=self.strip.bbox("all")))
+        self.strip.bind("<MouseWheel>", self.slide_tabs)
+        self.tab_buttons = {}
+        self.fill_tabs()
         self.canvas = tk.Canvas(root, background=BACK, highlightthickness=0)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda _: self.redraw())
@@ -911,18 +916,42 @@ class Window:
     # -- tabs
     def open_tab(self, name):
         if self.job or self.hand or self.single:
-            self.tab_box.set(self.tab)
             return self.say("wait until what is running has ended")
         found = stash_jobs.tabs(self.base)
         path, prices = found[name]
         self.tab, self.path, self.file = name, path, prices or self.files[1]
-        self.tab_box.configure(values=list(found))
-        self.tab_box.set(name)
+        self.fill_tabs()
         self.pinned = self.over = self.checked = None
         self.stamp, self.message = None, ""
         if self.read():
             self.stamp = self.saved()
         self.choose(self.group)
+
+    def fill_tabs(self):
+        """One button for each tab, in the look of the game's stash tabs, and "+" for a new one."""
+        names = list(stash_jobs.tabs(self.base))
+        if names != list(self.tab_buttons):
+            for child in self.tab_row.winfo_children():
+                child.destroy()
+            self.tab_buttons = {}
+            for name in names:
+                label = name[len("public "):] + "  (public)" if name.startswith("public ") else name
+                self.tab_buttons[name] = self.tab_button(label, lambda name=name: self.open_tab(name))
+            self.new = self.tab_button("+", self.new_tab)
+        for name, button in self.tab_buttons.items():
+            here = name == self.tab
+            button.configure(background=TAB_ON if here else TAB, foreground=TAB_INK_ON if here else TAB_INK)
+
+    def tab_button(self, text, command):
+        made = flat_button(self.tab_row, text, command, TAB, TAB_INK)
+        made.configure(font=("Palatino Linotype", 10, "bold"), padx=16, pady=3)
+        made.pack(side="left", padx=(0, 2), anchor="s")
+        made.bind("<MouseWheel>", self.slide_tabs)
+        return made
+
+    def slide_tabs(self, event):
+        if self.tab_row.winfo_reqwidth() > self.strip.winfo_width():
+            self.strip.xview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def new_tab(self):
         from tkinter import simpledialog

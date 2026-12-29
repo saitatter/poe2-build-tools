@@ -90,7 +90,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Open on trade, Modifiers... | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |
 | Search again, Copy note | asks the price of one item again; copies `~price 2 chaos` to paste in the game |
 | Show as list, Search | the items in a sortable list; only those with the typed words in name, class or modifiers |
-| New tab... | keeps several tabs side by side |
+| The tabs above the items, + | keeps several tabs side by side |
 | Wealth | a chart of what your priced tabs ask over time and what you have sold |
 | Right click on an item | marks it salvaged, disenchanted or sold, so that it leaves the tab; it can be brought back |
 | Listed for, Sold for, Withdrawn | records what happened to an item; rules are learned from what sold |
