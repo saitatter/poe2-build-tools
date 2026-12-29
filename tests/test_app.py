@@ -38,7 +38,7 @@ from PyQt6.QtCore import QEvent, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QPushButton
 
-from poe2.app import session, stash as page_module, window as w
+from poe2.app import pages, session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as folder:
     for word in stash_icons.ORBS:
         Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(folder, "icons", word + ".png"))
 
-    session.STATE, session.FOLDER = os.path.join(folder, "history_state.json"), os.path.join(folder, "session")
+    session.STATE, session.FOLDER, session.LAST = (os.path.join(folder, n) for n in ("history_state.json", "session", "history_last.json"))
     planner = ExpeditionPage(folder, 3, None, reach=110, radius=38, values=e.parse_values(None), measured=True)
     window = w.Window(scan, None, prices, planner)
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
@@ -282,6 +282,17 @@ with tempfile.TemporaryDirectory() as folder:
     bought = [r for r in sales.Ledger(jobs.LocalMarket(page.rates)).rows if r.get("sale")]
     check("a sale of the site is recorded with its price", len(bought) == 1 and bought[0]["got"] == 900 and "1 new sale" in reader.words and reader.logged_in()
           and window.pages["sales"].again.isVisibleTo(window))
+    reader.take({"status": 200, "body": json.dumps({"result": [entry_]})})
+    reader.keep(login=False)
+    window.pages["sales"].controls()
+    kept_record, pages.sold.record = pages.sold.record, lambda *_: 1 / 0
+    try:
+        reader.take({"status": 200, "body": json.dumps({"result": []})})
+        app.processEvents()
+    finally:
+        pages.sold.record = kept_record
+    check("the page shows the login even when recording fails", window.pages["sales"].login.isHidden() and "ZeroDivisionError" in "".join(problems))
+    problems.clear()
     reader.take({"status": 200, "body": json.dumps({"result": [entry_]})})
     check("the same answer again changes nothing", "no new sales" in reader.words and len([r for r in sales.Ledger(jobs.LocalMarket(page.rates)).rows if r.get("sale")]) == 1)
     reader.due()

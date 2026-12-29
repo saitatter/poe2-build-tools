@@ -14,6 +14,7 @@ from poe2.items import stash_jobs
 
 FOLDER = os.path.join(config.ROOT, "data", "site_session")
 STATE = os.path.join(config.ROOT, "data", "sales_history.json")
+LAST = os.path.join(config.ROOT, "data", "sales_history_last.json")  # the last answer, to look into when it could not be recorded
 SITE = "https://www.pathofexile.com"
 EVERY = 30 * 60              # seconds between two readings on its own
 MOST, SPAN = 8, 3 * 3600     # requests in this time, also when the button is pressed
@@ -204,6 +205,8 @@ class Session(QObject):
         if not isinstance(found, dict) or not isinstance(found.get("result"), list):
             return self.tell("the history could not be read (%s): %s" % (status or "no connection", body[:120]))
         self.keep(login=True, last=self.now())
+        self.tell("")  # the page shows that the login worked, whatever happens to the answer
+        stash_jobs._write(LAST, found)
         self.read.emit(found)
 
     def close(self):

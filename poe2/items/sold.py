@@ -50,17 +50,21 @@ def record(base, rates, answer, known=None):
         if got is None:
             unknown += 1  # not marked as read: the next time its orb may have a rate
             continue
-        same = [r for r in ledger.rows if (r["title"], r["ilvl"], tuple(r["mods"])) == stash_tab.same_item(item) and not r.get("sale")]
+        # rows of older versions have only a title: then that has to do
+        same = [r for r in ledger.rows if not r.get("sale") and r["title"] == item["title"]
+                and r.get("ilvl", item["ilvl"]) == item["ilvl"] and r.get("mods", item["mods"]) == item["mods"]]
         # the row of its listing, or what the user marked by hand: the site knows the price better
-        row = next((r for state in ("listed", "sold") for r in reversed(same) if r["state"] == state and r["since"] <= when + 86400), None)
+        row = next((r for state in ("listed", "sold") for r in reversed(same) if r["state"] == state and r.get("since", 0) <= when + 86400), None)
         if row is None:
             row = sales.row_of(item, when)
             ledger.rows.append(row)
         copies = there.get(stash_tab.same_item(item), [])
         if copies:
-            row["asked"] = row["asked"] or stash_tab.noted(parse(copies[0][2])["note"], rates)
-            row["guess"] = row["guess"] or worth.get(bare(copies[0][2]))
+            row["asked"] = row.get("asked") or stash_tab.noted(parse(copies[0][2])["note"], rates)
+            row["guess"] = row.get("guess") or worth.get(bare(copies[0][2]))
         row.update(state="sold", ended=when, seen=max(row.get("seen", 0), when), got=got, sale=key, text=bare(item["text"]), found=False)
+        for part, value in sales.row_of(item, when).items():
+            row.setdefault(part, value)
         row["since"] = min(row["since"], when)
         have.add(key)
         new.append(item["title"])

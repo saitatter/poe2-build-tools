@@ -437,7 +437,11 @@ with tempfile.TemporaryDirectory() as folder:
     answer = {"result": [sale("1", made("One")), sale("3", made("Three")), sale("4", orb), sale("5", made("Five"), 1, "strange-orb"),
                          sale("6", dict(made("Six"), league="Another")), {"item_id": "7"}]}
     rates_ = {"divine": 300.0, "chaos": 15.0}
+    # as older versions wrote it: without item level and modifiers
+    jobs._write(sales.FILE, {here: [{"id": "x", "title": "One, Ruby Ring", "class": "Rings", "state": "listed", "asked": 75.0, "guess": None, "since": 0, "seen": 0},
+                                    {"id": "y", "title": "Old, Bow", "class": "Bows", "state": "withdrawn", "asked": None, "since": 0, "seen": 0, "ended": 1}]})
     first = sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})
+    check("a listing of an older version is closed, not doubled", len([r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"] == "One, Ruby Ring"]) == 1)
     rows = {r["title"]: r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows}
     check("sales are recorded once, others are counted as unknown", first["new"] == ["One, Ruby Ring", "Three, Ruby Ring", "Regal Orb"] and first["unknown"] == 2)
     check("with the real price, what was asked and the estimate", [rows["One, Ruby Ring"][k] for k in ("got", "asked", "guess")] == [60.0, 75.0, 60.0])
