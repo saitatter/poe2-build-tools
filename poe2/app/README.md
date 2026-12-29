@@ -7,6 +7,7 @@ agent and sends nothing to the game. What it shows and starts is in [items](../i
 |---|---|
 | `window.py` | the menu on the left, the pages, one window however often it is started, errors in data/app.log |
 | `card.py` | the card of an item, beside it as in the game |
+| `plate.py` | draws an item as the game does: frame, properties, modifiers with tiers |
 | `stash.py` | the stash page: a tab with prices, details, the right click menu, collecting, pricing and importing |
 | `expedition.py` | the Expedition page: marks on the map and the plan around them |
 | `pages.py` | to do, wealth, sales and settings |

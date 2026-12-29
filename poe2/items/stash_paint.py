@@ -155,7 +155,7 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
     view = Image.new("RGB", size, BACK)
     view.paste(fitted, at)
     pen = ImageDraw.Draw(view, "RGBA")
-    letters = font(max(9, min(15, round(grid[2] * scale * 0.2))), True)
+    letters = font(max(9, min(15, round(grid[2] * scale * 0.2)), round(grid[2] * scale * 0.17)), True)
     for cell in empty:  # the places of the items that left
         pen.rectangle(box_of({"cell": cell}, grid, scale, at), fill=(14, 15, 18, 255))
     for item in items:

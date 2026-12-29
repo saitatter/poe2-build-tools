@@ -62,7 +62,9 @@ def text_of(entry, known):
     sections.append(["Item Level: %d" % item["ilvl"]] if item.get("ilvl") else [])
     for field, tag in (("enchantMods", " (enchant)"), ("runeMods", " (rune)"), ("implicitMods", " (implicit)")):
         sections.append([mod + tag for mod in mods(item, field)])
-    sections.append([mod + " (fractured)" for mod in mods(item, "fracturedMods")] + mods(item, "explicitMods")
+    marks = [next((" (%s)" % kind for kind in ("fractured", "desecrated", "crafted") if isinstance(m, dict) and (m.get("flags") or {}).get(kind)), "")
+             for m in item.get("explicitMods") or []]
+    sections.append([mod + " (fractured)" for mod in mods(item, "fracturedMods")] + [mod + mark for mod, mark in zip(mods(item, "explicitMods"), marks)]
                     + mods(item, "craftedMods") + [mod + " (desecrated)" for mod in mods(item, "desecratedMods")])
     sections.append(["Unidentified"] if item.get("identified") is False else [])
     sections.append(["Corrupted"] if item.get("corrupted") else [])
@@ -208,6 +210,11 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         # the listed prices show before anything is searched; prices found earlier are kept
         priced = market._load(path + ".json")
         here = {bare(item[4]) for item in items}
+        now = {same(parse(text)): text for text in here}
+        for old in priced.get("items", []):  # an older version did not mark what is fractured, desecrated or crafted
+            text = now.get(same(parse(old["text"])))
+            if text and bare(old["text"]) not in here and parse(text)["mods"]:
+                old.update(text=text, craft=None)
         kept = [d for d in priced.get("items", []) if bare(d["text"]) in here]
         old = {bare(d["text"]) for d in kept}
         new = [dict(triage.detail(market, None, dict(parse(item[4]), worth=None), None, "", None, 1), state="waiting")

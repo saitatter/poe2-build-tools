@@ -34,11 +34,12 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
          "closest": [], "craft": {"says": "+20 ex for ~10 ex", "why": None, "net": 20.0, "cost": 10.0, "better": 0.4, "worse": 0.1, "hits": [],
                                   "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}]}}
 
+from PyQt6.QtGui import QFont, QFontMetricsF
 from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, look, pages, session, stash as page_module, window as w
+from poe2.app import card, pages, plate, session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -86,15 +87,12 @@ with tempfile.TemporaryDirectory() as folder:
     check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
     unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
     check("every button says what it does", not unexplained)
-    kept_font, look.game_font = look.game_font, lambda: None
-    plain = look.small_caps("<b title='x'>+5 to Life</b> &amp; you", 12)
-    look.game_font = lambda: "Fontin SmallCaps"
-    same = look.small_caps("on you", 12)
-    split = look.small_caps("<i class='ff'>Suffix", 12)
-    look.game_font = kept_font
-    check("without the font of the game small letters become small capitals, tags and signs stay", same == "on you" and plain.startswith("<b title='x'>+5 <span")
-          and plain.count("<span") == 3 and "&amp;" in plain)
-    check("with it no letters are joined that it has no sign for", split == "<i class='ff'>Suf\u200cf\u200cix")
+    check("no letters are joined that the font of the game has no sign for", plate.whole("Suffix of Life") == "Suf\u200cf\u200cix of Life")
+    metrics = QFontMetricsF(QFont("Segoe UI"))
+    line = plate.spans("Adds 5(4-6) to 9(8-11) \ue000Critical Hit\ue001 Damage", plate.BLUE)
+    broken = plate.wrap(line, metrics, metrics.horizontalAdvance("Adds 5(4-6) to 9(8-11) Crit"))
+    check("a long line is broken between words, with its colours and links", len(broken) == 2 and [t for t, _, linked in broken[1] if linked] == ["Critical", " ", "Hit"]
+          and "".join(plate.plain(part) for part in broken) == "Adds 5(4-6) to 9(8-11)Critical Hit Damage" and ("(4-6)", plate.RANGE, False) in broken[0])
     room = QRect(0, 50, 1000, 700)
     for name, anchor, high, wanted in (("above", QRect(500, 600, 50, 50), 300, (304, 294)), ("below", QRect(500, 100, 50, 50), 300, (304, 155)),
                                        ("at the right", QRect(100, 300, 50, 200), 600, (155, 99)), ("inside the page", QRect(0, 700, 50, 50), 300, (0, 394))):
@@ -108,7 +106,7 @@ with tempfile.TemporaryDirectory() as folder:
     box = stash_paint.box_of(page.items[0], page.grid, page.canvas.scale, page.canvas.at)
     spot = box[0] + 5, box[1] + 5
     page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
-    said = lambda: page.words.toPlainText()
+    said = lambda: page.card.text()
     check("hovering shows the item", "Dire Loop" in said() and not page.tools["plan"].isEnabled())
     check("beside the item, and the mouse goes through it", page.card.isVisibleTo(page) and not page.card.kept
           and not page.card.geometry().intersects(page.where(page.over)))
@@ -209,7 +207,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("a public tab opens with places, listed prices and pictures fetched once", len(asked) == 1 and tuple(page.items[0]["cell"]) == (0, 10, 2, 2)
           and stash_tab.listed_price(page.items[0]) == 30 and (255, 0, 255) in {c for _, c in page.picture.getcolors(10 ** 6)})
     page.keep(page.items[0])
-    seen = page.words.toPlainText().replace("\u200c", "")
+    seen = page.card.text()
     check("the panel shows the item with tier and range", "Prefix" in seen and "T5" in seen and "+66(60-69) to maximum Life" in seen)
     page.let_go()
     page.open_tab(jobs.ALL)

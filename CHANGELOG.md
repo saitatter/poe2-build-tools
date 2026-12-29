@@ -5,6 +5,8 @@
 ### Features
 - Tabs of the stash can be dragged into another order and taken away with their "x". A right click on the tabs brings the last one back.
 - Items are written in the font of the game when `data/fonts` has it (free, see the README).
+- The card of an item is drawn like the one of the game: its frame, colours, underlined words, bands for fractured and desecrated modifiers,
+  damage, speed and requirements (after an import), and letters that grow with the window. The app has larger letters on large screens.
 - Pointing at an item in the stash shows it beside the item as in the game with Alt held, with the tier and range of each modifier and
   its price. A click keeps the card open with all details and buttons; it replaces the panel at the right. The tiers are exact after an import of the public
   tabs or a copy with Ctrl+Alt+C; otherwise worked out from the value and marked with ~.
@@ -122,6 +124,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- Importing the public tabs marks which modifiers are fractured, desecrated or crafted, so that crafting advice does not count on changing them.
 - Pricing gives the memory of Path of Building back while it waits for the trade site: 670 MB or more before.
 - Pricing no longer spends most of its requests on the currency exchange, which answers only with a login now: a refused price is
   asked for again after an hour, and poe.ninja's is used meanwhile.

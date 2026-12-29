@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLineEdit, QMenu, QSizeP
 
 from poe2.app import dialogs
 from poe2.app.card import Card
-from poe2.app.look import BAD, GOLD, GOOD, Bar, button, explain, icon, item_box, label, menu_head, pixmap, with_orbs
+from poe2.app.look import BAD, GOLD, GOOD, Bar, button, explain, icon, label, menu_head, pixmap, with_orbs
 from poe2.items import affixes, one, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
 from poe2.items.items import bare, is_item, parse
 from poe2.items.stash_grid import picture_beside
@@ -1027,9 +1027,10 @@ class StashPage(QWidget):
             parts[1:1] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
         looks = {"big": (COLOURS.get(item["verdict"], TEXT), 14, 600, 0), "plain": (TEXT, 13, 400, 3), "head": (GOLD, 11, 600, 14), "good": (GOOD, 13, 400, 3),
                  "bad": (BAD, 13, 400, 3), "quiet": (MUTED, 13, 400, 3)}
-        foot = "".join("<p style='font-family:Segoe UI; color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0' align='%s'>%s</p>" % (
+        zoom = self.zoom()
+        looks = {style: (colour, round(size * (1 + (zoom - 1) * 0.7)), weight, gap) for style, (colour, size, weight, gap) in looks.items()}
+        text = "".join("<p style='color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0' align='%s'>%s</p>" % (
             looks[style] + ("left" if kept else "center", with_orbs(words.strip("\n"), self.icon_folder, self.orbs()))) for style, words in parts)
-        text = self.drawn(item, foot)
         if text != self.written:  # writing the same again would scroll back to the top
             self.written = text
             self.words.setHtml(text)
@@ -1042,7 +1043,7 @@ class StashPage(QWidget):
         item = kept or self.over
         if item and self.written:
             top = self.bar.parentWidget().height()  # the buttons and the progress stay free
-            self.card.show_at(self.where(item), bool(kept), QRect(0, top, self.width(), self.height() - top))
+            self.card.show_at(self.where(item), bool(kept), QRect(0, top, self.width(), self.height() - top), item, self.shown_rows(item), self.zoom())
 
     def where(self, item):
         """The place of an item on this page, None when it is not to be seen."""
@@ -1062,13 +1063,17 @@ class StashPage(QWidget):
                 return QRect(self.rows.viewport().mapTo(self, inside.topLeft()), inside.size()) if not inside.isEmpty() else None
         return None
 
-    def drawn(self, item, foot=""):
-        """The item with the tiers and ranges of its modifiers."""
+    def zoom(self):
+        """How large the letters of the card are: as in the game, whose text grows with the height of the window."""
+        return max(1.0, min(1.6, self.height() / 850))
+
+    def shown_rows(self, item):
+        """What is written on the item, with the tiers and ranges of its modifiers."""
         file = affixes.file_of(self.base)
         changed = os.path.getmtime(file) if os.path.exists(file) else 0
         if changed != self.tiers[0]:
             self.tiers = changed, Market._load(file)
-        return item_box(item, affixes.rows(item["text"], self.tiers[1].get(bare(item["text"]))), RARITY.get(item["rarity"], TEXT), foot)
+        return affixes.rows(item["text"], self.tiers[1].get(bare(item["text"])))
 
     def possible(self, item):
         """{tool: whether it can be used on this item now}"""

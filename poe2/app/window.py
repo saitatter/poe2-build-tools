@@ -12,7 +12,7 @@ from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app import look, TITLE
-from poe2.app.look import FIELD, GOLD, MUTED, PANEL, STYLE, TEXT, Bar, button, icon, label
+from poe2.app.look import FIELD, GOLD, MUTED, PANEL, TEXT, Bar, button, icon, label
 from poe2.app.pages import Sales, Settings, ToDo, Wealth
 from poe2.app.stash import StashPage
 from poe2.core import config
@@ -243,7 +243,7 @@ def make_app():
         colours.setColor(role, QColor(colour))
     app.setPalette(colours)
     look.game_font()  # the style names it
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(look.style(app.primaryScreen().availableGeometry().height()))
     app.setWindowIcon(icon("stash", GOLD))
     return app
 

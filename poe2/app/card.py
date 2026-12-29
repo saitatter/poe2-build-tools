@@ -1,10 +1,12 @@
 """The card of an item, over the page beside the item as in the game: short under the mouse, with everything and its buttons after a click."""
 from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QTextBrowser, QVBoxLayout
 
 from poe2.app.look import button
+from poe2.app.plate import Plate
 
-WIDE, GAP = 440, 6
+GAP, WIDEST, SMALLEST = 6, 640, 0.7
 
 
 def spot(anchor, width, height, room):
@@ -32,11 +34,13 @@ class Card(QFrame):
         self.setObjectName("item")
         self.kept = False
         inside = QVBoxLayout(self)
-        inside.setContentsMargins(1, 1, 1, 1)
+        inside.setContentsMargins(0, 0, 0, 0)
         inside.setSpacing(0)
+        self.plate = Plate()
+        inside.addWidget(self.plate)
         self.words = QTextBrowser()
         self.words.setOpenLinks(False)
-        self.words.document().setDocumentMargin(0)
+        self.words.document().setDocumentMargin(8)
         self.words.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inside.addWidget(self.words, 1)
         self.foot = QFrame()
@@ -56,15 +60,34 @@ class Card(QFrame):
         inside.addWidget(self.foot)
         self.hide()
 
-    def show_at(self, anchor, kept, room):
-        """anchor: the place of the item on the page, None for one that is in no tab. kept: with buttons, and the mouse can go into it."""
+    def text(self):
+        return self.plate.text() + "\n" + self.words.toPlainText()
+
+    def paintEvent(self, _):
+        pen = QPainter(self)
+        pen.fillRect(self.rect(), QColor(5, 6, 7, 240))  # what is under it shines through a little, as in the game
+        pen.end()
+
+    def show_at(self, anchor, kept, room, item, rows, scale):
+        """anchor: the place of the item on the page, None for one that is in no tab. kept: with buttons, and the mouse can go into it.
+        rows: affixes.rows() of the item; scale: of its letters, smaller when it would not fit."""
         self.kept = kept
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not kept)
         self.foot.setVisible(kept)
         self.words.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if kept else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        whole = self.words.document().clone()  # the text itself follows the width that the scroll bar leaves
-        whole.setTextWidth(WIDE - 2)
-        height = min(room.height(), int(whole.size().height()) + 3 + (self.foot.sizeHint().height() if kept else 0))
-        self.setGeometry(spot(anchor, WIDE, height, room) if anchor else QRect(room.center().x() - WIDE // 2, room.center().y() - height // 2, WIDE, height))
+        while True:
+            self.plate.show_item(item, rows, scale, min(room.width(), round(WIDEST * scale)))
+            wide = max(self.plate.width(), self.foot.sizeHint().width() if kept else 0)
+            whole = self.words.document().clone()  # the text itself follows the width that the scroll bar leaves
+            whole.setTextWidth(wide)
+            text = int(whole.size().height()) + 2
+            fixed = self.plate.height() + (self.foot.sizeHint().height() if kept else 0)
+            if fixed + min(text, 160 if kept else text) <= room.height() or scale <= SMALLEST:
+                break
+            scale *= 0.92
+        if wide > self.plate.width():
+            self.plate.setFixedWidth(wide)
+        height = min(room.height(), fixed + text)
+        self.setGeometry(spot(anchor, wide, height, room) if anchor else QRect(room.center().x() - wide // 2, room.center().y() - height // 2, wide, height))
         self.show()
         self.raise_()

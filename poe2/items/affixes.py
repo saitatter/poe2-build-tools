@@ -18,6 +18,7 @@ NUMBER = re.compile(r"\d+(?:\.\d+)?")
 RANGE = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)")
 HEADER = re.compile(r'\{ (.*?)Modifier(?: "([^"]*)")?(?: \(Tier: (\d+)\))?')
 TAG = re.compile(r" \((implicit|rune|enchant|fractured|crafted|desecrated)\)$")
+LINK, UNLINK = "\ue000", "\ue001"  # around the words that the site links and the game underlines
 FIELDS = (("enchantMods", " (enchant)"), ("runeMods", " (rune)"), ("implicitMods", " (implicit)"), ("fracturedMods", " (fractured)"),
           ("explicitMods", ""), ("craftedMods", ""), ("desecratedMods", " (desecrated)"))  # the marks that public_tabs.text_of writes
 
@@ -36,14 +37,26 @@ def ranged(text, ranges):
     return text
 
 
+def marked(text):
+    """Text of the site, "[Attack|Attacks]", with LINK and UNLINK around the words."""
+    return re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", LINK + r"\1" + UNLINK, text)
+
+
+def bare_words(text):
+    return text.replace(LINK, "").replace(UNLINK, "")
+
+
 def of_listing(item):
-    """{line as public_tabs.text_of writes it: {"shown": the line with ranges, "parts": [{"side", "name", "tier", "level"}]}}"""
-    found = {}
+    """{line as public_tabs.text_of writes it: {"shown": the line with ranges, "parts": [{"side", "name", "tier", "level"}]}},
+    and under "" what it has above the modifiers: {"properties": [[name, [[value, its colour]]]], "requires": [[text, colour]]}"""
+    found = {"": {"properties": [_filled(p) for p in item.get("properties") or [] if p.get("values")], "requires": _needs(item)}}
     for field, tag in FIELDS:
         for mod in item.get(field) or []:
             if not isinstance(mod, dict) or not mod.get("mods"):
                 continue
-            text, parts, ranges = clean(mod.get("description", "")), [], []
+            text, linked, parts, ranges = clean(mod.get("description", "")), marked(mod.get("description", "")), [], []
+            style = next((kind for kind in ("fractured", "desecrated", "crafted") if (mod.get("flags") or {}).get(kind)), None)
+            mark = tag or (" (%s)" % style if style else "")
             for part in mod["mods"]:
                 ends = [sorted((abs(float(m["min"])), abs(float(m["max"])))) for m in part.get("magnitudes") or []]
                 ranges = [(a + c, b + d) for (a, b), (c, d) in zip(ranges, ends)] if ranges else [tuple(e) for e in ends]
@@ -51,11 +64,28 @@ def of_listing(item):
                 if tier:
                     parts.append({"side": "Prefix" if tier.group(1) == "P" else "Suffix", "name": part.get("name", ""), "tier": int(tier.group(2)),
                                   "level": part.get("level")})
-            lines = (text + tag).split("\n")
-            shown = (ranged(text, ranges) + tag).split("\n")
+            lines = (text + mark).split("\n")
+            shown = ranged(linked, ranges).split("\n")
             for number, line in enumerate(lines):
                 found[line] = {"shown": shown[number], "parts": [] if number else parts}
     return found
+
+
+def _filled(prop):
+    """[name, [[value, number of its colour]]] of a property; "Lasts {0} Seconds" has its values in the name."""
+    name, values = marked(prop["name"]), [[marked(str(v[0])), v[1]] for v in prop["values"]]
+    if prop.get("displayMode") == 3:
+        return [re.sub(r"\{(\d+)\}", lambda n: values[int(n.group(1))][0] if int(n.group(1)) < len(values) else "", name), []]
+    return [name, values]
+
+
+def _needs(item):
+    """"Level 78", "114 Dex": the game writes the level behind its name and the others before it."""
+    out = []
+    for need in item.get("requirements") or []:
+        name, (value, colour) = marked(need["name"]), need["values"][0]
+        out.append(["%s %s" % (name, value) if need["name"] == "Level" else "%s %s" % (value, name), colour])
+    return out
 
 
 @functools.lru_cache(maxsize=None)
@@ -100,8 +130,13 @@ def count(item, part, folder=INSTALL):
 
 def rows(text, known=None, folder=INSTALL):
     """The item as the game shows it: [(style, text or part)]. Styles: line, property, implicit, rune, enchant, mod, fractured, crafted,
-    desecrated, bad, plain, and affix with a part. known: what of_listing() gave for this item."""
+    desecrated, bad, plain, affix with a part, and values with (name, [[value, number of its colour]]). known: what of_listing() gave for this item."""
     item, known, out, header = parse(text), known or {}, [], None
+    above = known.get("")
+    if above:
+        out += [("line", "")] + [("values", tuple(p)) for p in above["properties"]]
+        if above["requires"]:
+            out += [("line", ""), ("values", ("Requires", above["requires"]))]
     for section in re.split(r"^-{6,}$", bare(text), flags=re.M)[1:]:
         lines, started = [line.strip() for line in section.split("\n") if line.strip()], len(out)
         for line in lines:
@@ -124,9 +159,10 @@ def rows(text, known=None, folder=INSTALL):
                     info = estimate(item, words, folder)
                 for part in (info or {}).get("parts", []):
                     out.append(("affix", part if part.get("of") else dict(part, of=count(item, part, folder))))
-                out.append((style, TAG.sub("", info["shown"]) if info else words))
+                out.append((style, info["shown"] if info else words))
             elif re.match(r"[A-Z][\w ]+: ", line):
-                out.append(("property", line))
+                if not above:
+                    out.append(("property", line))
             else:
                 out.append(("bad" if line in ("Corrupted", "Twice Corrupted", "Unidentified") else "plain", line))
         header = None

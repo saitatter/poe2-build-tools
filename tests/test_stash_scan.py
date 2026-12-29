@@ -236,10 +236,23 @@ with tempfile.TemporaryDirectory() as folder:
         {"description": "35% reduced Requirements", "mods": [part("of C", "S1", (-35, -35))]},
         {"description": "20% more for 4 seconds", "mods": [part("D", "P1", (15, 25))]}, "plain text"],
         "desecratedMods": [{"description": "+5 to Spirit", "mods": [part("E", "P1", (3, 6))]}]})
-    check("ranges stand behind their numbers, added up for two modifiers in one line", [m["shown"] for m in site_mods.values()] == [
+    check("ranges stand behind their numbers, added up for two modifiers in one line", [affixes.bare_words(m["shown"]) for line, m in site_mods.items() if line] == [
         "Adds 5(4-6) to 9(8-11) Physical Damage", "60%(45-65) increased Armour".replace("%(45-65)", "(45-65)%"), "35% reduced Requirements", "20(15-25)% more for 4 seconds",
-        "+5(3-6) to Spirit (desecrated)"])
+        "+5(3-6) to Spirit"] and "\ue000Physical\ue001" in site_mods["Adds 5 to 9 Physical Damage"]["shown"])
     check("and the tiers are kept", [(p["side"], p["tier"]) for p in site_mods["60% increased Armour"]["parts"]] == [("Prefix", 4), ("Prefix", 2)])
+    bow = {"rarity": "Rare", "name": "X", "typeLine": "Long Bow", "baseType": "Long Bow", "ilvl": 80, "properties": [
+        {"name": "[Bow]", "values": [], "displayMode": 0}, {"name": "[Physical] Damage", "values": [["84-160", 1]], "displayMode": 0},
+        {"name": "Lasts {0} Seconds", "values": [["4", 0]], "displayMode": 3}],
+        "requirements": [{"name": "Level", "values": [["78", 0]]}, {"name": "[Dexterity|Dex]", "values": [["114", 1]]}],
+        "explicitMods": [{"description": "+30 to Dexterity", "flags": {"fractured": True, "forgemarked": True}, "mods": [part("of F", "S1", (28, 30))]},
+                         {"description": "+9 to Strength", "flags": {"desecrated": True}, "mods": [part("of G", "S2", (5, 9))]}]}
+    written = public_tabs.text_of({"item": bow}, {"Long Bow": "Bows"})
+    check("fractured and desecrated modifiers are marked at import", public_tabs.parse(written)["fractured"] == ["+30 to Dexterity"]
+          and public_tabs.parse(written)["mods"] == ["+30 to Dexterity", "+9 to Strength"] and "+9 to Strength (desecrated)" in written)
+    drawn = affixes.rows(written, affixes.of_listing(bow), folder)
+    check("properties and requirements are kept as the site sends them", ("values", ("\ue000Physical\ue001 Damage", [["84-160", 1]])) in drawn
+          and ("values", ("Lasts 4 Seconds", [])) in drawn and ("values", ("Requires", [["Level 78", 0], ["114 \ue000Dex\ue001", 1]])) in drawn
+          and ("fractured", "+30(28-30) to Dexterity") in drawn and ("desecrated", "+9(5-9) to Strength") in drawn)
     data = os.path.join(folder, "pob")
     os.makedirs(os.path.join(data, "Data"))
     line = '["L%d"] = { type = "Prefix", affix = "%s", "+(%d-%d) to maximum Life", statOrder = { 1 }, level = %d, group = "Life", weightKey = { "gloves", "default", }, weightVal = { 1, 0 }, x\n'

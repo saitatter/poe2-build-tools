@@ -1,0 +1,233 @@
+"""An item drawn as the game draws it with Alt held: frame with the name, properties, modifiers with their tiers. Colours and sizes were
+measured on a screenshot of Path of Exile 2; the frame is drawn here and no picture of the game is used."""
+import re
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QWidget
+
+from poe2.app.look import game_font
+from poe2.items.affixes import LINK, UNLINK
+from poe2.items.stash_paint import RARITY, TEXT
+
+LABEL, WHITE, BLUE, RANGE = "#858585", "#dedcd8", "#928df5", "#6f6bb5"
+VALUES = {0: WHITE, 1: BLUE, 4: "#c2492b", 5: "#4f7fc4", 6: "#ebd34d", 7: "#d02090"}  # by the number that the trade site gives a value
+LINES = {"implicit": BLUE, "mod": BLUE, "desecrated": BLUE, "fractured": "#a19673", "rune": "#cbdfee", "enchant": "#cbdfee", "crafted": "#cbdfee",
+         "bad": "#c83c40", "plain": "#858585"}
+BANDS = {"fractured": "#a01c2c", "desecrated": "#6f8a14"}  # at both ends of the line
+FRAMES = {"Rare": ("#e2c56c", "#7a5d28"), "Magic": ("#93a0e0", "#3b4683"), "Unique": ("#d58446", "#6b3617")}
+ONE = {"Gloves": "Gloves", "Boots": "Boots", "Staves": "Staff", "Quarterstaves": "Quarterstaff", "Foci": "Focus"}  # a class as the game writes it on an item
+PIECES = re.compile(r"([%s%s]|(?<=\d)\(-?[\d.]+--?[\d.]+\))" % (LINK, UNLINK))
+
+
+def spans(text, colour):
+    """[(text, colour, underlined)]: what the site links is underlined, ranges are darker."""
+    out, linked = [], False
+    for piece in PIECES.split(text):
+        if piece in (LINK, UNLINK):
+            linked = piece == LINK
+        elif piece:
+            out.append((piece, RANGE if colour == BLUE and re.match(r"\(-?[\d.]+-", piece) else colour, linked))
+    return out
+
+
+def tiers(parts):
+    """"T3/8" as spans; "~": worked out from the value, "+": two modifiers in one line."""
+    out = []
+    for part in parts:
+        out += [("+", LABEL, False)] if out else []
+        out.append((("~" if part.get("guess") else "") + "T%d" % part["tier"], "#e2b64c" if part["tier"] == 1 else "#c8c8c8", False))
+        out += [("/%d" % part["of"], LABEL, False)] if part.get("of") else []
+    return out
+
+
+def sections(item, rows):
+    """[[(kind at the left, spans, spans of the tier, colour of the band)]] of one item. rows: affixes.rows()"""
+    level = [("Item Level %d" % item["ilvl"], WHITE, False)] if item["ilvl"] else []
+    kind = ONE.get(item["class"], re.sub("s$", "", item["class"]))
+    out, parts = [[("", [(kind + (": " if level else ""), LABEL, False)] + level, [], None)]], []
+    first = True
+    for style, what in rows:
+        if style == "line":
+            if not first:  # the properties stand right under the class
+                out.append([])
+            first = False
+        elif style == "affix":
+            parts.append(what)
+        elif style == "values":
+            name, values = what
+            line = spans(name + (": " if values and name else ""), LABEL)
+            for n, (text, number) in enumerate(values):
+                line += ([(", ", LABEL, False)] if n else []) + spans(text, VALUES.get(number, WHITE))
+            out[-1].append(("", line, [], None))
+        elif style == "property":
+            if not what.startswith("Item Level: "):
+                name, value = what.split(": ", 1)
+                out[-1].append(("", [(name + ": ", LABEL, False), (value, WHITE, False)], [], None))
+        else:
+            side = parts[0]["side"] if parts else "Implicit" if style == "implicit" else ""
+            out[-1].append((side, spans(what, LINES[style]), tiers(parts), BANDS.get(style)))
+            parts = []
+    for section in out:
+        section.sort(key=lambda row: {"Prefix": 0, "Suffix": 1}.get(row[0], 2))  # as the game does; the rest stays as it is
+    return [section for section in out if section]
+
+
+def plain(pieces):
+    return "".join(text for text, _, _ in pieces)
+
+
+class Plate(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.names, self.parts, self.rarity, self.scale, self.placed, self.head, self.rules = [], [], "", 1.0, [], 0, []
+
+    def text(self):
+        return "\n".join(self.names + [" ".join(filter(None, (side, plain(line), plain(tier)))) for part in self.parts for side, line, tier, _ in part])
+
+    def letters(self, size):
+        font = QFont(game_font() or "Palatino Linotype")
+        font.setPixelSize(max(7, round(size * self.scale)))
+        return font
+
+    def show_item(self, item, rows, scale, widest):
+        """Lays the item out; the widget then has the size it needs, at most this wide."""
+        self.scale, self.rarity = scale, item["rarity"]
+        self.names, self.parts = item["title"].split(", "), sections(item, rows)
+        name, body, small = (QFontMetricsF(self.letters(size)) for size in (19, 16, 11))
+        fit = lambda metrics, pieces: metrics.horizontalAdvance(whole(plain(pieces)))
+        lines = [row for part in self.parts for row in part]
+        edge = max([fit(small, [(side, "", False)]) for side, *_ in lines] + [fit(small, tier) for _, _, tier, _ in lines] + [0]) + 12 * scale
+        inside = widest - 2 * edge
+        wide = max([min(inside, fit(body, line)) for _, line, _, _ in lines] + [0]) + 2 * edge
+        wide = min(widest, max(wide, max(name.horizontalAdvance(whole(n)) for n in self.names) + 110 * scale, 330 * scale))
+        self.head, self.placed, self.rules = round((21 * len(self.names) + 12) * scale), [], []
+        y = self.head + 8 * scale
+        for number, part in enumerate(self.parts):
+            if number:
+                self.rules.append(y + 4 * scale)
+                y += 9 * scale
+            last = None
+            for side, line, tier, band in part:
+                broken = wrap(line, body, wide - 2 * edge)
+                self.placed.append((y, broken, "" if side == last else side, tier, band))
+                y += 20 * scale * len(broken)
+                last = side
+        self.setFixedSize(round(wide), round(y + 7 * scale))
+        self.update()
+
+    def paintEvent(self, _):
+        pen, s, wide = QPainter(self), self.scale, self.width()
+        pen.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.frame(pen)
+        for y in self.rules:
+            fade = QLinearGradient(wide * 0.2, 0, wide * 0.8, 0)
+            for at, colour in ((0, "#00a87b3e"), (0.5, "#ffb98a48"), (1, "#00a87b3e")):
+                fade.setColorAt(at, QColor(colour))
+            pen.fillRect(QRectF(wide * 0.2, y, wide * 0.6, max(1.0, 1.3 * s)), fade)
+        body, small = self.letters(16), self.letters(11)
+        if game_font():
+            small.setFamily("Segoe UI") if any("~" in plain(tier) for *_, tier, _ in self.placed) else None  # its "~" looks like a minus
+        for y, broken, side, tier, band in self.placed:
+            high = 20 * s
+            if band:
+                for left in (True, False):
+                    fade = QLinearGradient(0 if left else wide, 0, wide * 0.24 if left else wide * 0.76, 0)
+                    strong, none = QColor(band), QColor(band)
+                    strong.setAlpha(105)
+                    none.setAlpha(0)
+                    fade.setColorAt(0, strong)
+                    fade.setColorAt(1, none)
+                    pen.fillRect(QRectF(0 if left else wide * 0.76, y, wide * 0.24, high * len(broken)), fade)
+            for n, line in enumerate(broken):
+                self.write(pen, body, line, y + n * high, high)
+            pen.setFont(small)
+            pen.setPen(QColor("#b4b4b4"))
+            row = QRectF(6 * s, y, wide - 12 * s, high)
+            pen.drawText(row, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), whole(side))
+            self.write(pen, small, tier, y, high, right=wide - 6 * s)
+        pen.end()
+
+    def write(self, pen, font, line, y, high, right=None):
+        """One line of spans in the middle, or ending at right."""
+        metrics = QFontMetricsF(font)
+        long = metrics.horizontalAdvance(whole(plain(line)))
+        x = right - long if right is not None else (self.width() - long) / 2
+        base = y + (high + metrics.ascent() - metrics.descent()) / 2
+        pen.setFont(font)
+        for text, colour, linked in line:
+            step = metrics.horizontalAdvance(whole(text))
+            pen.setPen(QColor(colour))
+            pen.drawText(QPointF(x, base), whole(text))
+            if linked:
+                pen.setPen(QPen(QColor(colour).darker(125), max(1.0, 0.9 * self.scale)))
+                pen.drawLine(QPointF(x, base + 3 * self.scale), QPointF(x + step, base + 3 * self.scale))
+            x += step
+
+    def frame(self, pen):
+        """The bar with the name: dark, with a metal edge that is round at the ends and an ornament on each."""
+        s, wide, high = self.scale, self.width(), self.head
+        bright, dark = FRAMES.get(self.rarity, ("#c4c4c4", "#565656"))
+        metal = QLinearGradient(0, 0, 0, high)
+        for at, colour in ((0, bright), (0.12, dark), (0.88, dark), (1, bright)):
+            metal.setColorAt(at, QColor(colour))
+        pen.fillRect(QRectF(0, 0, wide, high), QColor("#0d0a06"))
+        inner = QPainterPath()
+        inner.addRoundedRect(QRectF(3 * s, 3 * s, wide - 6 * s, high - 6 * s), 17 * s, 17 * s)
+        ground = QLinearGradient(0, 0, 0, high)
+        for at, colour in ((0, "#16120c"), (0.3, "#332a1f"), (0.49, "#2d251c"), (0.5, "#17120c"), (1, "#0c0906")):
+            ground.setColorAt(at, QColor(colour))
+        corner = QColor(dark).darker(170)
+        pen.fillRect(QRectF(s, s, wide - 2 * s, high - 2 * s), corner)
+        pen.fillPath(inner, ground)
+        pen.setBrush(Qt.BrushStyle.NoBrush)
+        pen.setPen(QPen(metal, 1.6 * s))
+        pen.drawRect(QRectF(s, s, wide - 2 * s, high - 2 * s))
+        pen.drawPath(inner)
+        middle = high / 2
+        for side in (1, -1):
+            at = lambda x: x * s if side == 1 else wide - x * s
+            gem = QLinearGradient(0, middle - 9 * s, 0, middle + 9 * s)
+            gem.setColorAt(0, QColor(bright).lighter(115))
+            gem.setColorAt(1, QColor(dark))
+            pen.setPen(QPen(QColor("#1a1208"), 0.8 * s))
+            pen.setBrush(gem)
+            for points in (((21, 0), (27, -4), (41, 0), (27, 4)), ((22, -1), (17, -7), (25, -12), (30, -5)), ((22, 1), (17, 7), (25, 12), (30, 5))):
+                path = QPainterPath(QPointF(at(points[0][0]), middle + points[0][1] * s))
+                for x, y in points[1:]:
+                    path.lineTo(QPointF(at(x), middle + y * s))
+                path.closeSubpath()
+                pen.drawPath(path)
+            pen.drawEllipse(QPointF(at(16), middle), 6.5 * s, 6.5 * s)
+            pen.setBrush(QColor("#0b0805"))
+            pen.drawEllipse(QPointF(at(16), middle), 3.4 * s, 3.4 * s)
+        colour = RARITY.get(self.rarity, TEXT)
+        for n, name in enumerate(self.names):
+            self.write(pen, self.letters(19), [(name, "#f8e392" if self.rarity == "Rare" else colour, False)], (6 + 21 * n) * s, 21 * s)
+
+
+def whole(text):
+    """The font of the game has no signs for "ff" and "ffi" joined, which Qt would use: "Suffix" was "Su x"."""
+    return re.sub("f(?=[fil])", "f\u200c", text)
+
+
+def wrap(line, metrics, wide):
+    """[(text, colour, linked)] in lines of at most this width, broken between words."""
+    words, word = [], []
+    for text, colour, linked in line:
+        for piece in re.findall(r"\s+|\S+", text):
+            if piece.isspace():
+                words += [word, [(piece, colour, linked)]]
+                word = []
+            else:
+                word.append((piece, colour, linked))
+    out, long = [[]], 0.0
+    for word in filter(None, words + [word]):
+        step = metrics.horizontalAdvance(whole(plain(word)))
+        blank = plain(word).isspace()
+        if long + step > wide and not blank and out[-1]:
+            out, long = out + [[]], 0.0
+        if out[-1] or not blank:
+            out[-1] += word
+            long += step
+    return [some[:-1] if some and some[-1][0].isspace() else some for some in out]
