@@ -38,7 +38,7 @@ from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QPushButton
 
-from poe2.app import card, pages, session, stash as page_module, window as w
+from poe2.app import card, look, pages, session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -86,6 +86,15 @@ with tempfile.TemporaryDirectory() as folder:
     check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
     unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
     check("every button says what it does", not unexplained)
+    kept_font, look.game_font = look.game_font, lambda: None
+    plain = look.small_caps("<b title='x'>+5 to Life</b> &amp; you", 12)
+    look.game_font = lambda: "Fontin SmallCaps"
+    same = look.small_caps("on you", 12)
+    split = look.small_caps("<i class='ff'>Suffix", 12)
+    look.game_font = kept_font
+    check("without the font of the game small letters become small capitals, tags and signs stay", same == "on you" and plain.startswith("<b title='x'>+5 <span")
+          and plain.count("<span") == 3 and "&amp;" in plain)
+    check("with it no letters are joined that it has no sign for", split == "<i class='ff'>Suf\u200cf\u200cix")
     room = QRect(0, 50, 1000, 700)
     for name, anchor, high, wanted in (("above", QRect(500, 600, 50, 50), 300, (304, 294)), ("below", QRect(500, 100, 50, 50), 300, (304, 155)),
                                        ("at the right", QRect(100, 300, 50, 200), 600, (155, 99)), ("inside the page", QRect(0, 700, 50, 50), 300, (0, 394))):
@@ -200,7 +209,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("a public tab opens with places, listed prices and pictures fetched once", len(asked) == 1 and tuple(page.items[0]["cell"]) == (0, 10, 2, 2)
           and stash_tab.listed_price(page.items[0]) == 30 and (255, 0, 255) in {c for _, c in page.picture.getcolors(10 ** 6)})
     page.keep(page.items[0])
-    seen = page.words.toPlainText()
+    seen = page.words.toPlainText().replace("\u200c", "")
     check("the panel shows the item with tier and range", "Prefix" in seen and "T5" in seen and "+66(60-69) to maximum Life" in seen)
     page.let_go()
     page.open_tab(jobs.ALL)

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- Items are written in the font of the game when `data/fonts` has it (free, see the README).
 - Pointing at an item in the stash shows it beside the item as in the game with Alt held, with the tier and range of each modifier and
   its price. A click keeps the card open with all details and buttons; it replaces the panel at the right. The tiers are exact after an import of the public
   tabs or a copy with Ctrl+Alt+C; otherwise worked out from the value and marked with ~.

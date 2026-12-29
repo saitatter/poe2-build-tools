@@ -1,10 +1,11 @@
 """How the app looks: colours, style sheet, icons, and the small widgets that every page uses."""
-import html, os, re
+import functools, html, os, re
 
 from PyQt6.QtCore import QRectF, QSize, Qt, QUrl
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QWidget, QWidgetAction
 
+from poe2.core import config
 from poe2.items.stash_paint import BACK, MUTED, PRICE, TEXT  # noqa: F401 - the style sheet takes its colours from here
 
 SIDE, PANEL, FIELD, EDGE, GOLD, INK = "#0e0f12", "#1c1e23", "#2a2d34", "#353944", "#d9a441", "#1a1a1a"
@@ -43,7 +44,7 @@ QLineEdit, QComboBox, QSpinBox { background: %(FIELD)s; border: 1px solid %(EDGE
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: %(GOLD)s; }
 QComboBox QAbstractItemView { background: %(FIELD)s; border: 1px solid %(EDGE)s; selection-background-color: %(DONE)s; }
 QTabBar { background: %(BACK)s; }
-QTabBar::tab { background: #35291a; color: #b9a780; font-family: "Palatino Linotype"; font-weight: bold; padding: 6px 16px; margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; }
+QTabBar::tab { background: #35291a; color: #b9a780; font-family: "Fontin SmallCaps", "Palatino Linotype"; font-size: 15px; padding: 6px 16px; margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; }
 QTabBar::tab:hover { background: #4d3c26; }
 QTabBar::tab:selected { background: #8a6a36; color: #fff2c6; }
 QTreeWidget { background: %(BACK)s; border: none; alternate-background-color: #16181c; }
@@ -189,10 +190,27 @@ ONE = {"Gloves": "Gloves", "Boots": "Boots", "Staves": "Staff", "Quarterstaves":
 RANGES = re.compile(r"(?<=\d)\(-?[\d.]+--?[\d.]+\)")
 
 
+# free, but its licence does not let us pass it on: https://www.exljbris.com/fontin.html
+GAME_FONT = os.path.join(config.ROOT, "data", "fonts", "Fontin-SmallCaps.ttf")
+
+
+@functools.lru_cache(maxsize=None)
+def game_font():
+    """The name of the font of the game, from data/fonts or installed in Windows; None without it."""
+    if os.path.exists(GAME_FONT):
+        loaded = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(GAME_FONT))
+        if loaded:
+            return loaded[0]
+    return next((f for f in QFontDatabase.families() if f.replace(" ", "").lower() == "fontinsmallcaps"), None)
+
+
 def small_caps(code, size):
     """The letters of the game: small ones as capitals of this size. Qt has font-variant for it, but a line without any capital came out as
-    other signs (6.7.1). The text itself stays as it is, for copying."""
+    other signs (6.7.1). The text itself stays as it is, for copying. The font of the game has them already."""
     pieces = re.split(r"(<[^>]*>|&[^;\s]+;)", code)
+    if game_font():  # it has no signs for "ff" and "ffi" joined, which Qt would use: "Suffix" was "Su x"
+        pieces[::2] = [re.sub("f(?=[fil])", "f\u200c", piece) for piece in pieces[::2]]
+        return "".join(pieces)
     pieces[::2] = [re.sub(r"[a-z\u00df-\u00ff]+", lambda run: "<span style='font-size:%dpx; text-transform:uppercase'>%s</span>" % (size, run.group()), piece)
                    for piece in pieces[::2]]
     return "".join(pieces)
@@ -200,7 +218,7 @@ def small_caps(code, size):
 
 def tier_words(parts):
     """At the right end of a modifier: "T3/8", "~" when the tier was worked out from the value, "+" for two in one line."""
-    return "+".join("<span style='color:%s'>%sT%d</span>%s" % (GOLD if part["tier"] == 1 else "#c8c8c8", "~" if part.get("guess") else "", part["tier"],
+    return "+".join("<span style='font-family:Segoe UI; color:%s'>%sT%d</span>%s" % (GOLD if part["tier"] == 1 else "#c8c8c8", "~" if part.get("guess") else "", part["tier"],
                                                                "/%d" % part["of"] if part.get("of") else "") for part in parts)
 
 
@@ -228,15 +246,15 @@ def item_box(item, rows, colour, foot=""):
         section.sort(key=lambda row: {"Prefix": 0, "Suffix": 1}.get(row[0], 2))  # as the game does
         lines, last = "", None
         for kind, words, tiers in section:
-            lines += "<tr>%s%s%s</tr>" % (side % ("left", kind if kind != last else ""), words, side % ("right", tiers))
+            lines += "<tr>%s%s%s</tr>" % (side % ("left", small_caps(kind, 9) if kind != last else ""), words, side % ("right", tiers))
             last = kind
         out.append("<table width='100%%' cellspacing='0' cellpadding='1'>%s</table>" % lines)
     names = small_caps("<br>".join(map(html.escape, item["title"].split(", "))), 15)
     rule = ("<table align='center' width='75%' cellspacing='0' cellpadding='0' style='margin-top:4px; margin-bottom:4px'>"
             "<tr><td bgcolor='#6b4f24' style='font-size:1px'>&nbsp;</td></tr></table>")
-    return ("<div style='font-family:Palatino Linotype; font-size:15px'><table width='100%%' cellspacing='0' cellpadding='6' "
+    return ("<div style='font-family:%s; font-size:%dpx'><table width='100%%' cellspacing='0' cellpadding='6' "
             "style='border:1px solid %s; border-collapse:collapse'><tr><td align='center' bgcolor='#2b2417' style='color:%s; font-size:18px'>%s</td></tr></table>"
-            "<table width='100%%' cellspacing='0' cellpadding='8'><tr><td>%s</td></tr></table></div>" % (GOLD, colour, names, rule.join(out + ([foot] if foot else []))))
+            "<table width='100%%' cellspacing='0' cellpadding='8'><tr><td>%s</td></tr></table></div>" % (game_font() or "Palatino Linotype", 16 if game_font() else 15, GOLD, colour, names, rule.join(out + ([foot] if foot else []))))
 
 
 class Bar(QWidget):
