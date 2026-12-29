@@ -1,0 +1,6 @@
+# For the window. The MCP server and its tools need no packages.
+numpy
+Pillow
+PyQt6
+PyQt6-WebEngine
+scipy

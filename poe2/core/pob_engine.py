@@ -7,10 +7,12 @@ which downloads the character on request). The process changes its working direc
 """
 import base64, ctypes, hashlib, os, tempfile, time, zlib
 
+from poe2.core import config
+
 LUA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lua")
 
 # POB_DIR can point to another copy of PoB (e.g. a temporary copy with a pending update applied)
-INSTALL = os.environ.get("POB_DIR") or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community (PoE2)")
+INSTALL = os.environ.get("POB_DIR") or config.POB_DIR or os.path.join(os.environ.get("APPDATA", ""), "Path of Building Community (PoE2)")
 
 BOOTSTRAP = r'''
 -- PoB is too large for LuaJIT's usual limits: the compiled code was thrown away and made again all the time, which is
@@ -518,6 +520,19 @@ end
 '''
 
 
+DOWNLOAD = "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest"
+
+
+def installed(folder=INSTALL):
+    return os.path.isfile(os.path.join(folder, "lua51.dll"))
+
+
+def need(folder=INSTALL):
+    if not installed(folder):
+        raise PobError("this needs Path of Building Community (PoE2), which is not in %s. Install it from %s, or name its folder in the Settings of the app "
+                       "(\"pob_dir\" in config.json)" % (folder, DOWNLOAD))
+
+
 class PobError(Exception):
     pass
 
@@ -576,8 +591,7 @@ class Engine:
     GLOBALS = -10002
 
     def __init__(self, install=INSTALL):
-        if not os.path.isfile(os.path.join(install, "lua51.dll")):
-            raise PobError("Path of Building not found in " + install)
+        need(install)
         self.install = install
         forget()
         os.environ["PATH"] = install + os.pathsep + os.environ["PATH"]

@@ -7,9 +7,10 @@ Usage: python -m poe2.items.collect_items [--out FILE] [--new] [--minutes N]
 import argparse, ctypes, os, time
 from ctypes import wintypes
 
+from poe2.core import config
 from poe2.items.items import SEPARATOR, is_item, parse, read_items
 
-DEFAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "stash_items.txt")
+DEFAULT = os.path.join(config.ROOT, "data", "stash_items.txt")
 user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
 user32.GetClipboardData.restype = wintypes.HANDLE
 kernel32.GlobalLock.restype = ctypes.c_void_p

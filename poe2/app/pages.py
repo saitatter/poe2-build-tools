@@ -1,14 +1,14 @@
 """The smaller pages: what to do, wealth, sales and settings."""
-import os, time
+import os, subprocess, time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget
 
 from poe2.app import dialogs
 from poe2.app.look import BAD, EDGE, GOLD, GOOD, button, card, label, with_orbs
 from poe2.app.session import Session
-from poe2.core import builds, config
+from poe2.core import builds, config, program
 from poe2.items import estimates, sold, stash, stash_jobs, stash_tab
 from poe2.items.stash_paint import COLOURS, MUTED
 
@@ -222,7 +222,8 @@ SETTINGS = (
                ("skills", "Skills", "The skills you deal damage with, separated by commas."),
                ("disabled_skills", "Skills to switch off", "Not counted when measuring."),
                ("planner", "Maxroll planner id", "The guide to compare with: the end of its address."),
-               ("guide_build", "Guide build", "The name the guide is saved under."))),
+               ("guide_build", "Guide build", "The name the guide is saved under."),
+               ("pob_dir", "Folder of Path of Building", "Leave it empty for the usual one. It is used from the next start of the app."))),
     ("UPGRADES", (("budgets", "Budgets", "In exalted, separated by commas: the best upgrade is shown for each."),
                   ("ehp_weight", "Weight of survival", "0.5 means that 2% more effective life counts as 1% more damage."))),
     ("PRICING", (("min_sell", "Worth listing from", "In exalted. Cheaper items are called little value."),
@@ -233,6 +234,15 @@ SETTINGS = (
     ("TRADE SITE", (("trade_login", "Search with the login of Path of Building", "A refusal of the site may then count against your account."),)))
 NUMBERS = ("max_cost", "min_sell")
 SWITCHES = ("craft", "price_after_collecting", "reuse_history", "trade_login")
+
+
+def assistant():
+    """The command that adds the MCP server to Claude Code, for whatever folder that is started in."""
+    known = {} if program.FROZEN else {"PYTHONPATH": program.FILES}  # else the source is found only from its own folder
+    if os.environ.get("POE2_TOOLS_HOME"):
+        known["POE2_TOOLS_HOME"] = config.ROOT
+    return subprocess.list2cmdline(["claude", "mcp", "add", "--scope", "user", "pob"] + [part for pair in known.items() for part in ("--env", "%s=%s" % pair)]
+                                   + ["--"] + program.command("poe2.server.pob_mcp"))
 
 
 class Settings:
@@ -270,6 +280,14 @@ class Settings:
                 group.addWidget(self.models)
                 group.addWidget(self.estimates, 0, Qt.AlignmentFlag.AlignLeft)
             rows.addWidget(box)
+        box = card()
+        group = QVBoxLayout(box)
+        group.setContentsMargins(16, 12, 16, 14)
+        group.addWidget(label("AI ASSISTANT", "head"))
+        group.addWidget(label("The same tools for Claude Code and other MCP clients, so that you can ask what to buy, craft or sell. The app does not need it.", "quiet", wrap=True))
+        group.addWidget(button("Copy the command for Claude Code", "copy", "Copies one line. Paste it in a terminal once; it adds the tools under the name pob.",
+                               lambda: (QGuiApplication.clipboard().setText(assistant()), self.said.setText("Copied: " + assistant()))), 0, Qt.AlignmentFlag.AlignLeft)
+        rows.addWidget(box)
         rows.addStretch(1)
         below = QHBoxLayout()
         self.said = label("")

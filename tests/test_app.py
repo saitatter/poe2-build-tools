@@ -1,5 +1,6 @@
 """Offline tests of the app, with windows that are never on the screen; needs PyQt6, numpy, scipy and Pillow. Usage: python test_app.py"""
 import json, os, subprocess, sys, tempfile, time, traceback, types
+from unittest import mock
 
 from PIL import Image
 
@@ -41,6 +42,7 @@ from PyQt6.QtWidgets import QTabBar, QPushButton
 
 from poe2.app import card, pages, plate, session, stash as page_module, stash_work, window as w
 from poe2.app.expedition import ExpeditionPage
+from poe2.core import program
 
 app = w.make_app()
 
@@ -95,7 +97,6 @@ with tempfile.TemporaryDirectory() as folder:
     check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
     unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
     check("every button says what it does", not unexplained)
-    from unittest import mock
     from PyQt6.QtGui import QPixmap
     drawn, shown = plate.Plate(), {"title": "Woe Mitts, Runeforged Bracers", "rarity": "Rare", "class": "Gloves", "ilvl": 60}
     asked = []
@@ -318,8 +319,16 @@ with tempfile.TemporaryDirectory() as folder:
     beside.end(True, "stopped at Tab 1")
     page.follow()
     check("its end is told", "stopped at Tab 1" in page.bar.words and page.actions["price"].isEnabled() and not problems)
-    check("programs get a Python with a console, the window one without", os.path.basename(jobs.python()).lower() != "pythonw.exe"
-          and (os.name != "nt" or os.path.basename(jobs.python(window=True)).lower() == "pythonw.exe"))
+    check("the command for Claude Code names the server", pages.assistant().startswith("claude mcp add --scope user pob --env PYTHONPATH=")
+          and pages.assistant().endswith("-m poe2.server.pob_mcp"))
+    with mock.patch.object(w.pob_engine, "installed", lambda: False):
+        window.go("sales")
+        check("without Path of Building every page says so", not window.without.isHidden())
+    with mock.patch.object(w.pob_engine, "installed", lambda: True):
+        window.go("stash")
+        check("and no more once it is there", window.without.isHidden())
+    check("programs get a Python with a console, the window one without", os.path.basename(program.python()).lower() != "pythonw.exe"
+          and (os.name != "nt" or os.path.basename(program.python(window=True)).lower() == "pythonw.exe"))
 
     # the other pages
     jobs._write(stash_tab.left_file(page.base), {"items": [{"title": "Sold Loop, Ruby Ring", "text": RING.replace("Dire", "Sold"), "tab": "public 19", "asked": 30.0, "time": 0}]})

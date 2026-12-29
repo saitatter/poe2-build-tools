@@ -3,6 +3,7 @@
 | Module | What it does |
 |---|---|
 | `config.py` | settings from `config.json`: league, character, build, skills, budgets |
+| `program.py` | where the files are and how programs start each other, from the source and from the package |
 | `builds.py` | finds, reads and combines saved PoB builds |
 | `pob_engine.py` | loads the installed Path of Building without a window and runs scripts from `poe2/lua` |
 | `pob_worker.py` | the same engine in a program of its own, which ends while there is nothing to calculate |

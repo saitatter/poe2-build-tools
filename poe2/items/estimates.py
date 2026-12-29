@@ -10,7 +10,7 @@ Everything is in data/stashsage, with a Python environment of its own; delete th
 """
 import argparse, hashlib, io, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, zipfile
 
-from poe2.core import cli, config
+from poe2.core import cli, config, program as programs
 from poe2.items.items import read_items
 
 HOME = os.path.join(config.ROOT, "data", "stashsage")
@@ -90,7 +90,7 @@ def _download(url):
 
 def _python():
     """The command of a Python that the packages exist for; the project itself also runs on older ones."""
-    found = [[sys.executable]] if "%d.%d" % sys.version_info[:2] in PYTHONS else []
+    found = [[sys.executable]] if "%d.%d" % sys.version_info[:2] in PYTHONS and not programs.FROZEN else []
     found += [["py", "-" + version] for version in PYTHONS] if os.name == "nt" else [["python" + version] for version in PYTHONS]
     for command in found:
         try:

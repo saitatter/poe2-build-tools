@@ -6,7 +6,7 @@ What it does is on the board (stash_jobs.Board, data/stash_job.json), where the 
 """
 import argparse, os, subprocess, sys, time
 
-from poe2.core import config
+from poe2.core import config, program
 from poe2.items import stash_jobs, stash_tab, triage
 from poe2.items.stash_jobs import Board, Job, Progress, imported_words
 
@@ -49,7 +49,7 @@ def start(kind, names=(), by="an agent", base=triage.OPEN):
     board = Board(by, kind, steps)  # on the board before it runs, so that a second start is refused
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        subprocess.Popen([stash_jobs.python(), "-m", "poe2.items.stash_run", kind] + names + ["--base", base, "--by", by, "--id", board.state["id"]], cwd=config.ROOT,
+        subprocess.Popen(program.command("poe2.items.stash_run", kind, *names, "--base", base, "--by", by, "--id", board.state["id"]), cwd=config.ROOT,
                          creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     except OSError:
         board.end(True, "it could not be started")

@@ -5,22 +5,21 @@ Worker starts the engine for a question, about 2 seconds, and ends it with rest(
 """
 import os, pickle, subprocess, sys
 
-from poe2.core import config
-from poe2.core.pob_engine import INSTALL, Engine, PobError
+from poe2.core import config, program
+from poe2.core.pob_engine import INSTALL, Engine, PobError, need
 
 LONG = 20  # seconds of waiting from which it pays to start the engine again afterwards
 
 
 class Worker:
     def __init__(self, install=INSTALL):
-        if not os.path.isfile(os.path.join(install, "lua51.dll")):  # said at once, as Engine does
-            raise PobError("Path of Building not found in " + install)
+        need(install)  # said at once, as Engine does
         self.process = None
 
     def run(self, script, xml, args=None):
         if not self.process or self.process.poll() is not None:
             self.rest()
-            self.process = subprocess.Popen([sys.executable, "-m", "poe2.core.pob_worker"], cwd=config.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.process = subprocess.Popen(program.command("poe2.core.pob_worker"), cwd=config.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             pickle.dump((script, xml, args), self.process.stdin)

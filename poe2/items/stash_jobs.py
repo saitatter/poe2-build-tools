@@ -2,9 +2,9 @@
 
 Every job is one of the command line programs in a process of its own, so nothing here needs an AI agent.
 """
-import json, os, queue, subprocess, sys, threading, time
+import json, os, queue, subprocess, threading, time
 
-from poe2.core import config
+from poe2.core import config, pob_engine, program
 from poe2.items.items import parse
 from poe2.items.triage import PROGRESS
 from poe2.trade import rules, sales
@@ -70,6 +70,8 @@ def save_settings(changed, chosen):
             value = value.strip()
             if not value and key in ("league", "character", "build"):
                 raise ValueError("%s cannot be empty" % key)
+            if key == "pob_dir" and value and not pob_engine.installed(value):
+                raise ValueError("there is no Path of Building in " + value)
         values[key] = value
     for key, value in chosen.items():
         kept[key] = number(key, value) if key in ("max_cost", "min_sell") else bool(value)
@@ -119,22 +121,13 @@ def import_command():
     return ["poe2.character.pob_sync"]
 
 
-def python(window=False):
-    """The Python to start a program with. The app runs in pythonw, which has no console; its programs need the one with a (hidden) console,
-    or everything they start in turn would open a console window of its own."""
-    folder, name = os.path.split(sys.executable)
-    other = {"pythonw.exe": "python.exe"} if not window else {"python.exe": "pythonw.exe"}
-    path = os.path.join(folder, other.get(name.lower(), name))
-    return path if os.path.exists(path) else sys.executable
-
-
 class Job:
     """One program. events(): what it has reported since the last call; over: it has ended."""
 
     def __init__(self, kind, command):
         self.kind, self.over, self.failed, self.text = kind, False, False, ""
         self.waiting = queue.Queue()
-        self.process = subprocess.Popen([python(), "-u", "-m"] + command, cwd=config.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen(program.command(*command, live=True), cwd=config.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -411,7 +404,7 @@ class Progress:
     def words(self, now=None):
         now = now or time.time()
         if self.phase != "pricing":
-            text = {"public": "reading your public tabs on the trade site", "pictures": "fetching the pictures of the items"}.get(self.phase, self.phase)
+            text = {"listing": "finding your public items on the trade site", "public": "reading your public tabs on the trade site", "pictures": "fetching the pictures of the items"}.get(self.phase, self.phase)
             text += ": %d of %d" % (self.done, self.total) if self.total else ""
             text += " | waiting for the trade site limit: %s" % clock(self.until - now) if self.until > now else ""
             return "%s | %s so far" % (text, clock(now - self.began))

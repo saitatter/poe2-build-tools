@@ -8,7 +8,7 @@ It makes no trade search: run find_upgrades for the slots first, their results c
 import argparse, concurrent.futures, json, os, subprocess, sys, time
 
 from poe2.character import augments, gems, instills, passives, polish, sockets
-from poe2.core import builds, cli, config
+from poe2.core import program, builds, cli, config
 from poe2.core.measure import UPTIME, after_hit, average, change, combined, gains, legend, percent, problems, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
 from poe2.crafting import worn
@@ -101,7 +101,7 @@ def parts(path, known, budget, asked):
     job = json.dumps({"path": path, "known": known, "budget": budget, "asked": asked})
 
     def one(name):
-        done = subprocess.run([sys.executable, "-m", "poe2.character.what_next", "--part", name], input=job, capture_output=True,
+        done = subprocess.run(program.command("poe2.character.what_next", "--part", name), input=job, capture_output=True,
                               encoding="utf-8", cwd=config.ROOT, timeout=600)
         if done.returncode:
             raise ValueError("%s: %s" % (name, (done.stderr or done.stdout).strip().split("\n")[-1]))

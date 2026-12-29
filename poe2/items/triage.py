@@ -16,6 +16,7 @@ from poe2.trade.history import History
 from poe2.trade.uses import Uses
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
 from poe2.core.measure import text_file
+from poe2.core.pob_engine import installed
 from poe2.core.pob_worker import Worker
 
 ROOT = config.ROOT
@@ -436,9 +437,16 @@ def main():
         texts = read_items(os.path.abspath(args.file))
     if not texts:
         sys.exit("no items in " + args.file)
-    engine = xml = None
-    if not args.no_upgrades:
-        xml, engine = builds.load(args.build), Worker()
+    engine, xml, plan = None, None, args.plan
+    if not args.no_upgrades and not installed():  # prices need only the trade site
+        print("Path of Building is not installed: upgrades and crafting plans are left out", flush=True)
+        plan = None
+    elif not args.no_upgrades:
+        try:
+            xml, engine = builds.load(args.build), Worker()
+        except (ValueError, OSError) as error:  # as on the first start, before a build is chosen
+            print("upgrades and crafting plans are left out: %s" % error, flush=True)
+            plan = None
     market, report = Market(), None
     if args.progress:
         def report(event):
@@ -450,7 +458,7 @@ def main():
             if seconds > 3:
                 report({"phase": "limit", "wait": seconds})
         market.on_wait = on_wait
-    cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=args.plan, progress=report,
+    cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=plan, progress=report,
                           reuse=not args.no_history, details_file=details))
 
 if __name__ == "__main__":

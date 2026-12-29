@@ -4,10 +4,10 @@ rebuild_guide writes a build (in PoB's Builds folder, never over a file unless o
 triage_items writes its report (not for items passed as text) and a price cache in data/. Network: rebuild_guide reads the
 public Maxroll planner data, triage_items and the searches read the trade site (and poe.ninja for currency).
 """
-import os, shutil, subprocess, sys, tempfile, time
+import os, shutil, subprocess, tempfile, time
 import xml.etree.ElementTree as ET
 
-from poe2.core import builds, config, pob_engine
+from poe2.core import builds, config, pob_engine, program
 from poe2.core.builds import build_path
 from poe2.trade.kinds import KINDS
 
@@ -104,8 +104,7 @@ def rebuild_guide(arguments):
                                                    headers={"User-Agent": "build-converter"})
         with converter.urllib.request.urlopen(request, timeout=30) as response, open(saved_planner, "wb") as f:
             f.write(response.read())
-        done = subprocess.run([sys.executable, "-m", "poe2.character.build_to_pob", "--planner", saved_planner,
-                               "--out", raw], capture_output=True, encoding="utf-8", errors="replace",
+        done = subprocess.run(program.command("poe2.character.build_to_pob", "--planner", saved_planner, "--out", raw), capture_output=True, encoding="utf-8", errors="replace",
                               stdin=subprocess.DEVNULL, timeout=120, cwd=ROOT)
         if done.returncode:
             raise ValueError(done.stderr or done.stdout)
@@ -349,8 +348,8 @@ def what_next(arguments):
 
 def import_character(arguments):
     name = arguments.get("build") or DEFAULT_BUILD
-    done = subprocess.run([sys.executable, "-m", "poe2.character.pob_sync", "--build", name,
-                           "--character", arguments.get("character") or config.CHARACTER], capture_output=True,
+    done = subprocess.run(program.command("poe2.character.pob_sync", "--build", name, "--character",
+                                          arguments.get("character") or config.CHARACTER), capture_output=True,
                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=180, cwd=ROOT)
     if done.returncode:
         raise ValueError(done.stderr or done.stdout)

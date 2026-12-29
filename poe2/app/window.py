@@ -4,18 +4,19 @@ Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings
 FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed, and nothing is sent
 to the game: the program reads what you copied and where your mouse is. A second start brings the open window to the front.
 """
-import argparse, getpass, json, os, sys, time, traceback
+import argparse, getpass, json, os, sys, time, traceback, zlib
 
-from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt
-from PyQt6.QtGui import QColor, QGuiApplication, QPalette
+from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt, QUrl
+from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPalette
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app import look, TITLE
-from poe2.app.look import FIELD, GOLD, MUTED, PANEL, TEXT, Bar, button, icon, label
+from poe2.app.look import FIELD, MUTED, PANEL, TEXT, Bar, button, icon, label
 from poe2.app.pages import Sales, Settings, ToDo, Wealth
 from poe2.app.stash import StashPage
-from poe2.core import config
+from poe2.app.shortcut import ICON
+from poe2.core import config, pob_engine
 from poe2.items import stash_icons, stash_jobs
 from poe2.items.triage import DETAILS, OPEN
 
@@ -76,7 +77,12 @@ class Window(QMainWindow):
             self.menu[name] = made
         across.addWidget(self.side)
         self.stack = QStackedWidget()
-        across.addWidget(self.stack, 1)
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        self.without = self.without_pob()
+        right.addWidget(self.without)
+        right.addWidget(self.stack, 1)
+        across.addLayout(right, 1)
         self.stash = StashPage(path, image, details_file, self.told)
         self.pages = {"stash": self.stash, "todo": ToDo(self.stash, self.go), "wealth": Wealth(self.stash), "sales": Sales(self.stash), "settings": Settings(self.stash)}
         for page in self.pages.values():
@@ -91,6 +97,21 @@ class Window(QMainWindow):
         self.stash.changed = lambda: self.page not in ("stash", "expedition", "settings") and self.pages[self.page].fill()
         self.fold(False)
         self.go("stash")
+
+    def without_pob(self):
+        """The line above every page while Path of Building is not installed."""
+        line = QWidget()
+        line.setObjectName("side")
+        line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        across = QHBoxLayout(line)
+        across.setContentsMargins(16, 8, 12, 8)
+        across.addWidget(label("Path of Building (PoE2) was not found. Prices, sales and the Expedition planner work without it; upgrades, crafting plans, "
+                               "tiers and the pictures on item cards need it.", "quiet", wrap=True), 1)
+        across.addWidget(button("Get Path of Building", "import", "Opens the page of its newest version in your browser. Install it, and this line goes away.",
+                                lambda: QDesktopServices.openUrl(QUrl(pob_engine.DOWNLOAD)), main=True))
+        across.addWidget(button("It is in another folder", "settings", "Opens the Settings, where its folder can be named.", lambda: self.go("settings")))
+        line.setVisible(not pob_engine.installed())
+        return line
 
     def fold(self, narrow):
         self.narrow = narrow
@@ -121,6 +142,7 @@ class Window(QMainWindow):
                 return self.statusBar().showMessage("The Expedition planner needs more packages: python -m pip install numpy scipy pillow   (%s)" % error, 15000)
             self.add_expedition(ExpeditionPage())
         self.page = name
+        self.without.setVisible(not pob_engine.installed())
         for other, made in self.menu.items():
             made.setChecked(other == name)
         page = self.pages[name]
@@ -184,7 +206,8 @@ def on_screen(x, y, width, height):
 
 # -- one window, however often it is started
 def server_name():
-    return "poe2-tools-" + getpass.getuser()
+    """One window for each folder with settings: an installed app beside the source is another one."""
+    return "poe2-tools-%s-%08x" % (getpass.getuser(), zlib.crc32(os.path.normcase(config.ROOT).encode("utf-8")))
 
 
 def show_open(page, file, name=None):
@@ -244,7 +267,7 @@ def make_app():
     app.setPalette(colours)
     look.game_font()  # the style names it
     app.setStyleSheet(look.style(app.primaryScreen().availableGeometry().height()))
-    app.setWindowIcon(icon("stash", GOLD))
+    app.setWindowIcon(QIcon(ICON))
     return app
 
 

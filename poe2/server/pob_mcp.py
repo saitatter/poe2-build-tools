@@ -12,7 +12,7 @@ PACKAGE = os.path.dirname(os.path.abspath(poe2.__file__))
 
 def newest():
     """When the Python files of the package last changed."""
-    return max(os.path.getmtime(os.path.join(folder, name)) for folder, _, names in os.walk(PACKAGE) for name in names if name.endswith(".py"))
+    return max((os.path.getmtime(os.path.join(folder, name)) for folder, _, names in os.walk(PACKAGE) for name in names if name.endswith(".py")), default=0)
 
 
 class Code:

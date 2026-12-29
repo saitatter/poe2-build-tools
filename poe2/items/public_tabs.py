@@ -98,7 +98,7 @@ def listings(market, account, say=lambda event: None, seen=None, got=lambda entr
         result = patient(lambda: market._get(url, {"query": query, "sort": {order[0]: order[1]}}, policy="search"))
         ids.update(dict.fromkeys(result.get("result", [])))
         last = result.get("id") or last
-        say({"phase": "public", "done": 0, "total": max(total, result.get("total", 0))})
+        say({"phase": "listing", "done": len(ids), "total": max(total, result.get("total", 0))})
         return result.get("total", 0), len(result.get("result", []))
 
     def narrow(low, high):

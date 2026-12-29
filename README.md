@@ -13,7 +13,7 @@
   <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
-  <img src="https://img.shields.io/badge/MCP-37%20tools-b45309" alt="MCP server with 37 tools">
+  <img src="https://img.shields.io/badge/MCP-38%20tools-b45309" alt="MCP server with 38 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -71,7 +71,7 @@ Affinities grow with every worn item that has a matching modifier. `affinity_val
 </p>
 
 ### Price your stash
-Install the packages of the app once with `python -m pip install PyQt6 pillow numpy scipy`, then run `poe2-tools.bat`. On its **Stash** page press
+Open the app (see [Quick Start](#quick-start)). On its **Stash** page press
 **Import public tabs**, or **Collect a tab** and in the game PrintScreen once with the stash open, then Ctrl+C on each item. The window shows
 the tab with a price on every item; point at one for how sure the price is, whether crafting on it first pays and what it lacks for a better paid
 combination. The program sends nothing to the game: it reads what you copied and where your mouse is.
@@ -97,7 +97,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Right click on an item | everything you can do with it, in groups; what is salvaged, disenchanted or sold leaves the tab and can be brought back |
 | Right click on an empty place | the tab and the pricing options |
 | Listed, Sold, Withdrawn | records what happened to an item; rules are learned from what sold |
-| Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page; needs `python -m pip install PyQt6-WebEngine` |
+| Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page |
 | Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
 | Get price models (Settings) | optional: [StashSage](https://github.com/rheinze08/StashSage) models that say which items to search first; needs Python 3.11 to 3.13 beside this one and 550 MB |
@@ -115,7 +115,7 @@ filter ranks high.
 are not searched. Every fifth of those is still searched, so an expensive one ends the shortcut, and none of them is advised to be destroyed.
 
 ### Plan an Expedition
-Take a screenshot with the map overlay open and copy it, then run `expedition.bat`, or press **Copied screenshot** on the Expedition page of the app. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
+Take a screenshot with the map overlay open and copy it, then press **Copied screenshot** on the Expedition page of the app. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
 
 <p align="center">
   <img src="docs/screenshots/expedition-auto.jpg" alt="An Expedition map before and after planning: icons framed by kind and a numbered chain of 15 explosives" width="100%">
@@ -148,7 +148,7 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 - Optional: items in the letters of the game. Download Fontin (TrueType) from [its author](https://www.exljbris.com/fontin.html) and put
   `Fontin-SmallCaps.ttf` in `data/fonts`. It is free to use, but may not be passed on, so it is not in this repository.
   The frames of the items are read from your Path of Building folder and are not in this repository either.
-- It needs four packages: `python -m pip install PyQt6 pillow numpy scipy`. The icons are downloaded once from poe2db.tw.
+- The icons are downloaded once from poe2db.tw.
 - **Calibrate once.** The placement range and blast size are estimates. Place one explosive as far from the detonator as the game allows, take a
   screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.
 - The golden chest looks different in the game than in the downloaded icons. Show it once:
@@ -180,18 +180,35 @@ The tools are an MCP server, so you ask in plain words and the assistant picks t
 
 ## Quick Start
 
-You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
+You need Windows. [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) is needed for everything
+that is measured on your character.
 
-1. Copy `config.example.json` to `config.json` and set your league, character, build, skills and budgets (in exalted).
-2. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from `config.json`.
+**The app, with everything it needs** (no Python):
+
+1. Get the installer from the [releases](https://github.com/saitatter/poe2-build-tools/releases), or the portable zip, which keeps its data in its own
+   folder. The programs are not signed, so Windows may ask before the first start.
+2. Open **PoE2 Tools** and fill in the **Settings**: league, account, character, build, skills.
+3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
+4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
+   `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `_internal/skills`.
+
+**From the source** (Python 3.8 or newer):
+
+1. `python -m pip install -r requirements.txt` for the app. The MCP server needs no packages.
+2. `python -m poe2.app.shortcut` puts **PoE2 Tools** on your desktop; it opens without a console. `poe2-tools.bat` works too.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
-4. Ask it to import your character, then ask what to improve.
+
+| Without Path of Building | |
+|---|---|
+| works | the app: importing and collecting tabs, prices, to do list, wealth, sales, the Expedition planner |
+| does not | upgrades, crafting plans, builds and most MCP tools; they say what is missing. Item cards have no tiers and a plain frame |
 
 <details>
 <summary><strong>Optional settings</strong></summary>
 
 - **Compare with a Maxroll guide:** export its `.build` files into `builds/` and set `planner`.
-- **Another Path of Building folder:** set the environment variable `POB_DIR`.
+- **Another Path of Building folder:** name it in the Settings (`pob_dir` in `config.json`), or set the environment variable `POB_DIR`.
+- **Another folder for settings and data:** set `POE2_TOOLS_HOME`. An installed app uses `%LOCALAPPDATA%\PoE2 Tools`, the source its own folder.
 - **Search with your login:** set `"trade_login": true`. Without a login the trade site refuses searches by total value, so
   `find_upgrades` makes several searches by single modifiers. With it, one per price limit is enough. Path of Building's own code sends
   them with the token in its settings; the token is not printed or stored elsewhere. The searches are then made as your account, so a
@@ -251,7 +268,7 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `price_item` | what people ask for an item like yours |
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
-| `stash_map` | opens the app on its stash page (`poe2-tools.bat`, usable on its own): prices, buttons to collect, price and import, sales marks and settings |
+| `stash_map` | opens the app on its stash page (usable on its own): prices, buttons to collect, price and import, sales marks and settings |
 | `stash` | your stash tabs without the window: what is unlisted or priced wrong, details of an item, marks, and pricing or importing in the background |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant; with `plan` one table that also says what to craft on first |
 | `sales` | what you listed, what it sold for and the share of the asking price you really get |
@@ -312,7 +329,7 @@ python -m poe2.trade.search_item --prices "regal orb"
 - `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
 - `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
 - For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
-- Or run `stash-map.bat` to collect a tab by hand and see the prices on its picture (`pip install PyQt6 pillow numpy scipy`).
+- Or press **Collect a tab** in the app and see the prices on its picture.
 
 </details>
 

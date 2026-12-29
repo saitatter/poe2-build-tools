@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Features
+- An installer and a portable zip with the app, the MCP server and all they need; no Python. Settings has the command that adds the tools to Claude Code.
+- The app opens without a console: `python -m poe2.app.shortcut` puts it on the desktop. `stash-map.bat` and `expedition.bat` are gone; `poe2-tools.bat expedition` opens that page.
+- Without Path of Building the app says so, links to it and lets you name its folder; pricing goes on without upgrades and crafting plans.
+- The first start makes `config.json` by itself.
 - Tabs of the stash can be dragged into another order and taken away with their "x". A right click on the tabs brings the last one back.
 - Items are written in the font of the game when `data/fonts` has it (free, see the README).
 - The card of an item is drawn like the one of the game: its frame, colours, underlined words, bands for fractured and desecrated modifiers,
@@ -126,6 +130,8 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- Pricing no longer fails altogether when Path of Building or the chosen build is missing.
+- An import says how many of your items it has found while it still searches, instead of "0 of 277" for minutes.
 - Importing the public tabs marks which modifiers are fractured, desecrated or crafted, so that crafting advice does not count on changing them.
 - Pricing gives the memory of Path of Building back while it waits for the trade site: 670 MB or more before.
 - Pricing no longer spends most of its requests on the currency exchange, which answers only with a login now: a refused price is
@@ -191,6 +197,7 @@
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors
+- The stash page is split by subject, programs are started from one place, and `python tests/run.py` runs the offline tests together.
 - The windows are in `poe2/app` and use PyQt6 instead of tkinter; `python -m poe2.items.stash_map` is now `python -m poe2.app stash`.
 - What the stash window knows and what it draws are modules of their own, apart from the window.
 - The stash scanner that moved the mouse and pressed Ctrl+C is gone: GGG allows one action per key press. No tool sends input to the game.
@@ -199,6 +206,10 @@
 - Lua scripts and tests have their own folders.
 - The tool definitions are apart from the MCP protocol.
 - Build loading, scoring and command line handling are shared by all programs.
+
+### CI & Build
+- Every change of the app is built, started and installed on GitHub. A release has the installer, the portable zip and their checksums, and
+  keeps the notes written here instead of a list of commits.
 
 ### Docs
 - The skill says what to check before advising on an item, with dated notes on Mirage Deadeye, Electrocuting Arrow and the Vaal Orb.
