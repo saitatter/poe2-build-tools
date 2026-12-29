@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- The stash window has filters for what to salvage and what to disenchant.
 - Listed for and Sold for ask for a number and an orb from a list, filled in with the estimate.
 - `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the
   price is, whether and how to craft on it for profit, and what it lacks for better paid combinations.

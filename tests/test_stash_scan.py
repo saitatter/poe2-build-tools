@@ -229,6 +229,9 @@ with tempfile.TemporaryDirectory() as folder:
         window.read()
         window.choose("All")
 
+        sorts = {v: [name for name, _ in m.GROUPS[1:-1] if m.in_group({"verdict": v}, name)] for v in m.SAYS}
+        check("what to salvage and what to disenchant have groups of their own, and every verdict has one group",
+              sorts["SALVAGE"] == ["Salvage"] and sorts["DISENCHANT"] == ["Disenchant"] and all(len(names) == 1 for names in sorts.values()))
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 
         window.choose("All")
