@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- A stash tab that was taken away comes back also after the folder of the program was moved or renamed.
+
 ## v0.1.0 (2026-12-29)
 
 ### Features

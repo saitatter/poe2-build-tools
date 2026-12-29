@@ -327,6 +327,10 @@ def restore_tab(path):
     # older versions named the documents among the files, which they were
     documents = dict(kept.get("documents", {}), **{n[:-5]: p[:-5] for n, p in kept["files"].items() if n.endswith(".json")})
     files = {n: p for n, p in kept["files"].items() if not n.endswith(".json")}
+    # it goes back to where the data are now: the folder of the program may have been moved since
+    here = os.path.dirname(path)
+    place = lambda p: os.path.join(here, *([] if os.path.basename(os.path.dirname(p)) != "tabs" else ["tabs"]), os.path.basename(p))
+    files, documents = ({n: place(p) for n, p in some.items()} for some in (files, documents))
     if any(map(os.path.exists, files.values())) or any(map(store.exists, documents.values())):
         raise ValueError("there is a tab \"%s\" again already" % kept["name"])
     _move_all([(os.path.join(folder, n), p) for n, p in files.items()], [(os.path.join(folder, n), p) for n, p in documents.items()], os.path.join(folder, "tab"), None)

@@ -110,6 +110,19 @@ with tempfile.TemporaryDirectory() as folder:
     stash_jobs.new_tab(base, "public 2")
     check("and does not write over a new one of its name", "again already" in error_of(lambda: stash_jobs.restore_tab(base)))
 
+    with tempfile.TemporaryDirectory() as gone:  # the program was in this folder when the tabs were taken away
+        for number, name, place in (("1", "Tab 1", ()), ("2", "public 9", ("tabs",))):
+            stem = {"Tab 1": "stash_open"}.get(name, name)
+            write(folder, "moved/removed_tabs/%s/%s.txt" % (number, stem), "")
+            store.save(inside("moved", "removed_tabs", number, stem + ".icons"), {"0,0": name})
+            store.save(inside("moved", "removed_tabs", number, "tab"), {"name": name, "files": {stem + ".txt": os.path.join(gone, *place, stem + ".txt")},
+                                                                        "documents": {stem + ".icons": os.path.join(gone, *place, stem + ".icons")}})
+        os.makedirs(inside("moved", "tabs"))
+        moved = inside("moved", "stash_open.txt")
+        check("tabs come back where the data are now, after the folder was moved", [stash_jobs.restore_tab(moved), stash_jobs.restore_tab(moved)] == ["public 9", "Tab 1"]
+              and os.path.exists(moved) and os.path.exists(inside("moved", "tabs", "public 9.txt")) and not os.listdir(gone)
+              and store.load(inside("moved", "tabs", "public 9.icons")) == {"0,0": "public 9"} and store.load(inside("moved", "stash_open.icons")) == {"0,0": "Tab 1"})
+
     db = sqlite3.connect(inside(store.NAME))
     db.execute("PRAGMA user_version = 99")
     db.close()
