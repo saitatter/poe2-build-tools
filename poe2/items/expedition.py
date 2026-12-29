@@ -9,14 +9,14 @@ Usage: python -m poe2.items.expedition --window [screenshot.png]   (mark places 
        python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"   (an icon that is not recognised)
        python -m poe2.items.expedition screenshot.png --calibrate   (one explosive placed as far from the detonator as possible)
 """
-import argparse, json, os, sys, urllib.request
+import argparse, os, sys, urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import fft, ndimage
 
-from poe2.core import config
+from poe2.core import config, store
 
 FOLDER = os.path.join(config.ROOT, "data", "expedition")
 SOURCE = "https://cdn.poe2db.tw/image/Art/2DArt/minimap/player/%s.webp"
@@ -443,11 +443,7 @@ def parse_values(text):
 
 
 def saved_scale():
-    try:
-        with open(os.path.join(FOLDER, "scale.json"), encoding="utf-8") as f:
-            return float(json.load(f)["scale"])
-    except (OSError, ValueError, KeyError):
-        return None
+    return store.load(os.path.join(FOLDER, "scale")).get("scale")
 
 
 def main():
@@ -497,8 +493,7 @@ def main():
         if len(placed) != 1:
             sys.exit("Calibration needs exactly one placed explosive on the overlay, found %d." % len(placed))
         scale = float(apart([start], placed)[0, 0]) / (RANGE * (1 + args.range_bonus / 100))
-        with open(os.path.join(FOLDER, "scale.json"), "w", encoding="utf-8") as f:
-            json.dump({"scale": scale}, f)
+        store.save(os.path.join(FOLDER, "scale"), {"scale": scale})
         print("Saved: %.2f overlay pixels per unit (the estimate was %.2f). Keep the same map zoom." % (scale, SCALE))
         return
     targets = [f[:3] for f in found if f[0] not in MARKERS]

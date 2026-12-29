@@ -5,9 +5,9 @@ Usage: python -m poe2.trade.best_set BUDGET [--slots ring,belt,boots] [--hours 4
 Makes no trade search: run find_upgrades for the slots first. Every listing is measured alone, sets are put together from those numbers
 within the budget, and the promising ones are measured as a whole in PoB. Read-only: it gives links, the user buys.
 """
-import argparse, math, os, time
+import argparse, math, time
 
-from poe2.core import builds, cli, config
+from poe2.core import builds, cli, config, store
 from poe2.core.measure import cautions, combined, gains, measure, problems, tables, text_file
 from poe2.core.pob_engine import Engine
 from poe2.trade.find_upgrades import saved_file, variants, worn_runes
@@ -33,7 +33,7 @@ def saved_listings(market, names, hours, now=None):
         if not listings or saved.get("league") != market.league:
             notes.append("%s: no saved search" % name)
             continue
-        age = (now - os.path.getmtime(saved_file(name))) / 3600
+        age = (now - store.stamp(saved_file(name))) / 3600
         if age > hours:
             notes.append("%s: the search is %.0f h old, left out" % (name, age))
             continue
@@ -197,7 +197,7 @@ def report(engine, xml, market, best, old, new, texts, budget, notes):
 
 
 def value(engine, xml, market, budget, names=None, hours=HOURS, damage_first=False):
-    names = names or [n for n in KINDS if n not in FLASKS and os.path.exists(saved_file(n))]
+    names = names or [n for n in KINDS if n not in FLASKS and store.exists(saved_file(n))]
     unknown = [n for n in names if n not in KINDS or n in FLASKS]
     if unknown:
         raise ValueError("unknown slot %s: use %s" % (", ".join(unknown), ", ".join(n for n in KINDS if n not in FLASKS)))

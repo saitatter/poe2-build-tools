@@ -544,7 +544,7 @@ TOOLS = {
                           "refresh": {"type": "integer", "description": "Most combination prices to ask for, default 4; 0 = saved ones only"},
                           "build": COMMON["build"]}, ["item"])),
     "sales": (sales, "The user's own listings and sales: what is open, what sold and for how much. sell_plan uses the real share of the asking "
-              "price once five sales are known. Items with a price note are added by triage_items, and the user marks items in the stash_map window. action=rules gives the rules learned from the sales and the data behind them: read it for patterns the greedy rules miss, and say how few sales they rest on. Writes only data/sales.json.",
+              "price once five sales are known. Items with a price note are added by triage_items, and the user marks items in the stash_map window. action=rules gives the rules learned from the sales and the data behind them: read it for patterns the greedy rules miss, and say how few sales they rest on. Writes only the ledger of the sales.",
               schema({"action": {"type": "string", "enum": ["list", "sold", "withdrawn", "rules"], "description": "default list"},
                       "item": text_property("Name of the listed item, for sold and withdrawn"),
                       "price": text_property("What it sold for, e.g. '2 chaos'; default: what it was listed for")})),

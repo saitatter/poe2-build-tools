@@ -5,6 +5,7 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.core import config, store
 from poe2.items import expedition as e, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
 from poe2.items.expedition_marks import Marks
 from poe2.items.items import read_items
@@ -76,13 +77,12 @@ with tempfile.TemporaryDirectory() as folder:
     sales.FILE, jobs.CONFIG, jobs.OPTIONS, jobs.BOARD = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json", "board.json"))
     copied = []
     stash_work.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
-    jobs._write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
+    config.write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
     scan, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan, "w", encoding="utf-8") as f:
         f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
-    jobs._write(prices, {"items": [KNOWN], "rates": RATES, "left": 3})
-    for path in (scan, prices):
-        os.utime(path, (time.time() - 60,) * 2)
+    store.save(prices, {"items": [KNOWN], "rates": RATES, "left": 3})
+    os.utime(scan, (time.time() - 60,) * 2)
     os.makedirs(os.path.join(folder, "icons"))
     for word in stash_icons.ORBS:
         Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(folder, "icons", word + ".png"))
@@ -214,8 +214,8 @@ with tempfile.TemporaryDirectory() as folder:
           and page.strip.tabData(page.strip.currentIndex()) == "Rings")
     page.strip.setCurrentIndex(1)
     check("a click on a tab opens it", page.tab == "Tab 1" and len(page.items) == 3)
-    store = stash_work.Market("Test")
-    store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+    shop = stash_work.Market("Test")
+    shop.divine, shop._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
     art = os.path.join(folder, "art.png")
     Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art)
     entry = {"listing": {"price": {"type": "~b/o", "amount": 2, "currency": "chaos"}, "stash": {"name": "19", "x": 10, "y": 0}},
@@ -224,7 +224,7 @@ with tempfile.TemporaryDirectory() as folder:
                           {"name": "Robust", "tier": "P5", "level": 24, "magnitudes": [{"min": "60", "max": "69"}]}]}], "icon": "https://web.poecdn.com/x.png"}}
     asked = []
     for _ in range(2):
-        public_tabs.save(store, page.base, [entry], {"Grim Gloves": "Gloves"}, get=lambda address: asked.append(address) or open(art, "rb").read())
+        public_tabs.save(shop, page.base, [entry], {"Grim Gloves": "Gloves"}, get=lambda address: asked.append(address) or open(art, "rb").read())
     page.fill_tabs()
     page.open_tab("public 19")
     check("a public tab opens with places, listed prices and pictures fetched once", len(asked) == 1 and tuple(page.items[0]["cell"]) == (0, 10, 2, 2)
@@ -331,7 +331,7 @@ with tempfile.TemporaryDirectory() as folder:
           and (os.name != "nt" or os.path.basename(program.python(window=True)).lower() == "pythonw.exe"))
 
     # the other pages
-    jobs._write(stash_tab.left_file(page.base), {"items": [{"title": "Sold Loop, Ruby Ring", "text": RING.replace("Dire", "Sold"), "tab": "public 19", "asked": 30.0, "time": 0}]})
+    store.save(stash_tab.left_file(page.base), {"items": [{"title": "Sold Loop, Ruby Ring", "text": RING.replace("Dire", "Sold"), "tab": "public 19", "asked": 30.0, "time": 0}]})
     window.menu["todo"].click()
     todo = window.pages["todo"]
     lines = len(todo.lines)
@@ -424,7 +424,7 @@ with tempfile.TemporaryDirectory() as folder:
     click(100, 200)
     planner.start()
     check("the plan takes a marked remnant", until(done, 30) and "important: 1 of 1" in planner.status and os.path.exists(planner.output))
-    check("the marks are saved and the bar is empty again", os.path.exists(planner.saved) and planner.bar.share == 0)
+    check("the marks are saved and the bar is empty again", store.exists(planner.saved) and planner.bar.share == 0)
     click(500, 200, Qt.MouseButton.RightButton)
     check("a right click means never blast it", planner.marks.forbid == [(500, 200)])
     planner.marks.start = None

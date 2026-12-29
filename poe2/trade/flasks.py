@@ -1,6 +1,5 @@
 """Flasks and charms for find_upgrades. PoB's DPS does not include them, so nothing is ranked: they are compared by what PoB reads
 from them (amount recovered, duration, charges and charges per use)."""
-import json
 
 from poe2.core.measure import text_file
 from poe2.trade.listings import item_link, mods, quality, search, summary
@@ -68,8 +67,9 @@ def report(engine, xml, market, kind, budgets, level, options, raw, replay=False
         write = staticmethod(lambda text: text.strip() and lines.append(text.strip()))
         flush = staticmethod(lambda: None)
     if replay:
-        with open(raw, encoding="utf-8") as f:
-            groups = json.load(f)["groups"]
+        groups = market._load(raw).get("groups")
+        if not groups:
+            raise ValueError("no saved listings for " + kind)
     else:
         only = {"require": options.get("require")}  # the base is already in the searches
         asked = restrict(queries(kind, level, budgets[-1], options.get("base")), only, market, KINDS[kind].item_class, wide=False)

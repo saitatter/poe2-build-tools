@@ -17,6 +17,7 @@ from poe2.app.stash_shown import Shown
 from poe2.app.stash_tabs import COLUMNS, Tabs
 from poe2.app.stash_work import Work
 from poe2.app.tab_view import TabView
+from poe2.core import store
 from poe2.items import stash_jobs, stash_tab
 from poe2.items.stash_grid import picture_beside
 from poe2.items.stash_paint import MUTED, tab_picture
@@ -41,7 +42,7 @@ class StashPage(Tabs, Work, Menu, Shown, QWidget):
         self.stamp, self.job, self.progress, self.board, self.outside = None, None, None, None, None  # outside: a job of stash_run beside the window
         self.message, self.plans, self.asking, self.written, self.imported = "", {}, None, None, None
         self.base, self.tab, self.files = path, "Tab 1", (path, details_file)  # the tab of the command line, and the file of its prices
-        self.wealth_file = os.path.join(os.path.dirname(path), "wealth.json")
+        self.wealth_file = os.path.join(os.path.dirname(path), "wealth")
         self.single, self.single_of, self.waiting_single, self.checking = None, None, None, False
         self.icon_folder, self.icons = os.path.join(os.path.dirname(path), "icons"), {}
         self.listing, self.sorted_by = False, ("price", True)
@@ -164,7 +165,6 @@ class StashPage(Tabs, Work, Menu, Shown, QWidget):
         self.views.addWidget(self.rows)
         left.addWidget(self.views, 1)
 
-        self.tiers = 0, {}  # when the file was written, {text of an item: the item as the site sent it}
         self.card = Card(self, (
             (("again", "Search", "again", False, "Asks the trade site for the price of this item again.", self.search_again),
               ("mods", "Compare by", "filter", False, "Choose which modifiers and lowest rolls a similar item must have, then search with those.", self.choose_mods),
@@ -197,8 +197,10 @@ class StashPage(Tabs, Work, Menu, Shown, QWidget):
         return [(name, path, prices or self.files[1]) for name, (path, prices) in stash_jobs.tabs(self.base).items()]
 
     def saved(self):
-        files = [p for _, path, prices in self.homes() for p in (path, prices, picture_beside(path))] + [stash_jobs.sales.FILE]  # an agent marks sales too
-        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in files]
+        """When what is shown last changed."""
+        files = [p for _, path, _ in self.homes() for p in (path, picture_beside(path))]
+        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in files] + [
+            store.stamp(p) for p in [prices for _, _, prices in self.homes()] + [stash_jobs.sales.FILE]]  # an agent marks sales too
 
     def read(self):
         try:

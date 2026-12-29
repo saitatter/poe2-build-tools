@@ -5,7 +5,7 @@ circle on empty ground marks the place itself. Right click an icon: no blast may
 The same click again takes a mark away. Shift + click: where the detonator is. Mouse wheel: zoom, middle button: move.
 The sliders make the lines, the numbers and the frames see-through; holding the space bar hides them all.
 """
-import hashlib, json, os, queue, threading
+import hashlib, os, queue, threading
 from concurrent.futures import ProcessPoolExecutor
 
 from PIL import Image, ImageGrab
@@ -14,6 +14,7 @@ from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app.look import BACK, BAD, GOLD, GOOD, Bar, button, explain, label, pixmap
+from poe2.core import store
 from poe2.items import expedition as e
 from poe2.items.expedition_marks import SHOWN, VIEW, Marks, look, marks_layer
 
@@ -255,7 +256,7 @@ class ExpeditionPage(QWidget):
         image, loaded = e.fit_height(image.convert("RGB")), self.loaded
         os.makedirs(self.folder, exist_ok=True)
         # the marks of the same screenshot come back
-        saved = os.path.join(self.folder, "marks %s.json" % hashlib.md5(image.tobytes()).hexdigest()[:12])
+        saved = os.path.join(self.folder, "marks %s" % hashlib.md5(image.tobytes()).hexdigest()[:12])
         self.show_map(image, None, saved)
         self.say("Reading the map...", "busy", 0.1)
         if self.pool is None:
@@ -266,10 +267,7 @@ class ExpeditionPage(QWidget):
                 for _ in range(4):
                     self.pool.submit(e.saved_scale)  # starts the processes while the icons are looked for
                 found = e.read(image)
-                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None), None
-                if os.path.exists(saved):
-                    with open(saved, encoding="utf-8") as f:
-                        state = json.load(f)
+                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None), store.load(saved)
                 sure = bool(state and state["start"])
                 if not sure:
                     marks.start, sure = e.detonator(image, found)
@@ -387,8 +385,7 @@ class ExpeditionPage(QWidget):
         self.chain = []
         self.canvas.stale()
         self.say("Marks changed: press Enter to plan." if self.marks.start else "Shift+click on the detonator.")
-        with open(self.saved, "w", encoding="utf-8") as f:
-            json.dump(self.marks.state(), f)
+        store.save(self.saved, self.marks.state())
 
     # -- the plan
     def start(self):
@@ -448,10 +445,9 @@ class ExpeditionPage(QWidget):
         self.run += 1
         self.loaded += 1
         self.clock.stop()
-        if self.shown != dict(SHOWN) or os.path.exists(VIEW):
+        if self.shown != dict(SHOWN) or store.exists(VIEW):
             try:
-                with open(VIEW, "w", encoding="utf-8") as f:
-                    json.dump(self.shown, f)
+                store.save(VIEW, self.shown)
             except OSError:
                 pass  # only the sliders
         if self.pool:

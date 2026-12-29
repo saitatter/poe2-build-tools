@@ -3,6 +3,7 @@
 | File | Needs |
 |---|---|
 | `test_market.py` | nothing; rate limits and pacing |
+| `test_store.py` | nothing; the database, files of older versions, broken settings |
 | `test_program.py` | nothing; folders, starting programs, the first start, without Path of Building |
 | `test_expedition.py` | numpy, scipy and Pillow; the Expedition planner |
 | `test_stash.py` | nothing; the stash tabs as data |

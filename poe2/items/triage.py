@@ -23,7 +23,7 @@ ROOT = config.ROOT
 ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
 SCANNED = os.path.join(ROOT, "data", "stash_raw.txt")
 REPORT = os.path.join(ROOT, "data", "triage_report.md")
-DETAILS = os.path.join(ROOT, "data", "triage_items.json")  # the same for the app
+DETAILS = os.path.join(ROOT, "data", "triage_items")  # the same for the app, in the database
 OPEN, TABS = os.path.join(ROOT, "data", "stash_open.txt"), os.path.join(ROOT, "data", "tabs")  # Tab 1 and the other tabs of it
 BASE_CLASSES = {"Bows", "Quivers", "Helmets", "Body Armours", "Gloves", "Boots", "Rings", "Amulets", "Belts", "Jewels"}
 MIN_BASE_ILVL = 75
@@ -39,7 +39,7 @@ def details_of(path):
     path = os.path.abspath(path)
     if path == OPEN:
         return DETAILS
-    return os.path.splitext(path)[0] + (".json" if os.path.dirname(path) == TABS else ".prices.json")
+    return os.path.splitext(path)[0] + ("" if os.path.dirname(path) == TABS else ".prices")
 
 
 def default_items():
@@ -210,7 +210,7 @@ def craft_first(engine, build_xml, market, book, item, most, sells_at):
 
 
 def detail(market, book, item, verdict, why, craft, sells_at):
-    """One item for data/triage_items.json. craft: what craft_first gave, or None when crafting was not asked for"""
+    """One item for DETAILS. craft: what craft_first gave, or None when crafting was not asked for"""
     price, extra, plan = item.get("price"), None, None
     if craft:
         extra, plan = {"says": craft[0], "why": craft[2]}, craft[1]
@@ -238,104 +238,129 @@ def table(market, rows):
                     for verdict, title, worth, extra, why in rows]
 
 
-def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
-           save=True, plan_cost=None, progress=None, reuse=True, uses=None, details_file=None):
-    """reuse: take prices from the history where it can, so that fewer searches are made.
-    plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
-    progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
-    and the details for the app are saved after every item.
-    details_file: where they are kept; a list with one file per item when the items come from several tabs."""
-    market = market or Market()
-    items = [parse(t) for t in texts]
-    found, problem = {}, None
-    if engine and items:
-        if progress:
-            progress({"phase": "Path of Building compares the items with what you wear"})
-        found = upgrades(engine, build_xml, items)
-    book = combos.Book(market) if prices else None
-    needy = [n for n, item in enumerate(items) if prices and not item["unidentified"] and (worth_pricing(item) or crafting_base(item)) and not saved(market, item)]
-    history, known = History(market) if prices else None, {}
-    if history and reuse:
+class Run:
+    """One sorting of a list of items: which are asked about first, what was found, and where that is kept."""
+
+    def __init__(self, items, market, engine=None, build_xml=None, min_sell=2.0, prices=True, save=True, plan_cost=None, progress=None, uses=None, details_file=None):
+        """The arguments of triage()."""
+        self.items, self.market, self.engine, self.build_xml = items, market, engine, build_xml
+        self.min_sell, self.prices, self.save, self.plan_cost, self.progress = min_sell, prices, save, plan_cost, progress
+        self.problem = None  # why the trade site is not asked any more
+        self.found = {}      # item number -> what Path of Building says about wearing it
+        if engine and items:
+            if progress:
+                progress({"phase": "Path of Building compares the items with what you wear"})
+            self.found = upgrades(engine, build_xml, items)
+        self.book = combos.Book(market) if prices else None
+        self.history = History(market) if prices else None
+        self.ledger = sales.Ledger(market) if prices else None
+        self.uses = (uses or Uses(market)) if prices else None
+        self.crafting = plan_cost is not None and engine and prices
+        self.rows, self.details = {}, {}  # of the items that are done: (verdict, key to sort by, title, why, worth, state, craft first), what the app shows
+        self.files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
+        self.old = {bare(d["text"]): d for path in dict.fromkeys(self.files) for d in (market._load(path).get("items", []) if save and prices else [])}
+
+    # -- the order
+    def choose(self, reuse=True, max_searched=None):
+        """Which items need a search, which of them get one, and in what order all are worked on."""
+        market, items = self.market, self.items
+        needy = [n for n, item in enumerate(items) if self.prices and not item["unidentified"] and (worth_pricing(item) or crafting_base(item)) and not saved(market, item)]
+        self.known = self.remembered(needy) if self.history and reuse else {}  # prices from the history
+        self.needy = [n for n in needy if n not in self.known]
+        looks, self.unasked = estimates.of([items[n] for n in self.needy], market.league) if self.needy else ({}, None)
+        looks = {self.needy[k]: price for k, price in looks.items()}
+        hope = {n: promise(market, self.book, self.history, items[n], looks.get(n)) for n in self.needy}
+        # said while an item waits for its search, never instead of one
+        self.likely = {n for n, price in looks.items() if price < estimates.CHEAP and hope[n] < estimates.CHEAP / estimates.PER_PRICE}
+        self.asked = set(sorted(self.needy, key=lambda n: -hope[n])[:max_searched])
+        # what needs no request first, then the items that matter most
+        self.order = sorted(range(len(items)), key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
+
+    def remembered(self, needy):
+        known = {}
         for n in needy:
-            item = items[n]
+            item = self.items[n]
             # a base is priced by its own search; near a well paid combination a prediction is not good enough
             if worth_pricing(item) and not crafting_base(item):
-                guess = history.estimate(item)
+                guess = self.history.estimate(item)
                 try:
-                    if guess and not (guess["history"] == "cheap" and combos.chance(book, item, guess["typical"])):
+                    if guess and not (guess["history"] == "cheap" and combos.chance(self.book, item, guess["typical"])):
                         known[n] = guess
                 except MarketError:
                     pass
-        needy = [n for n in needy if n not in known]
-    looks, unasked = estimates.of([items[n] for n in needy], market.league) if needy else ({}, None)
-    looks = {needy[k]: price for k, price in looks.items()}
-    hope = {n: promise(market, book, history, items[n], looks.get(n)) for n in needy}
-    # said while an item waits for its search, never instead of one
-    likely = {n for n, price in looks.items() if price < estimates.CHEAP and hope[n] < estimates.CHEAP / estimates.PER_PRICE}
-    asked = set(sorted(needy, key=lambda n: -hope[n])[:max_searched])
-    ledger = sales.Ledger(market) if prices else None
-    uses = (uses or Uses(market)) if prices else None
-    crafting = plan_cost is not None and engine and prices
-    # what needs no request first, then the items that matter most
-    order = sorted(range(len(items)), key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
-    rows, details = {}, {}
-    files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
-    old = {bare(d["text"]): d for path in dict.fromkeys(files) for d in (market._load(path).get("items", []) if save and prices else [])}
+        return known
 
-    def write(current=None, only=None):
+    # -- what the app shows meanwhile
+    def write(self, current=None, only=None):
         """only: the files in which something changed; without it all of them."""
-        if not (save and prices):
+        if not (self.save and self.prices):
             return
+        market, rows = self.market, self.rows
         try:
             rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
         except MarketError:
             rates = {}
-        listed, left = {path: [] for path in (only or files)}, dict.fromkeys(files, 0)
-        for n, item in enumerate(items):
-            left[files[n]] += n not in rows or rows[n][5] != "done"
-            if files[n] not in listed:
+        listed, left = {path: [] for path in (only or self.files)}, dict.fromkeys(self.files, 0)
+        for n, item in enumerate(self.items):
+            file = self.files[n]
+            left[file] += n not in rows or rows[n][5] != "done"
+            if file not in listed:
                 continue
-            entry = details.get(n) or old.get(bare(item["text"]))
+            entry = self.details.get(n) or self.old.get(bare(item["text"]))
             state = rows[n][5] if n in rows else "working" if n == current else "waiting"
             if entry is None:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
-            listed[files[n]].append(dict(entry, state=state, likely="cheap" if n in likely and state != "done" else None))
+            listed[file].append(dict(entry, state=state, likely="cheap" if n in self.likely and state != "done" else None))
         for path, entries in listed.items():
-            market._save(path, {"time": time.time(), "rates": rates, "problem": problem, "left": left[path], "items": entries})
+            market._save(path, {"time": time.time(), "rates": rates, "problem": self.problem, "aged": getattr(market, "aged", None), "left": left[path], "items": entries})
 
-    if progress and (len(set(files)) > 1 or likely):
-        write()
-    before = None  # the file of the item that was just done
-    for count, n in enumerate(order):
-        item, state = items[n], "done"
-        if progress:
-            write(n, {files[n], before or files[n]})
-            before = files[n]
-            progress({"phase": "pricing", "item": item["title"], "done": count, "total": len(items),
-                      "searches": sum(1 for m in order[count:] if m in needy), "saved": len(known)})
+    # -- the work
+    def work(self):
+        if self.progress and (len(set(self.files)) > 1 or self.likely):
+            self.write()
+        before = None  # the file of the item that was just done
+        for count, n in enumerate(self.order):
+            if self.progress:
+                self.write(n, {self.files[n], before or self.files[n]})
+                before = self.files[n]
+                self.progress({"phase": "pricing", "item": self.items[n]["title"], "done": count, "total": len(self.items),
+                               "searches": sum(1 for m in self.order[count:] if m in self.needy), "saved": len(self.known)})
+            self.one(n)
+        if self.progress:
+            self.progress({"phase": "done", "done": len(self.items), "total": len(self.items)})
+        if self.ledger and self.save:
+            try:
+                sales.Ledger(self.market).record(self.items)  # read again: sales marked while this ran are not in the old one
+            except MarketError:
+                pass  # no exchange rate now
+        if self.items:
+            self.write()
+
+    def verdict(self, n):
+        """(verdict, why, value, state). With progress a refusal of the trade site is waited out, else nothing more is searched."""
         # after a refusal stop searching the trade site; currency prices still come from the digest
-        price_it = prices and (n not in needy or (problem is None and n in asked))
-        if prices and n in needy and not price_it:
-            state = "waiting"
+        price_it = self.prices and (n not in self.needy or (self.problem is None and n in self.asked))
+        state = "waiting" if self.prices and n in self.needy and not price_it else "done"
         while True:
             try:
-                verdict, why, value = judge(market, item, found.get(n), min_sell, price_it, known.get(n))
-            except RateLimited as error:
-                if progress:
-                    progress({"phase": "limit", "wait": error.wait})
-                    if hasattr(engine, "rest"):
-                        engine.rest(error.wait)
+                return judge(self.market, self.items[n], self.found.get(n), self.min_sell, price_it, self.known.get(n)) + (state,)
+            except MarketError as error:
+                if self.progress and isinstance(error, RateLimited):
+                    self.progress({"phase": "limit", "wait": error.wait})
+                    if hasattr(self.engine, "rest"):
+                        self.engine.rest(error.wait)
                     time.sleep(error.wait + 1)
                     continue
-                problem = str(error)
-                verdict, why, value, state = "CHECK", "no price: %s" % error, None, "failed"
-            except MarketError as error:
-                if not progress:
-                    problem = str(error)
-                verdict, why, value, state = "CHECK", "no price: %s" % error, None, "failed"
-            break
+                if not self.progress or isinstance(error, RateLimited):
+                    self.problem = str(error)
+                return "CHECK", "no price: %s" % error, None, "failed"
+
+    def one(self, n):
+        """Everything about one item, kept in rows and details."""
+        item, market = self.items[n], self.market
+        verdict, why, value, state = self.verdict(n)
         try:
-            seen = combos.chance(book, item, value) if book and verdict not in ("EQUIP", "KEEP") else None
+            seen = combos.chance(self.book, item, value) if self.book and verdict not in ("EQUIP", "KEEP") else None
         except MarketError:
             seen = None  # no exchange rate now
         if seen:
@@ -344,69 +369,75 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         if item["note"]:
             why += "; listed now for %s" % item["note"].split(" ", 1)[-1]
         item.setdefault("worth", None)
-        if history and n not in known:
-            history.record(item, item.get("price"))
-            history.save()
+        if self.history and n not in self.known:
+            self.history.record(item, item.get("price"))
+            self.history.save()
         extra, key, craft = "-", -(value or 0), None
-        if crafting:
+        sells_at = self.ledger.share()[0] if self.crafting else 1
+        if self.crafting:
             # KEEP and EQUIP too: a cheap item can still be worth crafting on
-            craft = craft_first(engine, build_xml, market, book, item, plan_cost, ledger.share()[0])
+            craft = craft_first(self.engine, self.build_xml, market, self.book, item, self.plan_cost, sells_at)
             extra, plan = craft[0], craft[1]
             if plan and verdict != "EQUIP":
                 verdict, key = "CRAFT", -plan.net
                 why = "first %s; run sell_plan before each step; %s" % (plan.steps[0].name, why)
         worth = item["worth"] if item["worth"] is not None else value if verdict in ("SELL", "CRAFT") else None
-        item["uses"] = uses.of(item, worth, search=problem is None) if uses else []
+        item["uses"] = self.uses.of(item, worth, search=self.problem is None) if self.uses else []
         if item["uses"]:
             why = "; ".join(filter(None, [why] + [u["says"].rstrip(".") for u in item["uses"]]))
             # a unique that is worth more as something else must not sit among the things to throw away
-            if verdict in ("KEEP", "SALVAGE", "DISENCHANT") and any(u["warning"] or (u["value"] or 0) >= min_sell for u in item["uses"]):
+            if verdict in ("KEEP", "SALVAGE", "DISENCHANT") and any(u["warning"] or (u["value"] or 0) >= self.min_sell for u in item["uses"]):
                 verdict, key = "CHECK", -max((u["value"] or 0) for u in item["uses"])
-        rows[n] = (verdict, key, item["title"], why, worth, state, extra)
-        if prices:
-            details[n] = detail(market, book, dict(item, worth=worth), verdict, why, craft, ledger.share()[0] if crafting else 1)
-    if progress:
-        progress({"phase": "done", "done": len(items), "total": len(items)})
-    if ledger and save:
-        try:
-            sales.Ledger(market).record(items)  # read again: sales marked while this ran are in the file only
-        except MarketError:
-            pass  # no exchange rate now
-    if items:
-        write()
+        self.rows[n] = (verdict, key, item["title"], why, worth, state, extra)
+        if self.prices:
+            self.details[n] = detail(market, self.book, dict(item, worth=worth), verdict, why, craft, sells_at)
 
-    ranked = [rows[n] for n in range(len(items))]
-    table_rows = [(v, title, worth, extra, why) for v, _, title, why, worth, _, extra in
-                  sorted(ranked, key=lambda r: (ORDER.index(r[0]), r[1]))]
-    rows = [(verdict, key, title, why, None) for verdict, key, title, why, *_ in ranked]
+    # -- the answer
+    def report(self):
+        market, ranked = self.market, [self.rows[n] for n in range(len(self.items))]
+        lines = ["# Item triage (%d)" % len(ranked)]
+        if self.prices:
+            try:
+                lines.append("League %s. 1 divine = %.0f exalted. Prices are what sellers ask, not confirmed "
+                             "sales." % (market.league, market.divine()))
+            except MarketError as error:
+                self.problem = str(error)
+        if self.crafting:
+            rows = [(v, title, worth, extra, why) for v, _, title, why, worth, _, extra in sorted(ranked, key=lambda r: (ORDER.index(r[0]), r[1]))]
+            lines += [""] + table(market, rows) + ["", "Craft first: average net profit of the best plan of up to %g ex, with the saved combination prices; "
+                                                   "%.0f%% of an asking price counts as income (%s)." % ((self.plan_cost, self.ledger.share()[0] * 100, self.ledger.share()[1]))]
+        else:
+            for verdict in ORDER:
+                group = sorted((r for r in ranked if r[0] == verdict), key=lambda r: r[1:4])
+                if group:
+                    lines.append("\n## %s (%d)" % (verdict, len(group)))
+                    lines += ["- **%s** - %s" % (title, why) for _, _, title, why, *_ in group]
+        lines.append("\nThe salvage/disenchant rules come from a Dec 2024 guide: check in game whether they changed. "
+                     "Uniques have no destroy rule here.")
+        if len(self.needy) > len(self.asked):
+            lines.append("%d items were not priced yet: call this again, the prices found so far are kept." % (len(self.needy) - len(self.asked)))
+        if self.known:
+            lines.append("%d items took their price from the history instead of a search." % len(self.known))
+        if self.unasked:
+            lines.append("The order is the one without estimates: " + self.unasked)
+        if getattr(market, "aged", None):
+            lines.append("Careful: " + market.aged)
+        if self.problem:
+            lines.append("Prices stopped: " + self.problem)
+        return "\n".join(lines)
 
-    lines = ["# Item triage (%d)" % len(rows)]
-    if prices:
-        try:
-            lines.append("League %s. 1 divine = %.0f exalted. Prices are what sellers ask, not confirmed "
-                         "sales." % (market.league, market.divine()))
-        except MarketError as error:
-            problem = str(error)
-    if plan_cost is not None and engine and prices:
-        lines += [""] + table(market, table_rows) + ["", "Craft first: average net profit of the best plan of up to %g ex, with the saved combination prices; "
-                                               "%.0f%% of an asking price counts as income (%s)." % ((plan_cost, ledger.share()[0] * 100, ledger.share()[1]))]
-        rows = []
-    for verdict in ORDER:
-        group = sorted((r for r in rows if r[0] == verdict), key=lambda r: r[1:4])
-        if group:
-            lines.append("\n## %s (%d)" % (verdict, len(group)))
-            lines += ["- **%s** - %s" % (title, why) for _, _, title, why, _ in group]
-    lines.append("\nThe salvage/disenchant rules come from a Dec 2024 guide: check in game whether they changed. "
-                 "Uniques have no destroy rule here.")
-    if len(needy) > len(asked):
-        lines.append("%d items were not priced yet: call this again, the prices found so far are kept." % (len(needy) - len(asked)))
-    if known:
-        lines.append("%d items took their price from the history instead of a search." % len(known))
-    if unasked:
-        lines.append("The order is the one without estimates: " + unasked)
-    if problem:
-        lines.append("Prices stopped: " + problem)
-    report = "\n".join(lines)
+
+def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
+           save=True, plan_cost=None, progress=None, reuse=True, uses=None, details_file=None):
+    """reuse: take prices from the history where it can, so that fewer searches are made.
+    plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
+    progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
+    and the details for the app are saved after every item.
+    details_file: where they are kept; a list with one name per item when the items come from several tabs."""
+    run = Run([parse(t) for t in texts], market or Market(), engine, build_xml, min_sell, prices, save, plan_cost, progress, uses, details_file)
+    run.choose(reuse, max_searched)
+    run.work()
+    report = run.report()
     if save:
         with open(REPORT, "w", encoding="utf-8") as f:
             f.write(report + "\n")

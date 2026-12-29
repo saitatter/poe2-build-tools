@@ -8,7 +8,7 @@ It makes no trade search: run find_upgrades for the slots first, their results c
 import argparse, concurrent.futures, json, os, subprocess, sys, time
 
 from poe2.character import augments, gems, instills, passives, polish, sockets
-from poe2.core import program, builds, cli, config
+from poe2.core import builds, cli, config, program, store
 from poe2.core.measure import UPTIME, after_hit, average, change, combined, gains, legend, percent, problems, tables, text_file, unless_hit
 from poe2.core.pob_engine import Engine
 from poe2.crafting import worn
@@ -75,7 +75,7 @@ def _gems(engine, xml, known, budget, asked):
 
 
 def _polish(engine, xml, known, budget, asked):
-    rows = [r for r in polish.rank(engine, xml, known, asked["conditions"], polish.verisium(pages.Market())) if r["price"] is not None and r["price"] <= budget]
+    rows = [r for r in polish.rank(engine, xml, known, asked["conditions"], polish.verisium(Market())) if r["price"] is not None and r["price"] <= budget]
     return [dict(r, how="; ".join([r["how"]] + ["CAREFUL: " + c for c in r["cautions"]])) for r in polish.best(rows)]
 
 
@@ -114,7 +114,7 @@ def listed(name, budget, now=None, xml=None):
     """The upgrades of the last searches for this build that the budget allows. xml: the build, to leave out what was measured
     against an item that is no longer in it."""
     found = []
-    for slot, kept in pages.Market._load(pages.ROWS).items():
+    for slot, kept in store.load(pages.ROWS).items():
         if (now or time.time()) - kept["time"] > FOUND_FOR or name not in (kept["build"], "working"):
             continue
         for row in kept["rows"]:

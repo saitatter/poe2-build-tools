@@ -1,12 +1,13 @@
 """An HTML page with the upgrades found per slot and short links, because trade links are too long for a terminal.
 
-find_upgrades.py updates it after every slot: data/upgrades_report.html (the rows are kept in upgrades_report.json).
+find_upgrades.py updates it after every slot: data/upgrades_report.html (the rows are kept in the database).
 """
 import html, os, time
 
-from poe2.trade.market import Market, ROOT
+from poe2.core import store
+from poe2.trade.market import ROOT
 
-ROWS = os.path.join(ROOT, "data", "upgrades_report.json")
+ROWS = os.path.join(ROOT, "data", "upgrades_report")
 SEARCHED = os.path.join(ROOT, "data", "search_report.html")
 PAGE = os.path.join(ROOT, "data", "upgrades_report.html")
 STYLE = """:root{color-scheme:light dark}body{font:15px system-ui,sans-serif;margin:2rem auto;max-width:70rem;padding:0 1rem}
@@ -55,9 +56,10 @@ def listings_page(title, rows):
 
 
 def update(name, build, rows, skills, weighted=None):
-    slots = Market._load(ROWS)
-    slots[name] = {"time": time.time(), "build": build, "rows": rows, "weighted": weighted}
-    Market._save(ROWS, slots)
+    with store.transaction(ROWS):
+        slots = store.load(ROWS)
+        slots[name] = {"time": time.time(), "build": build, "rows": rows, "weighted": weighted}
+        store.save(ROWS, slots)
     with open(PAGE, "w", encoding="utf-8") as f:
         f.write(page(slots, skills))
     return PAGE

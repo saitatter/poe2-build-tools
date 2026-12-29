@@ -5,11 +5,14 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.character import (augments, effects, gems, instills, passives, pob_sync, polish, requirements, simulate, skills, sockets, supports, timeless, weak_spots, wear,
                             weapon_sets, what_next)
-from poe2.core import builds, config, measure, pob_engine
+from poe2.core import builds, config, measure, pob_engine, store
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
 from poe2.trade import combos, finish, listings, market, price_item, report, rolls as pricing, sales
 from poe2.trade.market import CATEGORIES
+
+kept_data = tempfile.TemporaryDirectory()  # the sales and prices of the user are not touched
+sales.FILE, combos.PRICES = (os.path.join(kept_data.name, name) for name in ("sales", "combos"))
 
 failures = []
 
@@ -116,11 +119,11 @@ check("a smaller largest hit is pointed out", "physical hit survived 75 -> 60" i
 
 saved_rows = {"jewel": {"time": 1000, "build": "b", "rows": [{"broken": [], "ex": 5, "old": old + ", Diamond", "name": "New", "base": "Diamond",
               "dps": [5], "ehp": 0, "slot": "Jewel 1", "runes": "", "link": ""} for old in ("Sold", "Kept")]}}
-real_load, what_next.pages.Market._load = what_next.pages.Market._load, staticmethod(lambda path: saved_rows)
+real_load, store.load = store.load, lambda path: saved_rows
 check("an upgrade over an item that was replaced is not offered",
       [r["how"] for r in what_next.listed("b", 10, 1000, b"worn: Kept")] == ["Jewel 1, in place of Kept, Diamond | "])
 check("an item that is worn by now is not offered again", what_next.listed("b", 10, 1000, b"worn: Kept, New") == [])
-what_next.pages.Market._load = staticmethod(real_load)
+store.load = real_load
 
 
 jewel_rows = {("mod", "Emerald", kind, group, text): {"score": 1.0 + gain, "broken": broken} for kind, group, text, gain, broken in (
@@ -595,7 +598,6 @@ check("the table keeps its columns", all(line.count("|") == 6 for line in text.s
 
 # what was really earned
 ledger = sales.Ledger(seller)
-seller.saved = {}
 check("price notes are read", sales.in_exalted(seller, "~price 2 chaos") == 32 and sales.in_exalted(seller, "~b/o 1/2 divine") == 150 and sales.in_exalted(seller, "1.5 div") == 450
       and sales.in_exalted(seller, "nice bow") is None)
 listed = dict(locked, worth=40.0)

@@ -2,6 +2,7 @@
 import os, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.core import store
 from poe2.trade import market
 from poe2.trade.market import Market, MarketError
 
@@ -52,7 +53,7 @@ check("a penalty in the reply stops us", refused(lambda: first._note(headers("1:
 check("every program sees the refusal", refused(lambda: Market()._pace("fetch")))
 refused(lambda: second._block(5, "search"))
 check("a short refusal does not shorten a long one", Market().blocked > time.time() + 500)
-check("refusals are logged", len(open(market.LOG).readlines()) == 2)
+check("refusals are logged", len(store.entries(market.LOG)) == 2)
 
 calm = Market()
 calm.blocked, now = 0, time.time()
@@ -89,7 +90,7 @@ class FakeLogin:
 
 logged = Market()
 logged.blocked, logged.history, logged.others = 0, {}, {}
-os.remove(market.RATE)
+store.remove(market.RATE)
 logged.login = FakeLogin()
 check("a login sends the search", logged._get("https://x/search", {"a": 1}, policy="search") == {"ok": 1})
 check("the account's limits count next to the IP's", logged.rules["search"] == [(3, 5), (5, 10)]
@@ -117,13 +118,13 @@ for _ in range(3):  # three programs, or one that prices many items
     asking._ids, asking._ninja, asking._get = {"divine orb": "divine"}, {"divine orb": 300.0}, refuse
     prices = [asking.divine() for _ in range(4)]
 check("an exchange price the site refuses is asked once, and the digest answers", sent == ["exchange"] and prices == [300.0] * 4)
-kept = asking._load(market.SITE)
+kept = store.entries(market.SITE)
 kept["official %s divine orb" % asking.league]["time"] -= 3601
-asking._save(market.SITE, kept)
+store.put(market.SITE, kept)
 asking.divine()
 check("an hour later it is asked again", len(sent) == 2)
 kept["official %s divine orb" % asking.league]["value"] = {"failed": "HTTP 401 from the site: Unauthorized"}
-asking._save(market.SITE, kept)
+store.put(market.SITE, kept)
 asking.divine()
 check("but not when it wants a login", len(sent) == 2)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
@@ -135,7 +136,53 @@ check("a unique that is cheap on poe.ninja is asked on the trade site", first.ge
 shared = os.path.join(folder, "shared")
 started = [subprocess.Popen([sys.executable, os.path.abspath(__file__), shared]) for _ in range(3)]
 codes = [p.wait() for p in started]
-check("three programs at once lose nothing", codes == [0, 0, 0] and len(Market._load(shared)["history"]["search"]) == 300)
-check("no lock or temporary file is left", not [n for n in os.listdir(folder) if n.endswith((".lock", ".tmp"))])
+check("three programs at once lose nothing", codes == [0, 0, 0] and len(store.load(shared)["history"]["search"]) == 300)
+check("no other file is left", os.listdir(folder) == [store.NAME])
+
+
+# answers that are none
+class Answer:
+    headers = {}
+
+    def __init__(self, data):
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def read(self):
+        if isinstance(self.data, Exception):
+            raise self.data
+        return self.data
+
+
+def said(data):
+    market.urllib.request.urlopen = lambda *_, **__: Answer(data)
+    try:
+        return Market()._get("https://example.com/x")
+    except MarketError as error:
+        return str(error)
+
+
+real = market.urllib.request.urlopen
+check("a page about maintenance is an error of the site, not a crash", "maintenance" in said(b"<html>back soon</html>"))
+check("so is an answer that breaks off", "cannot reach example.com" in said(market.http.client.IncompleteRead(b"{")))
+check("and a good answer is read", said(b'{"a": 1}') == {"a": 1})
+market.urllib.request.urlopen = real
+
+late = Market()
+late._get = refuse
+store.put(market.SITE, {"ninja " + late.league: {"time": time.time() - 5 * 3600, "value": {"chaos": 15.0}}})
+check("rates of some hours ago serve while there are no new ones, and it is said", late.ninja() == {"chaos": 15.0} and "5 h old" in late.aged)
+store.put(market.SITE, {"ninja " + late.league: {"time": time.time() - 100 * 3600, "value": {"chaos": 15.0}}})
+late._ninja = None
+check("rates of last week do not", refused(late.ninja))
+one, other = Market(), Market()
+one.remember("a", lambda: {"typical": 5.0})
+other.remember("b", lambda: {"typical": 6.0})
+check("two programs keep the prices of each other", all(Market().remembers(name) for name in "ab"))
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

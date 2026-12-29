@@ -58,7 +58,7 @@ def solve(facts, attribute, most_runes=2, known=None):
     missing = needed - amount
     if missing <= 0:
         return []
-    name, size = RUNES[attribute]
+    size = RUNES[attribute][1]
     sockets = choices(facts, attribute, known)
     held = {a: sum(node[1] == a for node in facts["nodes"]) for a in facts["have"]}
     spare = sorted(((min(held[a], max(0, have - need) // NODE), a) for a, (have, need, _) in facts["have"].items() if a != attribute),

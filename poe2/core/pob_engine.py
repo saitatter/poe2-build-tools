@@ -5,7 +5,7 @@ affect each other. Nothing is written to the PoB or user folders (settings go to
 update check or network call is made (except by sync.lua and trade.lua,
 which downloads the character on request). The process changes its working directory to the PoB folder.
 """
-import base64, ctypes, hashlib, os, tempfile, time, zlib
+import base64, contextlib, ctypes, glob, hashlib, os, tempfile, time, zlib
 
 from poe2.core import config
 
@@ -541,7 +541,7 @@ class PobError(Exception):
 # that writes a file, reads the network or logs in.
 PURE = {name + ".lua" for name in ("affinities", "augments", "bases", "campaign", "combos", "conditions", "corruption", "craft", "craft_measure", "gems", "instills", "item",
                                    "nodes", "notables", "pairs", "polish", "requirements", "set", "sockets", "spirit", "skills", "stats", "supports", "meta", "weak", "numbers", "finish", "together", "triage", "uniques", "upgrades", "worn")}
-ANSWERS = os.path.join(os.path.dirname(os.path.dirname(LUA)), "data", "pob_cache")
+ANSWERS = os.path.join(config.ROOT, "data", "pob_cache")
 KEPT = 3 * 24 * 3600
 
 
@@ -578,6 +578,17 @@ def forget(folder=ANSWERS, age=KEPT):
             pass  # another program has it open or was faster
 
 
+SCRATCH = "pob_headless_"  # the user folder that PoB is told; nothing is written there
+
+
+def tidy(folder=None, age=24 * 3600):
+    """Remove the empty scratch folders of programs that ended: they leave without any tidying, because the Lua teardown can crash."""
+    for path in glob.glob(os.path.join(glob.escape(folder or tempfile.gettempdir()), SCRATCH + "*")):
+        with contextlib.suppress(OSError):  # not empty, or another program was faster
+            if time.time() - os.path.getmtime(path) > age:
+                os.rmdir(path)
+
+
 def load_build(path):
     """XML bytes from a PoB .xml file or a text file holding a PoB build code."""
     data = open(path, "rb").read().strip()
@@ -594,6 +605,7 @@ class Engine:
         need(install)
         self.install = install
         forget()
+        tidy()
         os.environ["PATH"] = install + os.pathsep + os.environ["PATH"]
         os.chdir(install)
         lua = self.lua = ctypes.CDLL(os.path.join(install, "lua51.dll"))
@@ -608,7 +620,7 @@ class Engine:
         lua.lua_settop.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lua.luaL_loadbuffer.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
         lua.lua_pcall.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
-        self._set("SCRATCH", tempfile.mkdtemp(prefix="pob_headless_").replace("\\", "/"))
+        self._set("SCRATCH", tempfile.mkdtemp(prefix=SCRATCH).replace("\\", "/"))
         self._exec(BOOTSTRAP)
 
     def _push(self, value):

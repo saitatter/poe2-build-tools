@@ -14,7 +14,7 @@ def read(text):
     """{(group, holder, name, part): row} of the lines of skills.lua"""
     rows = {}
     for line in text.splitlines():
-        kind, group, holder, name, part, *values = line.split("\t")
+        _, group, holder, name, part, *values = line.split("\t")
         rows[group, holder, name, part] = dict(zip(FIELDS, map(float, values)), holder=holder, name=name, part=part,
                                                hidden=[h for h in values[len(FIELDS)].split(", ") if h])
     return rows

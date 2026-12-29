@@ -5,10 +5,10 @@ tier is worked out from the value, with Path of Building's data; that is marked,
 """
 import functools, os, re
 
+from poe2.core import store
 from poe2.core.pob_engine import INSTALL
 from poe2.items.items import bare, parse
 from poe2.trade.listings import clean
-from poe2.trade.market import Market
 from poe2.trade.rolls import TAGS, rolls_on, template
 
 FILES = {"Jewels": "ModJewel.lua", "Life Flasks": "ModFlask.lua", "Mana Flasks": "ModFlask.lua", "Charms": "ModCharm.lua"}
@@ -190,11 +190,16 @@ def look(item, rows, known=None):
 
 
 def file_of(open_path):
-    return os.path.join(os.path.dirname(open_path), "public_items.json")
+    return os.path.join(os.path.dirname(open_path), "public_items")
 
 
 def keep(open_path, found, partial=False):
     """found: {text of the item: the item as the site sent it}, whole, so that nothing has to be asked for again when more of it is shown.
     partial: beside what is there already."""
     new = {bare(text): item for text, item in found.items()}
-    Market._save(file_of(open_path), dict(Market._load(file_of(open_path)), **new) if partial else new)
+    store.put(file_of(open_path), new, replace=not partial)
+
+
+def sent(open_path, text):
+    """The item as the site sent it, or None."""
+    return store.entry(file_of(open_path), bare(text))

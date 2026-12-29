@@ -2,19 +2,19 @@
 
 Usage: python -m poe2.trade.combos [CLASS] [--refresh N] [--learn]      CLASS as on an item: Rings, "Body Armours", Bows...
 combos.json holds the combinations: general ones that many builds want, written by hand, no prices. The prices come from
-the official trade site and are kept in data/combos.json with their date. --learn looks for more: pairs of modifiers that
+the official trade site and are kept in the database (core/store.py) with their date. --learn looks for more: pairs of modifiers that
 are common on expensive listings and rare on cheap ones; a pair only counts once its own search shows a price.
 Two requests per price, about 15 for --learn, all of them paced. Read-only.
 """
 import argparse, collections, functools, itertools, json, os, re, sys, time
 
-from poe2.core import config
+from poe2.core import config, store
 from poe2.trade.listings import link, mods, search
 from poe2.trade.market import CATEGORIES, Market, MarketError
 from poe2.trade.price_item import suggestion
 
 LISTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "combos.json")
-PRICES = os.path.join(config.ROOT, "data", "combos.json")
+PRICES = os.path.join(config.ROOT, "data", "combos")
 HOURS = 24            # a price older than this is asked for again
 KEPT = 24 * 7         # and older than this it is not used at all
 LEAST = 3             # listings needed for a price
@@ -121,16 +121,21 @@ class Book:
         self.market = market
         with open(LISTED, encoding="utf-8") as f:
             listed = json.load(f)
-        self.kept = market._load(PRICES)
-        self.league = self.kept.setdefault(market.league, {"prices": {}, "learned": {}})
+        self.league = {part: self._saved(part) for part in ("prices", "learned")}
         self.combos = {kind: [Combo(kind, name, tuple(needs.items())) for name, needs in rows] for kind, rows in listed.items()}
         for kind, rows in self.league["learned"].items():
             known = {frozenset(k for k, _ in c.needs) for c in self.combos.get(kind, [])}
             self.combos.setdefault(kind, []).extend(
                 Combo(kind, name, tuple(map(tuple, needs))) for name, needs in rows if frozenset(k for k, _ in needs) not in known)
 
-    def save(self):
-        self.market._save(PRICES, self.kept)
+    def _saved(self, part):
+        start = "%s|%s|" % (self.market.league, part)
+        return {key[len(start):]: value for key, value in store.entries(PRICES, start).items()}
+
+    def keep(self, part, key, value):
+        """part: "prices" (key: id() of the combination) or "learned" (key: the class)"""
+        self.league[part][key] = value
+        store.put(PRICES, {"%s|%s|%s" % (self.market.league, part, key): value})
 
     @staticmethod
     def id(combo):
@@ -172,10 +177,9 @@ class Book:
             if failed:
                 return "prices stopped at: " + combo.name
             values = in_exalted(self.market, found.values())
-            self.league["prices"][self.id(combo)] = {
+            self.keep("prices", self.id(combo), {
                 "time": time.time(), "price": suggestion(values) if len(values) >= LEAST else None, "listings": len(values),
-                "search": next((e["search"] for e in found.values()), None)}
-            self.save()
+                "search": next((e["search"] for e in found.values()), None)})
         return None
 
 
@@ -302,9 +306,8 @@ def learn(book, kind, log=sys.stderr):
             new.append(combo)
     if new:
         old = book.league["learned"].get(kind, [])
-        book.league["learned"][kind] = ([[c.name, c.needs] for c in new] + old)[:15]
+        book.keep("learned", kind, ([[c.name, c.needs] for c in new] + old)[:15])
         book.combos.setdefault(kind, []).extend(new)
-        book.save()
     return new
 
 

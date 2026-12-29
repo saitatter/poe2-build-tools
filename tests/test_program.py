@@ -1,6 +1,6 @@
 """Tests of how the programs find their folders and each other, from the source and as in the package. Needs nothing.
 Usage: python tests/test_program.py"""
-import json, os, subprocess, sys, tempfile
+import ast, glob, json, os, subprocess, sys, tempfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +51,43 @@ with tempfile.TemporaryDirectory() as folder:
           and b"Ruby Ring" in done.stdout)
     done = run(home, "-c", "from poe2.core import pob_engine as p; p.Engine()")
     check("the message tells where to get it", b"PathOfBuilding-PoE2/releases" in done.stdout and b"pob_dir" in done.stdout)
+
+
+
+# a name that a module took from another one, and that is gone since, fails only when the line runs
+def names_in(tree):
+    """What a module has: everything given a name outside of its functions and classes, wherever it stands."""
+    found, look = {"__file__", "__doc__"}, list(tree.body)
+    while look:
+        node = look.pop()
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            found.add(node.name)
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found |= {(a.asname or a.name).split(".")[0] for a in node.names}
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            found.add(node.id)
+        elif isinstance(node, ast.Global):
+            found |= set(node.names)
+        look += ast.iter_child_nodes(node)
+    return found
+
+
+trees = {}
+for path in glob.glob(os.path.join(ROOT, "poe2", "**", "*.py"), recursive=True):
+    with open(path, encoding="utf-8") as f:
+        trees[os.path.relpath(path, ROOT)[:-3].replace(os.sep, ".")] = ast.parse(f.read())
+has, missing = {name: names_in(tree) for name, tree in trees.items()}, []
+for name, tree in trees.items():
+    taken = {}  # two functions may give the same name to different modules
+    for node in ast.walk(tree):
+        for a in node.names if isinstance(node, ast.ImportFrom) and node.module else ():
+            if node.module + "." + a.name in trees:
+                taken.setdefault(a.asname or a.name, set()).add(node.module + "." + a.name)
+    missing += ["%s:%d %s.%s" % (name, node.lineno, node.value.id, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name) and node.value.id in taken and not any(node.attr in has[module] for module in taken[node.value.id])]
+print("\n".join(missing), end="\n" if missing else "")
+check("what a module takes from another one is there", len(trees) > 90 and not missing)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

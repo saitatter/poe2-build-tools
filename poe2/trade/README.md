@@ -21,9 +21,9 @@ Read-only: nothing here buys, lists or sends messages.
 | `uses.py` | | what a unique is good for besides selling: recipes, anvil upgrades, special copies, filter tiers |
 | `history.py` | | prices learned from earlier searches and sales, so that fewer searches are needed |
 | `rules.py` | `sales` | rules learned greedily from the sales: what brings more or less than its estimate, what does not sell |
-| `combos.py`, `combos.json` | `combos` | modifier combinations buyers look for; prices in `data/combos.json` |
+| `combos.py`, `combos.json` | `combos` | modifier combinations buyers look for; prices in the database |
 | `report.py` | | HTML pages with short links in `data/` |
 | `trade_login.py` | | sends searches with the login made in PoB |
 | `trade_search.js` | | to paste in a trade site tab |
 
-All programs share one request budget (`data/rate_state.json`). Do not delete that file and do not run two searches at once.
+All programs share one request budget (`rate_state` in the database). Do not delete it and do not run two searches at once.

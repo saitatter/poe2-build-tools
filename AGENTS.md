@@ -16,6 +16,7 @@
   Report checks actually performed and their limits.
 - When advice or a number turns out wrong, fix the cause: a test, or a check or warning in the tool that gave it. A note alone is
   not enough, and the same mistake must not need a second correction from the user.
+- Save what programs remember with `poe2/core/store.py`, not in files of their own.
 - Never commit `config.json`, `data/`, `builds/`, logs or login tokens.
 
 ## Path of Exile rules

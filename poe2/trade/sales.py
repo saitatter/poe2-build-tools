@@ -4,17 +4,17 @@ Usage: python -m poe2.trade.sales                          open listings, sales 
        python -m poe2.trade.sales sold "Horror Mark" "1 divine"      without a price: what it was listed for last
        python -m poe2.trade.sales withdrawn "Horror Mark"            taken off the market unsold
        python -m poe2.trade.sales rules                              what the sales say about prices, and the sales themselves
-The triage adds every item whose copied text has a price note ("Note: ~price 2 chaos"). Everything stays in data/sales.json;
+The triage adds every item whose copied text has a price note ("Note: ~price 2 chaos"). Everything stays in the database (core/store.py);
 the sales are what the user reports, nothing is read from the account.
 """
-import argparse, hashlib, os, re, statistics, time
+import argparse, hashlib, json, os, re, statistics, time
 
-from poe2.core import cli, config
+from poe2.core import cli, config, store
 from poe2.items.items import parse
 from poe2.trade import rules
 from poe2.trade.market import Market
 
-FILE = os.path.join(config.ROOT, "data", "sales.json")
+FILE = os.path.join(config.ROOT, "data", "sales")
 USUAL = 0.8      # share of the asking price a seller gets, as long as too few sales are known: a guess
 LEAST, LAST = 5, 20  # sales needed to replace it, and how many of the newest ones count
 SHORT = {"ex": "exalted", "exalts": "exalted", "div": "divine", "divines": "divine", "chaos orb": "chaos", "exalted orb": "exalted", "divine orb": "divine"}
@@ -41,13 +41,26 @@ def row_of(item, now):
             "corrupted": item["corrupted"], "mods": item["mods"], "since": now, "state": "listed", "guess": None, "asked": None}
 
 
+def rows_of(league):
+    """{key: row} of the ledger, the oldest first."""
+    return store.entries(FILE, league + "|")
+
+
 class Ledger:
     def __init__(self, market):
-        self.market, self.kept = market, market._load(FILE)
-        self.rows = self.kept.setdefault(market.league, [])
+        self.market = market
+        self._read = [(key, row, json.dumps(row)) for key, row in rows_of(market.league).items()]  # as they were, to save only what changed
+        self.rows = [row for _, row, _ in self._read]
 
     def save(self):
-        self.market._save(FILE, self.kept)
+        """Writes the rows that are new or changed: another program may have changed others since."""
+        there, known = {id(row) for row in self.rows}, {id(row) for _, row, _ in self._read}
+        changed = {key: row for key, row, before in self._read if id(row) in there and json.dumps(row) != before}
+        gone = [key for key, row, _ in self._read if id(row) not in there]
+        new = {"%s|%d-%d" % (self.market.league, time.time_ns(), n): row for n, row in enumerate(r for r in self.rows if id(r) not in known)}
+        if changed or new or gone:
+            store.put(FILE, dict(changed, **new), gone)
+        self._read = [(key, row, json.dumps(row)) for key, row in [(k, r) for k, r, _ in self._read if id(r) in there] + list(new.items())]
 
     def open(self):
         return [r for r in self.rows if r["state"] == "listed"]

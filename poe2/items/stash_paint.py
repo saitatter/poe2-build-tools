@@ -1,8 +1,9 @@
 """The picture of a stash tab with the prices on its items. Needs Pillow."""
-import json, os, re
+import os, re
 
 from PIL import Image, ImageDraw, ImageFont
 
+from poe2.core import store
 from poe2.items import stash_grid
 from poe2.items.stash_tab import listed_price, money, unsure
 
@@ -50,11 +51,7 @@ def tab_picture(path, items, image=None):
     grid = (12, 12, cell, size, size)
     drawn = empty_stash(grid)
     pen = ImageDraw.Draw(drawn)
-    pictures = os.path.splitext(path)[0] + ".icons.json"  # of a tab from the trade site: the game's picture of each item
-    known = {}
-    if os.path.exists(pictures):
-        with open(pictures, encoding="utf-8") as f:
-            known = json.load(f)
+    known = store.load(os.path.splitext(path)[0] + ".icons")  # of a tab from the trade site: the game's picture of each item
     for item in items:
         box = box_of(item, grid)
         pen.rectangle(box, fill=ITEM_BACK, outline=ITEM_EDGE)
@@ -134,7 +131,7 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
     for cell in empty:  # the places of the items that left
         pen.rectangle(box_of({"cell": cell}, grid, scale, at), fill=(14, 15, 18, 255))
     for item in items:
-        left, top, right, bottom = box = box_of(item, grid, scale, at)
+        left, _, right, bottom = box = box_of(item, grid, scale, at)
         if not shown(item):
             pen.rectangle(box, fill=(12, 13, 16, 200))
             continue

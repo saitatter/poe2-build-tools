@@ -6,28 +6,28 @@ Exchange. For those, poe.ninja's digest of the in-game exchange is used, and the
 
 Anonymous requests, unless "login" is set (see trade_login.py): then PoB's own code sends searches with its login. Searching never buys or messages anyone.
 The trade site limits requests per IP (shared with your browser), so requests are paced at half of the limits
-it announces (remembered between runs in data/rate_state.json), and after a refusal nothing is sent until the
+it announces (remembered between runs as rate_state, see core/store.py), and after a refusal nothing is sent until the
 wait it asked for is over. On top of that all kinds of requests together are kept to 15 in 5 minutes: on
 2026-12-26 the site refused us nine times for 10 minutes, well inside the limits it announces, seven of them at
 24-34 requests of all kinds in 5 minutes and two at 12, soon after an earlier refusal. This is a guess from those
 times, not a published rule.
-Refusals are written to data/rate_log.jsonl. What changes slowly is kept in data/site_cache.json, and uniques are
+Refusals are kept in rate_log. What changes slowly is kept in site_cache, and uniques are
 priced from poe.ninja, so that fewer requests are needed.
 """
-import contextlib, hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request
+import hashlib, http.client, json, os, re, time, urllib.error, urllib.parse, urllib.request
 
-from poe2.core import config
+from poe2.core import config, store
 from poe2.items.items import bare
 
 ROOT = config.ROOT
-CACHE = os.path.join(ROOT, "data", "price_cache.json")
+CACHE = os.path.join(ROOT, "data", "price_cache")
 TRADE = "https://www.pathofexile.com/api/trade2"
 NINJA = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
 NINJA_TYPES = ["Currency", "Fragments", "Runes", "Essences", "UncutGems", "Ritual", "Delirium", "Breach", "Abyss",
                "SoulCores", "Idols", "LineageSupportGems", "Expedition"]
-RATE = os.path.join(ROOT, "data", "rate_state.json")
-LOG = os.path.join(ROOT, "data", "rate_log.jsonl")
-SITE = os.path.join(ROOT, "data", "site_cache.json")
+RATE = os.path.join(ROOT, "data", "rate_state")
+LOG = os.path.join(ROOT, "data", "rate_log")
+SITE = os.path.join(ROOT, "data", "site_cache")
 GAP = {"search": 12, "exchange": 12, "fetch": 2.5}  # least seconds between two requests of a kind
 NINJA_UNIQUES = "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
 UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJewels", "UniqueFlasks", "UniqueCharms"]
@@ -36,6 +36,7 @@ CAREFUL, CAREFUL_FOR = 8, 1800  # the same, for this many seconds after a refusa
 CACHE_HOURS = 6
 REFUSED_HOURS, LOGIN_HOURS = 1, 24  # an exchange price that the site would not give, or only with a login, is not asked for again before this
 NINJA_FLOOR = 10  # exalted; below this poe.ninja's price of a unique can be many times under what the site asks
+STALE_HOURS = 72  # rates this old still serve while poe.ninja does not answer
 CHEAP_HOURS = 48  # an item worth under 2 exalted rarely becomes worth selling
 
 CATEGORIES = {
@@ -93,80 +94,29 @@ class Market:
         self.patience = 0   # seconds listings.search may spend waiting for a rate limit to end
         self.login = None   # trade_login.Login: sends searches and downloads with the PoB login
         self.on_wait = None  # called with the seconds before a request waits for its turn
-        self._locks = 0
+        self.aged = None    # what to tell when old rates had to be used
         self._uniques = None
         self._ninja = self._stats = self._ids = self._sources = None
         self._official = {}
-        self.cache = self._load(CACHE)
+        self.cache = store.entries(CACHE)
 
-    @staticmethod
-    def _load(path):
-        for _ in range(40):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    return json.load(f)
-            except PermissionError:  # another process is replacing it right now
-                time.sleep(0.05)
-            except (OSError, ValueError):
-                break
-        return {}
+    _load, _save = staticmethod(store.load), staticmethod(store.save)
 
-    @staticmethod
-    def _save(path, data):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        temp = "%s.%d.tmp" % (path, os.getpid())  # a half-written file would lose a rate limit refusal
-        with open(temp, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        for attempt in range(40):
-            try:
-                return os.replace(temp, path)
-            except PermissionError:  # Windows refuses while another process reads the file
-                if attempt == 39:
-                    os.remove(temp)
-                    raise MarketError("cannot save %s: another program keeps it open" % path)
-                time.sleep(0.05)
-
-    @contextlib.contextmanager
-    def _lock(self):
-        """Only one program at a time may read, decide and write the rate state."""
-        path = RATE + ".lock"
-        while not self._locks:
-            try:
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL))
-                break
-            except (FileExistsError, PermissionError):
-                try:
-                    if time.time() - os.path.getmtime(path) > 30:  # left behind by a program that was stopped
-                        os.remove(path)
-                        continue
-                except OSError:
-                    pass
-                time.sleep(0.05)
-        self._locks += 1
-        try:
-            yield
-        finally:
-            self._locks -= 1
-            if not self._locks:
-                for _ in range(40):
-                    try:
-                        os.remove(path)
-                        break
-                    except FileNotFoundError:
-                        break
-                    except PermissionError:
-                        time.sleep(0.05)
-
-    def _cached(self, key, hours, load, hours_of=None):
-        """A value kept on disk between runs; load() is called when it is missing or too old. hours_of(value): hours for this value."""
-        kept = self._load(SITE).get(key)
-        if kept and time.time() - kept["time"] < (hours_of(kept["value"]) if hours_of else hours) * 3600:
+    def _cached(self, key, hours, load, hours_of=None, stale=0):
+        """A value kept between runs; load() is called when it is missing or too old. hours_of(value): hours for this value.
+        stale: hours for which the old value is still better than none when load() fails; "aged" then says so."""
+        kept = store.entry(SITE, key)
+        age = (time.time() - kept["time"]) / 3600 if kept else None
+        if kept and age < (hours_of(kept["value"]) if hours_of else hours):
             return kept["value"]
-        value = load()
-        with self._lock():
-            everything = self._load(SITE)
-            everything[key] = {"time": time.time(), "value": value}
-            self._save(SITE, everything)
+        try:
+            value = load()
+        except MarketError as error:
+            if not kept or age >= stale:
+                raise
+            self.aged = "the rates are %.0f h old, new ones could not be read: %s" % (age, error)
+            return kept["value"]
+        store.put(SITE, {key: {"time": time.time(), "value": value}}, days=30)
         return value
 
     def _save_rate(self):
@@ -192,7 +142,7 @@ class Market:
         self.others.setdefault(policy, {}).update(seen)
         if active:
             self._block(active, policy)
-        with self._lock():
+        with store.transaction(RATE):
             self._reload_rate()
             self._save_rate()
 
@@ -211,16 +161,15 @@ class Market:
 
     # -- http
     def _block(self, seconds, policy):
-        with self._lock():
+        with store.transaction(RATE):
             self._reload_rate()
             now = time.time()
             self.blocked = max(self.blocked, now + float(seconds))
             self._save_rate()
-            with open(LOG, "a", encoding="utf-8") as f:
-                f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "policy": policy, "wait": float(seconds),
-                                    "ours": {p: {w: sum(1 for t in times if t > now - w) for w in (10, 60, 300)}
-                                             for p, times in self.history.items()},
-                                    "others": self.others.get(policy)}) + "\n")
+            store.put(LOG, {"%.6f" % now: {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "policy": policy, "wait": float(seconds),
+                                           "ours": {p: {w: sum(1 for t in times if t > now - w) for w in (10, 60, 300)}
+                                                    for p, times in self.history.items()},
+                                           "others": self.others.get(policy)}}, keep=500)
         raise RateLimited("trade site rate limit (%s): wait %d min" % (policy, float(seconds) / 60 + 1), seconds)
 
     def _get(self, url, body=None, policy=None):
@@ -233,7 +182,7 @@ class Market:
             self._note(headers, policy)
             if status != 200:
                 raise MarketError("HTTP %d from %s: %s" % (status, url.split("?")[0], data[:200]))
-            return json.loads(data)
+            return self._json(data, url)
         request = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers={
             "User-Agent": "poe2-price-helper", "Accept": "application/json", "Content-Type": "application/json"})
         try:
@@ -243,16 +192,27 @@ class Market:
             if error.code == 429:
                 self._block(error.headers.get("Retry-After", 60), policy)
             self._note(error.headers, policy)  # refused queries count too
-            raise MarketError("HTTP %d from %s: %s" % (error.code, url.split("?")[0], error.read()[:200]))
-        except OSError as error:
-            raise MarketError("cannot reach %s: %s" % (url.split("/")[2], error))
+            try:
+                said = error.read()[:200]
+            except (OSError, http.client.HTTPException):
+                said = b"no text"
+            raise MarketError("HTTP %d from %s: %s" % (error.code, url.split("?")[0], said)) from error
+        except (OSError, http.client.HTTPException) as error:  # the second one: an answer that breaks off
+            raise MarketError("cannot reach %s: %s" % (url.split("/")[2], error)) from error
         self._note(headers, policy)
-        return json.loads(data)
+        return self._json(data, url)
+
+    @staticmethod
+    def _json(data, url):
+        try:
+            return json.loads(data)
+        except ValueError as error:
+            raise MarketError("%s did not answer with data (maintenance?): %s" % (url.split("/")[2], data[:80])) from error
 
     def _pace(self, policy):
         """Wait until a request of this kind is safe, then book it."""
         while True:
-            with self._lock():
+            with store.transaction(RATE):
                 self._reload_rate()
                 if time.time() < self.blocked:
                     left = self.blocked - time.time()
@@ -294,7 +254,7 @@ class Market:
     def ninja(self):
         """name (lower) / id -> value in exalted orbs."""
         if self._ninja is None:
-            self._ninja = self._cached("ninja " + self.league, 1, self._load_ninja)
+            self._ninja = self._cached("ninja " + self.league, 1, self._load_ninja, stale=STALE_HOURS)
         return self._ninja
 
     def _load_ninja(self):
@@ -318,7 +278,7 @@ class Market:
     def unique(self, item):
         """Price of a unique from poe.ninja, or None."""
         if self._uniques is None:
-            self._uniques = self._cached("uniques " + self.league, 3, self._load_uniques)
+            self._uniques = self._cached("uniques " + self.league, 3, self._load_uniques, stale=STALE_HOURS)
         found = self._uniques.get((item["name"] + "|" + item["base"]).lower())
         return found and {"matches": found[1], "how": "poe.ninja, any rolls", "low": found[0], "typical": found[0]}
 
@@ -508,9 +468,8 @@ class Market:
         price = load()
         if price:
             price = dict(price, at=time.time())  # when it was asked: the app says how old a price is
-        self.cache = {k: v for k, v in self._load(CACHE).items() if self._fresh(v)}
-        self.cache[key] = {"time": time.time(), "price": price}
-        self._save(CACHE, self.cache)
+        store.put(CACHE, {key: {"time": time.time(), "price": price}}, days=CHEAP_HOURS / 24)
+        self.cache = store.entries(CACHE)  # with what other programs have found since
         return price
 
     def _estimate(self, item):

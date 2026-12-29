@@ -63,7 +63,7 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 - `triage_items` (MCP) or `python -m poe2.items.triage` -> `data/triage_report.md`. Default list: the newer of `stash_items.txt` and `stash_raw.txt`. Items passed as text do not replace the saved report.
 - Jewels are compared in the sockets allocated on the tree; charms and flasks are not evaluated.
 - Prices: official trade site. Cheap currency comes from poe.ninja, because site exchange listings are junk below ~8 ex (user told why; drop it if they ask).
-- Trade limits: `poe2/trade/market.py` keeps all requests together to 15 in 5 minutes (8 after a refusal) and below half of the announced limits, and stores a refusal in `data/rate_state.json`; do not delete it or probe the API while blocked.
+- Trade limits: `poe2/trade/market.py` keeps all requests together to 15 in 5 minutes (8 after a refusal) and below half of the announced limits, and stores a refusal in the database `data/poe2.db`; do not delete it or probe the API while blocked.
 - Never advise destroying a rare/unique that has no price. Salvage/disenchant rules come from a Dec 2024 guide.
 - poe2wiki.net has a bot check: do not pass it yourself; ask the user to open the page.
 

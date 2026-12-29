@@ -11,6 +11,13 @@ def main():
             sys.exit(missing)
         ctypes.windll.user32.MessageBoxW(None, missing, TITLE, 0x40)
         sys.exit(1)
+    try:
+        from poe2.core import config  # noqa: F401
+    except ValueError as error:  # config.ConfigError, from the import itself
+        if os.name != "nt":
+            sys.exit(str(error))
+        ctypes.windll.user32.MessageBoxW(None, str(error), TITLE, 0x10)
+        sys.exit(1)
     from poe2.app.window import main as window
     window()
 

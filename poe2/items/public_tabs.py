@@ -6,7 +6,7 @@ Only public tabs can be seen. Each becomes a tab of the app, in data/tabs.
 import argparse, functools, json, os, re, time
 from concurrent.futures import ThreadPoolExecutor
 
-from poe2.core import cli, config
+from poe2.core import cli, config, store
 from poe2.core.pob_engine import INSTALL
 from poe2.items import affixes, stash_icons, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
@@ -160,14 +160,14 @@ def changes(open_path, entries, known):
             if name not in shown:
                 missing.append(name)
                 continue
-            rates = triage.Market._load(prices).get("rates", {})
+            rates = store.load(prices).get("rates", {})
             for item in (parse(row[4]) for row in stash_tab.read_scan(path)):
                 if same(item) not in now:
                     left.append({"title": item["title"], "text": item["text"], "tab": name, "asked": stash_tab.noted(item["note"], rates), "time": time.time()})
     file = stash_tab.left_file(open_path)
-    waiting = [e for e in triage.Market._load(file).get("items", []) if same(parse(e["text"])) not in now]
+    waiting = [e for e in store.load(file).get("items", []) if same(parse(e["text"])) not in now]
     known = {same(parse(e["text"])) for e in waiting}
-    triage.Market._save(file, {"items": waiting + [e for e in left if same(parse(e["text"])) not in known]})
+    store.save(file, {"items": waiting + [e for e in left if same(parse(e["text"])) not in known]})
     return left, missing
 
 
@@ -188,7 +188,7 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
     affixes.keep(open_path, {text_of(entry, known): entry["item"] for entry in entries}, partial)
     try:
         rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
-    except ValueError:
+    except MarketError:
         rates = {}
     same = stash_tab.same_item
     elsewhere = {}  # {tab: the items that are in the other public tabs or left this one}
@@ -201,14 +201,14 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         if partial:
             added = stash_tab.add(path + ".txt", sorted(items), elsewhere[name])
             drawn = {"%d,%d" % cell: pictures.get(name, {}).get("%d,%d" % cell) for cell in added}
-            stash_jobs._write(path + ".icons.json", dict(stash_jobs._read(path + ".icons.json"), **{k: v for k, v in drawn.items() if v}))
+            store.save(path + ".icons", dict(store.load(path + ".icons"), **{k: v for k, v in drawn.items() if v}))
             items = tabs[name] = stash_tab.read_scan(path + ".txt")
         else:
-            stash_jobs._write(path + ".icons.json", pictures.get(name, {}))  # "row,column": the picture of the item there
+            store.save(path + ".icons", pictures.get(name, {}))  # "row,column": the picture of the item there
             with open(path + ".txt", "w", encoding="utf-8", newline="\n") as f:
                 f.writelines("===== public %d,%d %dx%d =====\n%s\n" % item for item in sorted(items))
         # the listed prices show before anything is searched; prices found earlier are kept
-        priced = market._load(path + ".json")
+        priced = store.load(path)
         here = {bare(item[4]) for item in items}
         now = {same(parse(text)): text for text in here}
         for old in priced.get("items", []):  # an older version did not mark what is fractured, desecrated or crafted
@@ -219,7 +219,7 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         old = {bare(d["text"]) for d in kept}
         new = [dict(triage.detail(market, None, dict(parse(item[4]), worth=None), None, "", None, 1), state="waiting")
                for item in items if bare(item[4]) not in old]
-        market._save(path + ".json", {"time": time.time(), "rates": rates, "problem": None, "left": sum(d.get("state") != "done" for d in kept + new), "items": kept + new})
+        store.save(path, {"time": time.time(), "rates": rates, "problem": None, "left": sum(d.get("state") != "done" for d in kept + new), "items": kept + new})
     return {name: len(items) for name, items in tabs.items()}
 
 
@@ -236,13 +236,13 @@ def main():
         market = Market(stash_jobs.settings().get("league") or config.LEAGUE)
         market.on_wait = lambda seconds: seconds > 3 and say({"phase": "limit", "wait": seconds})
         path = os.path.abspath(args.open)
-        file = os.path.join(os.path.dirname(path), "listings_seen.json")
-        seen = market._load(file)
+        file = os.path.join(os.path.dirname(path), "listings_seen")
+        seen = store.load(file)
         before = dict(seen)
 
         def got(page):
             try:
-                market._save(file, seen)
+                store.save(file, seen)
                 save(market, path, page, bases(), partial=True)
                 say({"phase": "saved"})
             except (OSError, MarketError) as error:  # the window holds a file: the next answer or the end writes it

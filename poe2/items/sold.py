@@ -5,10 +5,11 @@ An answer is {"result": [{"item_id", "time": "2026-12-29T10:00:00Z", "price": {"
 """
 import calendar, os, time
 
+from poe2.core import store
 from poe2.items import public_tabs, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
 from poe2.trade import sales
-from poe2.trade.market import SITE, Market
+from poe2.trade.market import SITE
 
 APART = 20 * 60    # seconds between two readings that count, and after the import: the history may be late
 READINGS = 2       # without a sale before an item that left the public tabs counts as taken back
@@ -35,13 +36,13 @@ def record(base, rates, answer, known=None, now=None):
     now = now or time.time()
     ledger = sales.Ledger(stash_jobs.LocalMarket(rates))
     league, known = ledger.market.league, public_tabs.bases() if known is None else known
-    digest = (Market._load(SITE).get("ninja " + league) or {}).get("value") or {}
+    digest = (store.entry(SITE, "ninja " + league) or {}).get("value") or {}
     have = {row.get("sale") for row in ledger.rows}
     there, worth = {}, {}  # what lies in the tabs, and what it was found to be worth
     for name, (path, prices) in stash_jobs.tabs(base).items():
         for row in stash_tab.read_scan(path) if os.path.exists(path) else []:
             there.setdefault(stash_tab.same_item(parse(row[4])), []).append((path, row[:2], row[4]))
-        for item in Market._load(prices or triage.DETAILS).get("items", []):
+        for item in store.load(prices or triage.DETAILS).get("items", []):
             worth[bare(item["text"])] = item.get("worth")
     new, unknown = [], 0
     for sale in answer.get("result") or []:
@@ -88,7 +89,7 @@ def record(base, rates, answer, known=None, now=None):
 def taken_back(base, ledger, now, reaches):
     """The titles of what now counts as taken back unsold. reaches: how far back the answer goes, 0 for all the way."""
     file = stash_tab.left_file(base)
-    left, back = Market._load(file).get("items", []), []
+    left, back = store.load(file).get("items", []), []
     kept = [e for e in left if now - e.get("withdrawn", now) < SHOWN]
     for entry in kept:
         item = parse(entry["text"])
@@ -106,13 +107,13 @@ def taken_back(base, ledger, now, reaches):
         row.update(state="withdrawn", ended=now, seen=now, asked=row.get("asked") or entry["asked"], auto=True)
         back.append(entry["title"])
     if left:
-        Market._save(file, {"items": kept})
+        store.save(file, {"items": kept})
     return back
 
 
 def tidy(base, ledger, there):
     """Each sale accounts for one item: in a tab, or among those that left the public tabs. Whether anything changed."""
-    left, changed = Market._load(stash_tab.left_file(base)).get("items", []), False
+    left, changed = store.load(stash_tab.left_file(base)).get("items", []), False
     before = len(left)
     for row in ledger.rows:
         if row.get("found") is not False or not row.get("sale"):
@@ -130,5 +131,5 @@ def tidy(base, ledger, there):
             there[item].remove(copy)
         row["found"] = changed = True
     if len(left) != before:
-        Market._save(stash_tab.left_file(base), {"items": left})
+        store.save(stash_tab.left_file(base), {"items": left})
     return changed

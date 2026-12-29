@@ -1,11 +1,11 @@
 """Offline tests of the upgrade search, set check, report and waiting; nothing is sent and PoB is not needed.
 Usage: python test_upgrades.py"""
-import math, json, os, sys, tempfile
+import math, os, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.trade import best_set, check_set, find_upgrades as fu, flasks, kinds, listings, price_item, report, searches, uniques
 from poe2.character import passives
-from poe2.core import config
+from poe2.core import config, store
 from poe2.core.measure import FIELDS, problems
 from poe2.trade.market import MarketError, RateLimited
 
@@ -118,8 +118,7 @@ check("no rune options for a ring", len(list(fu.variants(item, "ring"))) == 1 an
 
 folder = tempfile.mkdtemp()
 entry = {"id": "a", "item": item, "listing": {"price": {"amount": 1, "currency": "chaos"}, "account": {"name": "x#1"}}}
-with open(os.path.join(folder, "upgrades_helmet.json"), "w", encoding="utf-8") as f:
-    json.dump({"listings": {"a": entry}}, f)
+store.save(os.path.join(folder, "upgrades_helmet"), {"listings": {"a": entry}})
 label, slot, body, listing = check_set.parse("dusk <joy> + greater storm rune @ Helmet", folder)
 check("a saved listing is found by name, with rune and slot", slot == "Helmet" and "Lightning" in body and listing["id"] == "a")
 check("an unknown name is reported", "find_upgrades" in error_of(lambda: check_set.parse("Nobody", folder)))
@@ -172,7 +171,7 @@ check("a base is found with its kind", kinds.of_base([["Breach Ring", "Ring", ""
 check("life and mana flasks are told apart", kinds.of_base([["Ultimate Mana Flask", "Flask", "Mana", "60"]], "x") == ("mana flask", "Ultimate Mana Flask"))
 check("an unknown base is reported", "search_item" in error_of(lambda: kinds.of_base([], "Djinn Barya")))
 check("a search for one base has its own file", [os.path.basename(fu.saved_file("life flask", {"base": b})) for b in (None, "Ultimate Life Flask")]
-      == ["upgrades_life_flask.json", "upgrades_life_flask_ultimate_life_flask.json"])
+      == ["upgrades_life_flask", "upgrades_life_flask_ultimate_life_flask"])
 plain = searches.plain_queries("crossbow", 80, [50, 500])
 check("what the build cannot use is listed: weapons by damage, the rest by price", [s for _, _, s in plain] == [{"dps": "desc"}] * 2
       and [s for _, _, s in searches.plain_queries("focus", 80, [50, 500])] == [{"price": "asc"}])

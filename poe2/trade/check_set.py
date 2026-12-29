@@ -2,12 +2,12 @@
 good items can break a resistance or an attribute requirement when both are worn.
 
 Usage: python -m poe2.trade.check_set ITEM ITEM... [--build NAME]
-ITEM: the name of a listing found by find_upgrades (data/upgrades_*.json) or a text file with item text, then optionally
+ITEM: the name of a listing found by find_upgrades (it keeps them) or a text file with item text, then optionally
 "+ Greater Storm Rune" for its empty sockets and "@ Ring 2" for the slot. Example: "Dusk Joy" "Rapture Glisten @ Jewel 36634"
 """
-import argparse, glob, json, os, re
+import argparse, os, re
 
-from poe2.core import config
+from poe2.core import config, store
 from poe2.core import builds, cli
 from poe2.trade.find_upgrades import RUNES, with_rune
 from poe2.trade.listings import pob_text
@@ -24,10 +24,8 @@ ROWS = [("Life", "life"), ("Energy shield", "es"), ("Mana", "mana"), ("Fire res"
 def saved(name, folder=None):
     """The saved listing with this item name."""
     found = {}
-    for path in glob.glob(os.path.join(folder or os.path.join(ROOT, "data"), "upgrades_*.json")):
-        with open(path, encoding="utf-8") as f:
-            listings = json.load(f).get("listings")
-        for entry in (listings or {}).values():
+    for path in store.documents(os.path.join(folder or os.path.join(ROOT, "data"), "upgrades_")):
+        for entry in (store.load(path).get("listings") or {}).values():
             if (entry["item"].get("name") or "").lower() == name.lower():
                 found[entry["id"]] = entry
     if not found:

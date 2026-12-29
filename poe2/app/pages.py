@@ -248,7 +248,7 @@ def assistant():
 class Settings:
     def __init__(self, tabs):
         self.tabs, self.fields = tabs, {}
-        self.widget, inside = page("Settings", "Kept in config.json and data/window.json on this computer.")
+        self.widget, inside = page("Settings", "Kept in config.json and the database data/poe2.db on this computer.")
         rows = scrolled(inside)
         for heading, lines in SETTINGS:
             box = card()

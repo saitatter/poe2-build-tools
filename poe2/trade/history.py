@@ -9,10 +9,10 @@ expensive one among them ends the predictions for its modifiers. An item near a 
 """
 import os, re, statistics, time
 
-from poe2.core import config
+from poe2.core import config, store
 from poe2.trade import rules, sales
 
-FILE = os.path.join(config.ROOT, "data", "price_history.json")
+FILE = os.path.join(config.ROOT, "data", "price_history")
 KEPT = 3000
 SAME_FOR, SOLD_FOR, SEEN_FOR = 3 * 86400, 14 * 86400, 7 * 86400
 CLOSE = 0.25      # rolls this far apart are "like it"
@@ -37,9 +37,8 @@ def alike(one, other):
 class History:
     def __init__(self, market, now=None):
         self.market, self.now = market, now or time.time()
-        self.kept = market._load(FILE)
-        self.rows = self.kept.setdefault(market.league, [])
-        self.sold = [r for r in market._load(sales.FILE).get(market.league, []) if r["state"] == "sold" and self.now - r["ended"] < SOLD_FOR]
+        self.rows = sorted(store.entries(FILE, market.league + "|").values(), key=lambda r: r["time"])
+        self.sold = [r for r in sales.rows_of(market.league).values() if r["state"] == "sold" and self.now - r["ended"] < SOLD_FOR]
         self.added = []
 
     def record(self, item, price):
@@ -54,9 +53,9 @@ class History:
         if not self.added:
             return
         fresh = {r["id"] for r in self.added}
-        self.rows[:] = ([r for r in self.rows if r["id"] not in fresh] + self.added)[-KEPT:]
+        self.rows = ([r for r in self.rows if r["id"] not in fresh] + self.added)[-KEPT:]
+        store.put(FILE, {"%s|%s" % (self.market.league, r["id"]): r for r in self.added}, keep=KEPT)
         self.added = []
-        self.market._save(FILE, self.kept)
 
     def like(self, item):
         """What the items of this kind that share at least half of its modifiers were listed for (the median), or None. For the order only."""

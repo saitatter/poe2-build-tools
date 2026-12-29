@@ -4,50 +4,38 @@ Every job is one of the command line programs in a process of its own, so nothin
 """
 import json, os, queue, subprocess, threading, time
 
-from poe2.core import config, pob_engine, program
+from poe2.core import config, pob_engine, program, store
 from poe2.items.items import parse
 from poe2.items.triage import PROGRESS
 from poe2.trade import rules, sales
-from poe2.trade.market import Market, MarketError
+from poe2.trade.market import Market
 
 CONFIG = os.path.join(config.ROOT, "config.json")
-BOARD = os.path.join(config.ROOT, "data", "stash_job.json")
+BOARD = os.path.join(config.ROOT, "data", "stash_job")
 SILENT = 20  # seconds without a sign after which the program behind the board is taken for dead
-OPTIONS = os.path.join(config.ROOT, "data", "window.json")
+OPTIONS = os.path.join(config.ROOT, "data", "window")
 DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
 SLOWEST = 90.0  # and at most: a long wait at the start would otherwise make the estimate far too high
 
 
 # -- settings
-def _read(path):
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def _write(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(path + ".tmp", path)
-
-
 def options():
-    return dict(DEFAULTS, **_read(OPTIONS))
+    return dict(DEFAULTS, **store.load(OPTIONS))
 
 
 def remember(**kept):
     """How the window was left: its place, tab and view, beside the options."""
-    _write(OPTIONS, dict(_read(OPTIONS), **kept))
+    with store.transaction(OPTIONS):
+        store.save(OPTIONS, dict(store.load(OPTIONS), **kept))
 
 
 def settings():
     """config.json as it is now; the programs that the buttons start read it again every time."""
-    return _read(CONFIG)
+    try:
+        return config.read(CONFIG)
+    except config.ConfigError:
+        return {}
 
 
 def save_settings(changed, chosen):
@@ -75,8 +63,8 @@ def save_settings(changed, chosen):
         values[key] = value
     for key, value in chosen.items():
         kept[key] = number(key, value) if key in ("max_cost", "min_sell") else bool(value)
-    _write(CONFIG, values)
-    _write(OPTIONS, kept)
+    config.write(CONFIG, values)
+    remember(**kept)
 
 
 def _number(name, text):
@@ -99,7 +87,7 @@ def save_account(account):
     if not values:
         raise ValueError("config.json cannot be read; it is left as it is")
     values["account"] = account
-    _write(CONFIG, values)
+    config.write(CONFIG, values)
 
 
 def price_command(path, chosen, details=None):
@@ -162,7 +150,7 @@ class Job:
 
 # -- the board: what runs now, for the window, for stash_run and for the MCP tool. Only one of them works at a time.
 def last_board():
-    return Market._load(BOARD)
+    return store.load(BOARD)
 
 
 def running(now=None):
@@ -175,7 +163,7 @@ def ask_to_stop():
     """The program behind the board ends itself; nothing is killed from outside."""
     state = running()
     if state:
-        _write(BOARD + ".stop", {"id": state["id"]})
+        store.save(BOARD + ".stop", {"id": state["id"]})
     return bool(state)
 
 
@@ -200,15 +188,15 @@ class Board:
         if self.state["beat"] - self.written >= 1 or not self.state["running"]:
             self.written = self.state["beat"]
             try:
-                Market._save(BOARD, self.state)
-            except (MarketError, OSError):
+                store.save(BOARD, self.state)
+            except OSError:
                 pass  # it is only told; the next sign comes in a second
 
     def end(self, failed, says):
         self.post(running=False, failed=failed, says=says)
 
     def asked_to_stop(self):
-        return _read(BOARD + ".stop").get("id") == self.state["id"]
+        return store.load(BOARD + ".stop").get("id") == self.state["id"]
 
 
 def imported_words(event):
@@ -248,11 +236,11 @@ ALL = "All tabs"  # the view of the window with the items of every tab
 
 def tabs(path):
     """{name: (scan file, file of its prices)}: the tab of the command line and those saved beside it, in the order the user gave them."""
-    folder, kept = os.path.join(os.path.dirname(path), "tabs"), _read(_order(path))
+    folder, kept = os.path.join(os.path.dirname(path), "tabs"), store.load(_order(path))
     found = {FIRST: (path, None)}
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".txt"):
-            found[name[:-4]] = (os.path.join(folder, name), os.path.join(folder, name[:-4] + ".json"))
+            found[name[:-4]] = (os.path.join(folder, name), os.path.join(folder, name[:-4]))
     if kept.get("closed") and not os.path.exists(path) and len(found) > 1:
         del found[FIRST]  # taken away; it is there again when something is collected in it
     place = {name: n for n, name in enumerate(kept.get("order", []))}
@@ -260,34 +248,47 @@ def tabs(path):
 
 
 def _order(path):
-    return os.path.join(os.path.dirname(path), "tab_order.json")
+    return os.path.join(os.path.dirname(path), "tab_order")
 
 
 def arrange(path, names):
     """The order of the tabs from now on. A tab that is not named comes after them."""
-    _write(_order(path), dict(_read(_order(path)), order=[name for name in names if name != ALL]))
+    _reorder(path, order=[name for name in names if name != ALL])
+
+
+def _reorder(path, **changed):
+    with store.transaction(_order(path)):
+        store.save(_order(path), dict(store.load(_order(path)), **changed))
 
 
 def _removed(path):
     """The folders of the tabs that were taken away, the last one at the end."""
     folder = os.path.join(os.path.dirname(path), "removed_tabs")
     found = [os.path.join(folder, name) for name in os.listdir(folder)] if os.path.isdir(folder) else []
-    return sorted(one for one in found if os.path.exists(os.path.join(one, "tab.json")))
+    return sorted(one for one in found if store.exists(os.path.join(one, "tab")))
 
 
 def removed_tab(path):
     """The name of the tab that restore_tab() would bring back, or None."""
     folders = _removed(path)
-    return _read(os.path.join(folders[-1], "tab.json")).get("name") if folders else None
+    return store.load(os.path.join(folders[-1], "tab")).get("name") if folders else None
 
 
-def _move_all(moves):
-    """All or none, so that a tab is never in two halves."""
+def _move_all(files, documents, record, kept):
+    """All or none, so that a tab is never in two halves. files, documents: [(old path, new path)]
+    record: the document that says what was taken away; kept: what it says from now on, None when the tab is back."""
     done = []
     try:
-        for old, new in moves:
-            os.replace(old, new)
-            done.append((old, new))
+        with store.transaction(record):
+            for old, new in documents:
+                store.move(old, new)
+            if kept:
+                store.save(record, kept)
+            else:
+                store.remove(record)
+            for old, new in files:
+                os.replace(old, new)
+                done.append((old, new))
     except OSError:
         for old, new in reversed(done):
             os.replace(new, old)
@@ -295,7 +296,7 @@ def _move_all(moves):
 
 
 def remove_tab(path, name, prices=None):
-    """Takes a tab away. Its files are moved into data/removed_tabs, not deleted. prices: the file with those of Tab 1."""
+    """Takes a tab away. What belongs to it is moved into data/removed_tabs, not deleted. prices: where those of Tab 1 are kept."""
     have = tabs(path)
     if name not in have:
         raise ValueError("no tab \"%s\"" % name)
@@ -303,17 +304,19 @@ def remove_tab(path, name, prices=None):
         raise ValueError("this is the only tab")
     scan, priced = have[name]
     stem = os.path.splitext(scan)[0]
-    files = [f for f in (scan, priced or prices, stem + ".icons.json", stem + ".png") if f and os.path.exists(f)]
+    files = [f for f in (scan, stem + ".png") if os.path.exists(f)]
+    documents = [d for d in (priced or prices, stem + ".icons") if d and store.exists(d)]
     folder = os.path.join(os.path.dirname(path), "removed_tabs", "%d" % time.time_ns())
-    _write(os.path.join(folder, "tab.json"), {"name": name, "files": {os.path.basename(f): f for f in files}})
+    os.makedirs(folder)
+    away = lambda paths: {os.path.basename(p): p for p in paths}
     try:
-        _move_all([(f, os.path.join(folder, os.path.basename(f))) for f in files])
+        _move_all([(f, os.path.join(folder, n)) for n, f in away(files).items()], [(d, os.path.join(folder, n)) for n, d in away(documents).items()],
+                  os.path.join(folder, "tab"), {"name": name, "files": away(files), "documents": away(documents)})
     except OSError:
-        os.remove(os.path.join(folder, "tab.json"))
         os.rmdir(folder)
         raise
     if name == FIRST:
-        _write(_order(path), dict(_read(_order(path)), closed=True))
+        _reorder(path, closed=True)
 
 
 def restore_tab(path):
@@ -321,14 +324,17 @@ def restore_tab(path):
     folders = _removed(path)
     if not folders:
         raise ValueError("no tab was taken away")
-    kept = _read(os.path.join(folders[-1], "tab.json"))
-    if any(os.path.exists(f) for f in kept["files"].values()):
+    folder = folders[-1]
+    kept = store.load(os.path.join(folder, "tab"))
+    # older versions named the documents among the files, which they were
+    documents = dict(kept.get("documents", {}), **{n[:-5]: p[:-5] for n, p in kept["files"].items() if n.endswith(".json")})
+    files = {n: p for n, p in kept["files"].items() if not n.endswith(".json")}
+    if any(map(os.path.exists, files.values())) or any(map(store.exists, documents.values())):
         raise ValueError("there is a tab \"%s\" again already" % kept["name"])
-    _move_all([(os.path.join(folders[-1], name), f) for name, f in kept["files"].items()])
-    os.remove(os.path.join(folders[-1], "tab.json"))
-    os.rmdir(folders[-1])
+    _move_all([(os.path.join(folder, n), p) for n, p in files.items()], [(os.path.join(folder, n), p) for n, p in documents.items()], os.path.join(folder, "tab"), None)
+    os.rmdir(folder)
     if kept["name"] == FIRST:
-        _write(_order(path), dict(_read(_order(path)), closed=False))
+        _reorder(path, closed=False)
     return kept["name"]
 
 
@@ -346,15 +352,14 @@ def new_tab(path, name):
 # -- what it all is worth over time
 def snapshot(path, tab, value, now=None):
     """Keeps what the items to sell of one tab ask for together, after it was priced."""
-    kept = _read(path).get("points", [])
-    kept.append({"time": now or time.time(), "tab": tab, "value": value})
-    _write(path, {"points": kept[-2000:]})
+    now = now or time.time()
+    store.put(path, {"%017.6f|%s" % (now, tab): {"time": now, "tab": tab, "value": value}}, keep=2000)
 
 
 def wealth(path, rows):
     """([(time, value of all tabs as last priced)], [(time, everything sold until then)]) in exalted. rows: of the sales ledger."""
     latest, listed = {}, []
-    for point in _read(path).get("points", []):
+    for _, point in sorted(store.entries(path).items()):
         latest[point["tab"]] = point["value"]
         listed.append((point["time"], sum(latest.values())))
     sold, total = [], 0.0

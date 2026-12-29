@@ -2,7 +2,7 @@
 
 Usage: python -m poe2.items.stash_run price [TAB ...]        without a name: every tab with items that are not priced yet
        python -m poe2.items.stash_run import
-What it does is on the board (stash_jobs.Board, data/stash_job.json), where the window and the MCP tool follow and stop it.
+What it does is on the board (stash_jobs.Board), where the window and the MCP tool follow and stop it.
 """
 import argparse, os, subprocess, sys, time
 
@@ -79,7 +79,7 @@ def run(board, base, command, pause=0.5):
     for name in board.state["steps"] if board.state["kind"] == "price" else ():
         path, prices = stash_jobs.tabs(base)[name]
         items = stash_tab.load(path, prices or triage.DETAILS)[0]
-        stash_jobs.snapshot(os.path.join(os.path.dirname(base), "wealth.json"), name, stash_tab.selling(items))
+        stash_jobs.snapshot(os.path.join(os.path.dirname(base), "wealth"), name, stash_tab.selling(items))
         left = waiting(items)
         said.append("%s: %d items priced%s" % (name, len(items) - left, ", %d not" % left if left else ""))
     board.end(False, "; ".join(said))

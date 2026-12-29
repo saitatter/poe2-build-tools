@@ -5,7 +5,7 @@ import collections, os, sys, tempfile, time
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.core import config
+from poe2.core import config, store
 from poe2.items import stash_grid as s, stash_hand
 from poe2.items.items import read_items
 
@@ -146,7 +146,10 @@ fake = Quiet()
 import json
 
 from poe2.items import stash_jobs as jobs, stash_paint, stash_tab, triage
-from poe2.trade import history, rules, sales, uses
+from poe2.trade import combos, history, rules, sales, uses
+
+kept_data = tempfile.TemporaryDirectory()  # the sales and prices of the user are not touched
+sales.FILE, history.FILE, combos.PRICES = (os.path.join(kept_data.name, name) for name in ("sales", "history", "combos"))
 
 RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
 BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
@@ -162,8 +165,7 @@ with tempfile.TemporaryDirectory() as folder:
     scan_file, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan_file, "w", encoding="utf-8") as f:
         f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
-    with open(prices, "w", encoding="utf-8") as f:
-        json.dump({"items": [known], "rates": rates, "left": 3}, f)
+    store.save(prices, {"items": [known], "rates": rates, "left": 3})
     items, got, notes = stash_tab.load(scan_file, prices)
     check("two equal items both get the price, an unknown one waits", [i["verdict"] for i in items] == ["CRAFT", "CRAFT", None] and notes == ["3 items not priced yet"])
     relisted, noted_file = os.path.join(folder, "relisted.txt"), "===== x 0,0 1x1 =====\n%s\n--------\nNote: ~price 3 chaos\n" % RING
@@ -173,7 +175,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("a new price note keeps the price that was found", (again["worth"], again["listed"]) == (30.0, 45.0) and "~price 3" in again["text"])
     check("each tab keeps its own prices", triage.details_of(triage.OPEN) == triage.DETAILS and len({triage.details_of(p) for p in (
         triage.OPEN, triage.ITEMS, os.path.join(triage.TABS, "a.txt"))}) == 3 and triage.details_of(os.path.join(triage.TABS, "a.txt")) == jobs.tabs(triage.OPEN).get(
-        "a", (0, os.path.join(triage.TABS, "a.json")))[1])
+        "a", (0, os.path.join(triage.TABS, "a")))[1])
     check("the tier after Unidentified is understood", items[2]["unidentified"] and stash_paint.badge(items[2], got)[0][0] == "identify")
     s.save_picture(image, GRID, s.picture_beside(scan_file))
     picture, grid = stash_paint.tab_picture(scan_file, items)
@@ -212,7 +214,7 @@ with tempfile.TemporaryDirectory() as folder:
           sorts["SALVAGE"] == ["Salvage"] and sorts["DISENCHANT"] == ["Disenchant"] and all(len(names) == 1 for names in sorts.values()))
     check("a price note is in the nearest orb", [jobs.price_note(v, rates) for v in (5, 30, 450)]
           == ["~price 5 exalted", "~price 2 chaos", "~price 1.5 divine"])
-    history_file = os.path.join(folder, "wealth.json")
+    history_file = os.path.join(folder, "wealth")
     for when, name, value in ((100, "a", 10.0), (200, "b", 5.0), (300, "a", 1.0)):
         jobs.snapshot(history_file, name, value, when)
     listed, sold = jobs.wealth(history_file, [{"state": "sold", "ended": 250, "got": 3.0}, {"state": "listed", "ended": 0, "got": 9}])
@@ -301,8 +303,8 @@ with tempfile.TemporaryDirectory() as folder:
 
     found, total = public_tabs.listings(Big(), "Me#1")
     check("more listings than one search names are all read", total == 120 and sorted(int(e["id"]) for e in found) == list(range(120)))
-    store = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
-    store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+    shop = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
+    shop.divine, shop._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
 
     class Pages(Big):
         def _get(self, url, payload=None, policy=None):
@@ -325,8 +327,8 @@ with tempfile.TemporaryDirectory() as folder:
           and [row[:2] for row in stash_tab.read_scan(partial)] == [(0, 0), (3, 0)] and "~price 1 chaos" in stash_tab.read_scan(partial)[0][4]
           and stash_tab.gone(partial))
     os.remove(partial)
-    public_tabs.save(store, scan_file, [entry], {"Grim Gloves": "Gloves"}, partial=True)
-    public_tabs.save(store, scan_file, [dict(entry, item=dict(entry["item"], name="Other Fingers"),
+    public_tabs.save(shop, scan_file, [entry], {"Grim Gloves": "Gloves"}, partial=True)
+    public_tabs.save(shop, scan_file, [dict(entry, item=dict(entry["item"], name="Other Fingers"),
                                                listing={"stash": {"name": "19", "x": 0, "y": 0}})], {"Grim Gloves": "Gloves"}, partial=True)
     check("a part of an import makes a tab and adds to it",
           len(stash_tab.read_scan(jobs.tabs(scan_file)["public 19"][0])) == 2)
@@ -395,8 +397,8 @@ class Refusing:
 
 
 events, market = [], Refusing()
-triage.sales.FILE, kept_sleep = os.path.join(tempfile.gettempdir(), "no-sales.json"), triage.time.sleep
-history.FILE = os.path.join(tempfile.gettempdir(), "no-history.json")
+kept_sleep = triage.time.sleep
+sales.FILE, history.FILE = (os.path.join(kept_data.name, name) for name in ("no sales", "no history"))
 triage.time.sleep = lambda seconds: None
 report_file, triage.REPORT = triage.REPORT, os.path.join(tempfile.gettempdir(), "triage_test_report.md")
 triage.triage([RING, RING.replace("Dire", "Other")], market=market, progress=events.append)
@@ -414,7 +416,7 @@ with tempfile.TemporaryDirectory() as folder:  # a sale marked while a tab is pr
             book().mark(RING, "sold", "2 chaos", 30.0)
             return Refusing.gear(self, item)
 
-        _load, _save, league = staticmethod(jobs.Market._load), staticmethod(jobs.Market._save), jobs.LocalMarket(rates).league
+        _load, _save, league = staticmethod(store.load), staticmethod(store.save), jobs.LocalMarket(rates).league
 
     kept_details, triage.DETAILS = triage.DETAILS, os.path.join(folder, "details.json")
     triage.triage([RING.replace("Dire", "Other") + "\n--------\nNote: ~price 5 exalted"], market=Selling(), progress=events.append)
@@ -434,13 +436,9 @@ def band(name, life, extra=""):
 
 class Stored:
     league = "test"
-    files = {}
 
-    def _load(self, path):
-        return self.files.get(path, {})
 
-    def _save(self, path, data):
-        self.files[path] = data
+sales.FILE, history.FILE = (os.path.join(kept_data.name, name) for name in ("learned sales", "learned history"))
 
 
 price = lambda value: {"typical": value, "low": value, "matches": 20, "how": "x"}
@@ -461,7 +459,7 @@ learned.record(band("Surprise two", 13), price(90.0))
 learned.save()
 after = history.History(Stored(), now=3000)
 check("expensive finds end the prediction", not any((after.estimate(i) or {}).get("history") == "cheap" for i in weak))
-Stored.files[sales.FILE] = {"test": [{"state": "sold", "class": "Rings", "mods": ["+50 to maximum Life"], "got": 45.0, "ended": 900}]}
+store.put(sales.FILE, {"test|1": {"state": "sold", "class": "Rings", "mods": ["+50 to maximum Life"], "got": 45.0, "ended": 900}})
 check("what you sold comes first", history.History(Stored(), now=1000).estimate(band("Sold twin", 55))["typical"] == 45.0)
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
@@ -482,15 +480,15 @@ with tempfile.TemporaryDirectory() as folder:
     with open(tab_file, "w", encoding="utf-8") as f:
         f.write("===== public 0,0 1x1 =====\n%s\n===== public 0,1 1x1 =====\n%s\n===== public 0,2 1x1 =====\n%s\n" % (
             text(made("One"), asked), text(made("Two"), asked), text(orb)))
-    jobs._write(os.path.join(folder, "tabs", "public 1.json"), {"items": [{"text": text(made("One")), "worth": 60.0}]})
-    jobs._write(stash_tab.left_file(base), {"items": [{"title": "Three", "text": text(made("Three"), asked), "tab": "public 1", "asked": 75.0, "time": 0}]})
+    store.save(os.path.join(folder, "tabs", "public 1"), {"items": [{"text": text(made("One")), "worth": 60.0}]})
+    store.save(stash_tab.left_file(base), {"items": [{"title": "Three", "text": text(made("Three"), asked), "tab": "public 1", "asked": 75.0, "time": 0}]})
     sale = lambda name, item, amount=4, unit="chaos", when="2026-12-28T10:00:00Z": {"item_id": name, "time": when, "price": {"amount": amount, "currency": unit}, "item": item}
     answer = {"result": [sale("1", made("One")), sale("3", made("Three")), sale("4", orb), sale("5", made("Five"), 1, "strange-orb"),
                          sale("6", dict(made("Six"), league="Another")), {"item_id": "7"}]}
     rates_ = {"divine": 300.0, "chaos": 15.0}
     # as older versions wrote it: without item level and modifiers
-    jobs._write(sales.FILE, {here: [{"id": "x", "title": "One, Ruby Ring", "class": "Rings", "state": "listed", "asked": 75.0, "guess": None, "since": 0, "seen": 0},
-                                    {"id": "y", "title": "Old, Bow", "class": "Bows", "state": "withdrawn", "asked": None, "since": 0, "seen": 0, "ended": 1}]})
+    store.put(sales.FILE, {here + "|1": {"id": "x", "title": "One, Ruby Ring", "class": "Rings", "state": "listed", "asked": 75.0, "guess": None, "since": 0, "seen": 0},
+                             here + "|2": {"id": "y", "title": "Old, Bow", "class": "Bows", "state": "withdrawn", "asked": None, "since": 0, "seen": 0, "ended": 1}})
     first = sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})
     check("a listing of an older version is closed, not doubled", len([r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"] == "One, Ruby Ring"]) == 1)
     rows = {r["title"]: r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows}
@@ -498,7 +496,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("with the real price, what was asked and the estimate", [rows["One, Ruby Ring"][k] for k in ("got", "asked", "guess")] == [60.0, 75.0, 60.0])
     check("and the day it was sold", rows["One, Ruby Ring"]["ended"] == sold.moment("2026-12-28T10:00:00Z") == 1798452000)
     check("what was sold leaves its tab, another stack of an orb does not", [r[4].split("\n")[2] for r in stash_tab.read_scan(tab_file)] == ["Two", "Regal Orb"])
-    check("and the list of what to settle", jobs.Market._load(stash_tab.left_file(base))["items"] == [])
+    check("and the list of what to settle", store.load(stash_tab.left_file(base))["items"] == [])
     check("the same answer again changes nothing", sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})["new"] == [])
     sales.Ledger(jobs.LocalMarket(rates_)).mark(text(made("Two")), "sold", "5 chaos")
     sold.record(base, rates_, {"result": [sale("2", made("Two"), 3, when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))]}, {"Ruby Ring": "Rings"})
@@ -508,7 +506,7 @@ with tempfile.TemporaryDirectory() as folder:
     entry = lambda item: {"title": item, "text": text(made(item), asked), "tab": "public 1", "asked": 75.0, "time": 1000000}
     stack = dict(entry("Orb"), text=text(dict(orb, stackSize=7)))
     file, names = stash_tab.left_file(base), {"Ruby Ring": "Rings"}
-    jobs._write(file, {"items": [entry("Mine"), stack]})
+    store.save(file, {"items": [entry("Mine"), stack]})
     read = lambda minutes, *found: sold.record(base, rates_, {"result": list(found)}, names, now=1000000 + 60 * minutes)["back"]
     check("one reading, or two at once, do not decide", [read(5), read(30), read(31)] == [[], [], []])
     check("a sale that cannot be read decides nothing", read(60, {"item_id": "9"}) == [])
@@ -517,7 +515,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("it is recorded as not sold, and shown to be corrected", newest("Mine")[0]["state"] == "withdrawn" and [r["do"] for r in stash.to_do(base)][:2] == ["sold?", "withdrawn"])
     stash.settle(base, stash.withdrawn(base)[0], True, "4 chaos", rates_)
     check("a direct trade replaces it", [(r["state"], r["got"]) for r in newest("Mine")] == [("sold", 60.0)] and not stash.withdrawn(base))
-    jobs._write(file, {"items": [entry("Late")]})
+    store.save(file, {"items": [entry("Late")]})
     read(30), read(60)
     read(90, sale("8", made("Late"), when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1000000 + 600))))
     check("so does a sale that the site lists late", [(r["state"], r["got"]) for r in newest("Late")] == [("sold", 60.0)] and not stash.withdrawn(base))
@@ -554,7 +552,7 @@ with tempfile.TemporaryDirectory() as folder:
 
         def _save(self, path, data):
             if path.startswith(folder):
-                jobs.Market._save(path, data)
+                store.save(path, data)
 
         def gear(self, item):
             self.asked.append(item["title"])
@@ -568,7 +566,7 @@ with tempfile.TemporaryDirectory() as folder:
     triage.triage([kinds[1]["text"], kinds[0]["text"]], market=site, progress=lambda event: None, reuse=False)
     check("the item that looks valuable is searched first", [t[:4] for t in site.asked] == ["Dire", "Chea"])
     check("the other one says probably cheap meanwhile, without a price", waiting[0][0][1:] == ("waiting", "cheap", None) and waiting[0][1][2] is None)
-    check("and no longer once it is priced", [i["likely"] for i in jobs.Market._load(triage.DETAILS)["items"]] == [None, None])
+    check("and no longer once it is priced", [i["likely"] for i in store.load(triage.DETAILS)["items"]] == [None, None])
 
     def broken(texts):
         raise estimates.EstimateError("no answer")

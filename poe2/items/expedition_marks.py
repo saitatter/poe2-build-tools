@@ -2,10 +2,11 @@
 
 Needs Pillow, numpy and scipy, but no window.
 """
-import json, os
+import os
 
 from PIL import Image, ImageDraw, ImageFont
 
+from poe2.core import store
 from poe2.items import expedition as e
 
 NEAR = 16   # a click this close to an icon means the icon
@@ -114,14 +115,13 @@ class Marks:
 
 SHOWN = {"lines": 60, "numbers": 80, "frames": 70}  # opacity in percent
 FINE = 2  # the marks are drawn this many times larger and shrunk, for smooth edges
-VIEW = os.path.join(e.FOLDER, "view.json")
+VIEW = os.path.join(e.FOLDER, "view")
 
 
 def look():
     """The opacities of the last time."""
     try:
-        with open(VIEW, encoding="utf-8") as f:
-            saved = json.load(f)
+        saved = store.load(VIEW)
         return {name: min(max(int(saved.get(name, value)), 0), 100) for name, value in SHOWN.items()}
     except (OSError, ValueError, AttributeError, TypeError):
         return dict(SHOWN)

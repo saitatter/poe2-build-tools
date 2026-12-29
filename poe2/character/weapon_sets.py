@@ -6,9 +6,9 @@ A passive point spent for one weapon set gives a point for the other set, up to 
 tree as it is while the other, used with set 2, has some passives swapped for ones that suit it better. The game switches by itself when a
 skill is tied to a set. Set 2 needs its own weapon (and quiver or off hand); the same goes for a weapon that only one skill likes.
 """
-import argparse, os
+import argparse
 
-from poe2.core import builds, cli, config
+from poe2.core import builds, cli, config, store
 from poe2.core.measure import gains, legend, measure, problems
 from poe2.core.pob_engine import Engine
 from poe2.character.passives import Tree, best_swaps
@@ -52,7 +52,7 @@ def weapons(engine, xml, market, budget):
     """Saved listings for either hand that beat the worn weapon for one skill: {skill: [(damage %, price, entry, slot)]}, best first."""
     best = {skill: [] for skill in config.SKILLS}
     for name, kind in KINDS.items():
-        if not kind.slots.startswith("Weapon") or not os.path.exists(saved_file(name)):
+        if not kind.slots.startswith("Weapon") or not store.exists(saved_file(name)):
             continue
         priced = []
         for entry in (market._load(saved_file(name)).get("listings") or {}).values():

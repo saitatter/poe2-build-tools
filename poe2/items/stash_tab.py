@@ -2,8 +2,9 @@
 
 No window and no pictures: the app shows it, stash.py answers an agent with it. It needs no third-party packages.
 """
-import json, os, re, time
+import os, re, time
 
+from poe2.core import store
 from poe2.items.items import bare, is_item, parse
 from poe2.items.triage import DETAILS
 
@@ -30,11 +31,8 @@ def noted(note, rates):
 
 def load(path, details=DETAILS):
     """(items, {"divine", "chaos"}, notes). An item is what triage saved for the same text, with its "cell" and "state"."""
-    known, saved = {}, {}
-    if os.path.exists(details):
-        with open(details, encoding="utf-8") as f:
-            saved = json.load(f)
-        known = {bare(item["text"]): item for item in saved["items"]}
+    saved = store.load(details)
+    known = {bare(item["text"]): item for item in saved.get("items", [])}
     found = []
     for row, column, height, width, text in read_scan(path) if os.path.exists(path) else []:
         item = known.get(bare(text))
@@ -50,6 +48,8 @@ def load(path, details=DETAILS):
         notes.append("prices stopped: " + saved["problem"])
     if saved.get("left"):
         notes.append("%d items not priced yet" % saved["left"])
+    if saved.get("aged"):
+        notes.append(saved["aged"])
     return found, saved.get("rates", {}), notes
 
 
@@ -194,7 +194,7 @@ def in_group(item, group):
 # -- items an import did not find any more
 def left_file(base):
     """Beside the scan file of Tab 1: what left the public tabs and is not settled yet."""
-    return os.path.join(os.path.dirname(base), "left_public.json")
+    return os.path.join(os.path.dirname(base), "left_public")
 
 
 def same_item(item):

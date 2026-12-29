@@ -12,7 +12,7 @@ old are reused instead of searching again.
 --require takes a modifier as written on an item; its number is the least accepted. After a rate limit the search
 waits and goes on by itself, unless --no-wait. --login sends the searches with the login made in PoB (default:
 "trade_login" in config.json): the site then accepts one search by total value instead of several by single modifiers. data/upgrades_report.html lists the results with short links.
-Read-only: it only searches; buying is up to the player. Raw listings are kept in data/upgrades_SLOT.json.
+Read-only: it only searches; buying is up to the player. Raw listings are kept in the database (core/store.py) as upgrades_SLOT.
 """
 import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
@@ -242,7 +242,7 @@ def label(name, options=None):
 
 
 def saved_file(name, options=None):
-    return os.path.join(ROOT, "data", "upgrades_%s.json" % re.sub(r"[^a-z]+", "_", label(name, options).lower()).strip("_"))
+    return os.path.join(ROOT, "data", "upgrades_%s" % re.sub(r"[^a-z]+", "_", label(name, options).lower()).strip("_"))
 
 
 def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options=None):

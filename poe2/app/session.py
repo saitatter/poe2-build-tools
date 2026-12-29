@@ -9,12 +9,12 @@ import json, os, shutil, time
 from PyQt6.QtCore import QObject, QTimer, QUrl, pyqtSignal
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
-from poe2.core import config
+from poe2.core import config, store
 from poe2.items import stash_jobs
 
 FOLDER = os.path.join(config.ROOT, "data", "site_session")
-STATE = os.path.join(config.ROOT, "data", "sales_history.json")
-LAST = os.path.join(config.ROOT, "data", "sales_history_last.json")  # the last answer, to look into when it could not be recorded
+STATE = os.path.join(config.ROOT, "data", "sales_history")
+LAST = os.path.join(config.ROOT, "data", "sales_history_last")  # the last answer, to look into when it could not be recorded
 SITE = "https://www.pathofexile.com"
 EVERY = 30 * 60              # seconds between two readings on its own
 MOST, SPAN = 8, 3 * 3600     # requests in this time, also when the button is pressed
@@ -41,7 +41,7 @@ class Session(QObject):
     def __init__(self, parent=None, now=time.time):
         super().__init__(parent)
         self.now, self.profile, self.page, self.window, self.busy = now, None, None, None, False
-        self.state = stash_jobs.Market._load(STATE)
+        self.state = store.load(STATE)
         self.words = ""
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.due)
@@ -52,7 +52,7 @@ class Session(QObject):
 
     def keep(self, **news):
         self.state.update(news)
-        stash_jobs._write(STATE, self.state)
+        store.save(STATE, self.state)
 
     def wait(self):
         """Seconds until the next request is allowed."""
@@ -206,7 +206,7 @@ class Session(QObject):
             return self.tell("the history could not be read (%s): %s" % (status or "no connection", body[:120]))
         self.keep(login=True, last=self.now())
         self.tell("")  # the page shows that the login worked, whatever happens to the answer
-        stash_jobs._write(LAST, found)
+        store.save(LAST, found)
         self.read.emit(found)
 
     def close(self):

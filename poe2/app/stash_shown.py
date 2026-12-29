@@ -1,5 +1,4 @@
 """What the stash page shows of its items: which are lit up, the legend, and the card beside the mouse."""
-import os
 
 from PyQt6.QtCore import QPoint, QRect, QSize, Qt
 from PyQt6.QtGui import QCursor
@@ -7,10 +6,8 @@ from PyQt6.QtWidgets import QMenu
 
 from poe2.app.look import BAD, GOLD, GOOD, menu_head, with_orbs
 from poe2.items import affixes
-from poe2.items.items import bare
 from poe2.items.stash_paint import COLOURS, MUTED, TEXT, box_of
 from poe2.items.stash_tab import LEGEND, details, in_group, matches, total
-from poe2.trade.market import Market
 
 
 class Shown:
@@ -106,11 +103,7 @@ class Shown:
 
     def shown_rows(self, item):
         """What is written on the item, with the tiers and ranges of its modifiers, and how its frame looks."""
-        file = affixes.file_of(self.base)
-        changed = os.path.getmtime(file) if os.path.exists(file) else 0
-        if changed != self.tiers[0]:
-            self.tiers = changed, Market._load(file)
-        sent = self.tiers[1].get(bare(item["text"]))
+        sent = affixes.sent(self.base, item["text"])
         known = affixes.of_listing(sent) if sent else None
         rows = affixes.rows(item["text"], known)
         return rows, affixes.look(item, rows, known)

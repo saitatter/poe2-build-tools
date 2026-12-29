@@ -5,6 +5,7 @@ importing) runs in the background: start it, then ask for the status. Nothing is
 """
 import time
 
+from poe2.core import store
 from poe2.items import stash_jobs, stash_run, stash_tab, triage
 from poe2.items.stash_tab import listed_price, money, unsure
 
@@ -110,7 +111,7 @@ def unsettled(base):
 
 
 def _left(base):
-    return triage.Market._load(stash_tab.left_file(base)).get("items", [])
+    return store.load(stash_tab.left_file(base)).get("items", [])
 
 
 def withdrawn(base):
@@ -128,7 +129,7 @@ def settle(base, entry, sold, price=None, rates=None):
             if row and row.get("auto"):
                 stash_jobs.mark(rates, {"text": entry["text"], "worth": None}, "undo")
         stash_jobs.mark(rates, {"text": entry["text"], "worth": None}, "sold", price)
-    triage.Market._save(stash_tab.left_file(base), {"items": [e for e in _left(base) if e != entry]})
+    store.save(stash_tab.left_file(base), {"items": [e for e in _left(base) if e != entry]})
 
 
 def to_do(base, first=None):

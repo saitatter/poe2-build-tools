@@ -2,6 +2,7 @@
 import os, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.core import store
 from poe2.items import public_tabs, stash, stash_jobs as jobs, stash_run, triage
 from poe2.trade import sales
 
@@ -34,7 +35,7 @@ def entry(text, worth, verdict="SELL", state="done"):
 def write_tab(path, prices, texts, entries):
     with open(path, "w", encoding="utf-8") as f:
         f.writelines("===== x 0,%d 1x1 =====\n%s\n" % pair for pair in enumerate(texts))
-    jobs._write(prices, {"items": entries, "rates": {"divine": 300.0, "chaos": 15.0}, "left": 0})
+    store.save(prices, {"items": entries, "rates": {"divine": 300.0, "chaos": 15.0}, "left": 0})
 
 
 with tempfile.TemporaryDirectory() as folder:
@@ -45,7 +46,7 @@ with tempfile.TemporaryDirectory() as folder:
     os.makedirs(os.path.join(folder, "tabs"))
     dear, cheap, fair, fresh = ring("Dire", "~price 10 divine"), ring("Grim", "~price 1 exalted"), ring("Plain"), ring("New")
     write_tab(base, triage.DETAILS, [dear, cheap], [entry(ring("Dire"), 60.0), entry(cheap, 60.0)])
-    write_tab(os.path.join(folder, "tabs", "public 1.txt"), os.path.join(folder, "tabs", "public 1.json"), [fair, fresh], [entry(fair, 45.0)])
+    write_tab(os.path.join(folder, "tabs", "public 1.txt"), os.path.join(folder, "tabs", "public 1"), [fair, fresh], [entry(fair, 45.0)])
     ask = lambda action="tabs", **more: stash.value(action, base=base, **more)
     names = lambda **more: [line.split(" | ")[2].split(" ")[0] for line in ask("items", **more).splitlines()[2:]]
 
@@ -93,7 +94,7 @@ with tempfile.TemporaryDirectory() as folder:
     ended = stash_run.run(board, base, [good], pause=0.02)
     state = jobs.last_board()
     check("when it ended each tab is told of", ended and not state["running"] and state["says"] == "Tab 1: 2 items priced; public 1: 1 items priced, 1 not")
-    check("the value of each tab is kept for the chart", [p["tab"] for p in jobs._read(os.path.join(folder, "wealth.json"))["points"]] == ["Tab 1", "public 1"])
+    check("the value of each tab is kept for the chart", [p["tab"] for p in store.entries(os.path.join(folder, "wealth")).values()] == ["Tab 1", "public 1"])
     ended = stash_run.run(jobs.Board("a test", "price", ["Tab 1", "public 1"]), base, [bad], pause=0.02)
     check("a failure ends it with the reason", not ended and jobs.last_board()["failed"] and jobs.last_board()["says"] == "pricing failed: it broke")
     board, began = jobs.Board("a test", "price", ["Tab 1"]), time.time()
@@ -129,7 +130,7 @@ with tempfile.TemporaryDirectory() as folder:
     texts = [ring("Low"), ring("High", "~price 2 divine"), ring("Mid", "~price 3 chaos")]
     events = []
     triage.triage(texts, market=Site(), progress=events.append, details_file=[two[0], two[1], two[0]], reuse=False)
-    kept = [jobs._read(path) for path in two]
+    kept = [store.load(path) for path in two]
     check("the most promising items of all tabs are searched first", Site.asked == ["High", "Mid", "Low"])
     check("and each price is written in the file of its tab", [[(i["title"].split(" ")[0], i["worth"], i["state"]) for i in k["items"]] for k in kept]
           == [[("Low", 9.0, "done"), ("Mid", 9.0, "done")], [("High", 9.0, "done")]] and [k["left"] for k in kept] == [0, 0])
