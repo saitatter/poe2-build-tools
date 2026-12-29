@@ -97,6 +97,10 @@ Prices come in item by item, with the time left and the waits for the trade site
   <img src="docs/screenshots/stash-settings.jpg" alt="The settings window with league, character, build, budgets and pricing options" width="60%">
 </p>
 
+**Cheap uniques are not always junk.** The window also says when one is an ingredient for Loreweave, what the Verisium Anvil can make of it and what
+that sells for, when a copy is special enough that the usual price is far too low, and when an unidentified one sits on a base that your NeverSink
+filter ranks high.
+
 **Fewer requests over time.** An item like one you sold or one searched lately takes that price, and items whose modifiers have only ever been cheap
 are not searched. Every fifth of those is still searched, so an expensive one ends the shortcut, and none of them is advised to be destroyed.
 

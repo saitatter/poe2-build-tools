@@ -132,6 +132,9 @@ def badge(item, rates):
     craft = item["craft"] or {}
     if mark == "listed":
         lines.append(("listed", COLOURS["EQUIP"]))
+    if item.get("uses"):
+        best = max(item["uses"], key=lambda u: (u["warning"], u["value"] or 0))
+        lines.append((best["tag"], COLOURS["CHECK"]))
     if craft.get("net") is not None:
         lines.append(("craft +%.0f" % craft["net"], COLOURS["CRAFT"]))
     return lines
@@ -210,6 +213,9 @@ def details(item, rates):
         if learned.get("price"):
             out.append(("good", "Ask about %s instead" % cost(learned["price"])))
         out += [("quiet", line) for line in learned["says"]]
+    if item.get("uses"):
+        out.append(("head", "OTHER USES"))
+        out += [("bad" if use["warning"] else "good" if use["value"] else "plain", use["says"]) for use in item["uses"]]
     out.append(("head", "CRAFTING FOR PROFIT"))
     if craft and craft.get("steps"):
         out.append(("good", "About +%s on average, for ~%s of materials" % (cost(craft["net"]), cost(craft["cost"]))))

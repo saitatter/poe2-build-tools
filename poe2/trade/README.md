@@ -18,6 +18,7 @@ Read-only: nothing here buys, lists or sends messages.
 | `rolls.py` | | which modifiers make the price: weak rolls, and the ones a similar item must have |
 | `price_item.py` | `price_item` | asking prices of similar items, of blank bases and of fractured modifiers |
 | `sales.py` | `sales` | own listings and sales; the share of the asking price that `sell_plan` counts |
+| `uses.py` | | what a unique is good for besides selling: recipes, anvil upgrades, special copies, filter tiers |
 | `history.py` | | prices learned from earlier searches and sales, so that fewer searches are needed |
 | `rules.py` | `sales` | rules learned greedily from the sales: what brings more or less than its estimate, what does not sell |
 | `combos.py`, `combos.json` | `combos` | modifier combinations buyers look for; prices in `data/combos.json` |

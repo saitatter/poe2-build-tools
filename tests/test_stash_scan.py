@@ -117,7 +117,7 @@ if os.path.exists(real + ".png") and os.path.exists(real + ".txt"):
 import json, time, types
 
 from poe2.items import stash_jobs as jobs, stash_map as m, triage
-from poe2.trade import history, rules, sales
+from poe2.trade import history, rules, sales, uses
 
 RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
 BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
@@ -321,6 +321,36 @@ Stored.files[sales.FILE] = {"test": [{"state": "sold", "class": "Rings", "mods":
 check("what you sold comes first", history.History(Stored(), now=1000).estimate(band("Sold twin", 55))["typical"] == 45.0)
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
+
+
+
+# uniques that are good for something else
+def unique(name, base, kind, extra=""):
+    return triage.parse("Item Class: %s\nRarity: Unique\n%s\n%s\n--------\nItem Level: 80\n--------\n+10 to maximum Life%s" % (kind, name, base, extra))
+
+
+class Ninja:
+    def unique(self, item):
+        price = {"Loreweave|Ornate Ringmail": 180.0, "Gloom|Runemastered Waxed Jacket": 35.0}.get(item["name"] + "|" + item["base"])
+        return price and {"typical": price, "matches": 9}
+
+    def gear(self, item):
+        return None
+
+
+lua = 'return {\n\t["Waxed Jacket"] = {\n\t\t{\n\t\t\t["name"] = "Runemastered Waxed Jacket",\n\t\t},\n\t},\n}\n'
+loot = ('Show # $type->uniques $tier->t1 !a\n\tRarity Unique\n\tBaseType == "Ring" "Ruby"\n'
+        'Show # $type->uniques $tier->hideable !c\n\tBaseType == "Iron Ring"\n')
+known = uses.Uses(Ninja(), recipes=uses.read_recipes(lua), tiers=uses.read_tiers(loot), costs={})
+ring_use = known.of(unique("Ming", "Amethyst Ring", "Rings"), 0.9)
+check("a unique ring is an ingredient, with what that is worth", [(u["tag"], u["value"]) for u in ring_use] == [("Loreweave", 3.0)])
+forge = known.of(unique("Gloom", "Waxed Jacket", "Body Armours"), 0.9)
+check("a unique that the anvil makes dear says so", [(u["tag"], u["value"]) for u in forge] == [("forge 35", 35.0)])
+rich = known.of(unique("Gloom", "Iron Hat", "Helmets", "\n--------\nSockets: S S\n--------\nTwice Corrupted"), 1.0)
+check("a special copy is not trusted to the cheapest price", rich and rich[0]["warning"] and "twice corrupted" in rich[0]["says"] and "2 sockets" in rich[0]["says"])
+blank = known.of(triage.parse("Item Class: Jewels\nRarity: Unique\nRuby\n--------\nUnidentified"), None)
+check("an unidentified unique on a good base is pointed out", [u["tag"] for u in blank] == ["good base"] and uses.read_tiers(loot) == {"Ring": "t1", "Ruby": "t1"})
+check("other items have no such uses", known.of(triage.parse(RING), 5.0) == [])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)
