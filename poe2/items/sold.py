@@ -1,0 +1,93 @@
+"""Records the sales that the trade site lists in your history: the price each item really brought. No window and no requests:
+app/session.py reads the history with your login and gives the answer to record().
+
+An answer is {"result": [{"item_id", "time": "2026-12-29T10:00:00Z", "price": {"amount", "currency"}, "item": as in a listing}, ...]}.
+"""
+import calendar, os, time
+
+from poe2.items import public_tabs, stash_jobs, stash_tab, triage
+from poe2.items.items import bare, parse
+from poe2.trade import sales
+from poe2.trade.market import SITE, Market
+
+RECENT = 3 * 86400  # an item without modifiers, as currency, is only looked for this long: later it is another one like it
+
+
+def moment(text):
+    return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))
+
+
+def value_of(price, rates, digest):
+    """In exalted, or None without a rate for its orb."""
+    unit = str(price["currency"]).lower()
+    rate = 1.0 if unit in ("exalted", "exalted orb") else rates.get(unit) or digest.get(unit)
+    return float(price["amount"]) * rate if rate else None
+
+
+def record(base, rates, answer, known=None):
+    """Writes the sales that are not in the ledger yet, and takes what was sold out of its tab and off the list of what to settle.
+    ({"new": [titles], "unknown": how many have no usable price or text}). Calling it again with the same answer changes nothing."""
+    ledger = sales.Ledger(stash_jobs.LocalMarket(rates))
+    league, known = ledger.market.league, public_tabs.bases() if known is None else known
+    digest = (Market._load(SITE).get("ninja " + league) or {}).get("value") or {}
+    have = {row.get("sale") for row in ledger.rows}
+    there, worth = {}, {}  # what lies in the tabs, and what it was found to be worth
+    for name, (path, prices) in stash_jobs.tabs(base).items():
+        for row in stash_tab.read_scan(path) if os.path.exists(path) else []:
+            there.setdefault(stash_tab.same_item(parse(row[4])), []).append((path, row[:2], row[4]))
+        for item in Market._load(prices or triage.DETAILS).get("items", []):
+            worth[bare(item["text"])] = item.get("worth")
+    new, unknown = [], 0
+    for sale in answer.get("result") or []:
+        try:
+            key, when = "%s|%s" % (sale["item_id"], sale["time"]), moment(sale["time"])
+            if key in have or sale["item"].get("league", league) != league:
+                continue
+            item, got = parse(public_tabs.text_of({"item": sale["item"]}, known)), value_of(sale["price"], rates, digest)
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            unknown += 1
+            continue
+        if got is None:
+            unknown += 1  # not marked as read: the next time its orb may have a rate
+            continue
+        same = [r for r in ledger.rows if (r["title"], r["ilvl"], tuple(r["mods"])) == stash_tab.same_item(item) and not r.get("sale")]
+        # the row of its listing, or what the user marked by hand: the site knows the price better
+        row = next((r for state in ("listed", "sold") for r in reversed(same) if r["state"] == state and r["since"] <= when + 86400), None)
+        if row is None:
+            row = sales.row_of(item, when)
+            ledger.rows.append(row)
+        copies = there.get(stash_tab.same_item(item), [])
+        if copies:
+            row["asked"] = row["asked"] or stash_tab.noted(parse(copies[0][2])["note"], rates)
+            row["guess"] = row["guess"] or worth.get(bare(copies[0][2]))
+        row.update(state="sold", ended=when, seen=max(row.get("seen", 0), when), got=got, sale=key, text=bare(item["text"]), found=False)
+        row["since"] = min(row["since"], when)
+        have.add(key)
+        new.append(item["title"])
+    if tidy(base, ledger, there) or new:
+        ledger.save()
+    return {"new": new, "unknown": unknown}
+
+
+def tidy(base, ledger, there):
+    """Each sale accounts for one item: in a tab, or among those that left the public tabs. Whether anything changed."""
+    left, changed = Market._load(stash_tab.left_file(base)).get("items", []), False
+    before = len(left)
+    for row in ledger.rows:
+        if row.get("found") is not False or not row.get("sale"):
+            continue
+        item = row["title"], row["ilvl"], tuple(row["mods"])
+        if not row["mods"] and time.time() - row["ended"] > RECENT:
+            continue
+        entry = next((e for e in left if (stash_tab.same_item(parse(e["text"])) == item if row["mods"] else bare(e["text"]) == row["text"])), None)
+        copy = there.get(item, [None])[0] if row["mods"] else None  # one stack of currency is like another: the next import tells
+        if entry:
+            left.remove(entry)
+        elif not (copy and stash_tab.take_out(copy[0], copy[1], "sold")):
+            continue
+        else:
+            there[item].remove(copy)
+        row["found"] = changed = True
+    if len(left) != before:
+        Market._save(stash_tab.left_file(base), {"items": left})
+    return changed

@@ -97,6 +97,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Right click on an item | everything you can do with it, in groups; what is salvaged, disenchanted or sold leaves the tab and can be brought back |
 | Right click on an empty place | the tab and the pricing options |
 | Listed, Sold, Withdrawn | records what happened to an item; rules are learned from what sold |
+| Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page; needs `python -m pip install PyQt6-WebEngine` |
 | Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
 | Get price models (Settings) | optional: [StashSage](https://github.com/rheinze08/StashSage) models that say which items to search first; needs Python 3.11 to 3.13 beside this one and 550 MB |

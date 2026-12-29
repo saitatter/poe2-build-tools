@@ -38,7 +38,7 @@ from PyQt6.QtCore import QEvent, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QPushButton
 
-from poe2.app import stash as page_module, window as w
+from poe2.app import session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory() as folder:
     for word in stash_icons.ORBS:
         Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(folder, "icons", word + ".png"))
 
+    session.STATE, session.FOLDER = os.path.join(folder, "history_state.json"), os.path.join(folder, "session")
     planner = ExpeditionPage(folder, 3, None, reach=110, radius=38, values=e.parse_values(None), measured=True)
     window = w.Window(scan, None, prices, planner)
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
@@ -268,6 +269,39 @@ with tempfile.TemporaryDirectory() as folder:
     window.go("sales")
     app.processEvents()
     check("wealth and sales have what was recorded", len(window.pages["wealth"].chart.sold) == 1 and "Sold Loop" in window.pages["sales"].words.toPlainText() + str(row))
+    # sales that the trade site lists; nothing is sent
+    reader, clock = window.pages["sales"].session, [1000000.0]
+    reader.now = lambda: clock[0]
+    asks = []
+    kept_ask, reader.ask = reader.ask, lambda: asks.append(clock[0])
+    reader.due()
+    check("without a login nothing is asked", not asks and window.pages["sales"].login.isVisibleTo(window) and not window.pages["sales"].again.isVisibleTo(window))
+    window.pages["sales"].tabs.rates.setdefault("divine", 300.0)
+    entry_ = {"item_id": "a1", "time": "2026-12-29T10:00:00Z", "price": {"amount": 3, "currency": "divine"}, "item": dict(entry["item"], league=sales.Ledger(jobs.LocalMarket({})).market.league)}
+    reader.take({"status": 200, "body": json.dumps({"result": [entry_]})})
+    bought = [r for r in sales.Ledger(jobs.LocalMarket(page.rates)).rows if r.get("sale")]
+    check("a sale of the site is recorded with its price", len(bought) == 1 and bought[0]["got"] == 900 and "1 new sale" in reader.words and reader.logged_in()
+          and window.pages["sales"].again.isVisibleTo(window))
+    reader.take({"status": 200, "body": json.dumps({"result": [entry_]})})
+    check("the same answer again changes nothing", "no new sales" in reader.words and len([r for r in sales.Ledger(jobs.LocalMarket(page.rates)).rows if r.get("sale")]) == 1)
+    reader.due()
+    reader.keep(asked=[clock[0]])
+    reader.due()
+    clock[0] += 1801
+    reader.due()
+    check("it is read every half hour", len(asks) == 2)
+    reader.keep(asked=[clock[0] - n for n in range(8, 0, -1)])
+    check("and at most 8 times in 3 hours", 10700 < reader.wait() <= 10800)
+    reader.keep(asked=[])
+    reader.take({"status": 429, "wait": "600", "body": ""})
+    check("a lock of the site is waited out", reader.wait() == 600 and "locked" in reader.words)
+    reader.take({"status": 403, "wait": None, "body": "<html>checking"})
+    still = reader.logged_in()
+    reader.take({"status": 401, "wait": None, "body": "{}"})
+    check("only a refusal of the login asks for a new one", still and not reader.logged_in())
+    check("a login does not lead to other sites", session.allowed("www.pathofexile.com") and session.allowed("steamcommunity.com")
+          and not session.allowed("pathofexile.com.evil.net") and not session.allowed("evilpathofexile.com"))
+    reader.ask = kept_ask
     window.go("settings")
     settings = window.pages["settings"]
     for key, value in (("league", "Next"), ("skills", "Lightning Arrow, Bow Shot"), ("max_cost", "50")):

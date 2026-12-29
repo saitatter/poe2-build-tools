@@ -9,6 +9,7 @@ agent and sends nothing to the game. What it shows and starts is in [items](../i
 | `stash.py` | the stash page: a tab with prices, details, the right click menu, collecting, pricing and importing |
 | `expedition.py` | the Expedition page: marks on the map and the plan around them |
 | `pages.py` | to do, wealth, sales and settings |
+| `session.py` | your sales from the trade site, with a login of the app's own (needs PyQt6-WebEngine) |
 | `dialogs.py` | the small windows: a price, the modifiers to compare by, a long text |
 | `look.py` | colours, style sheet, icons, buttons with their explanation, the progress bar |
 

@@ -6,7 +6,7 @@ to the game: the program reads what you copied and where your mouse is. A second
 """
 import argparse, getpass, json, os, sys, time, traceback
 
-from PyQt6.QtCore import QRect, QSize, Qt
+from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt
 from PyQt6.QtGui import QColor, QGuiApplication, QPalette
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
@@ -170,6 +170,7 @@ class Window(QMainWindow):
             pass  # it opens in the usual place
         self.hide()  # what still has to end may take a moment
         self.stash.close_jobs()
+        self.pages["sales"].session.close()
         if self.expedition:
             self.expedition.close_jobs()
         event.accept()
@@ -233,6 +234,7 @@ def listen(window, name=None):
 
 
 def make_app():
+    QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)  # the login page needs it, before the app is made
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     colours = QPalette()  # what the style sheet does not name, such as arrows
@@ -263,6 +265,7 @@ def run(page=None, file=None, image=None, plan=None):
     if scan == OPEN:
         window.restore()
     window.show()
+    window.pages["sales"].session.begin()
     stash_icons.fetch_later(window.stash.icon_folder)
     if page and page != "stash":
         window.ask(page, file)

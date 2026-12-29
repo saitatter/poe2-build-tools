@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- The app can record your sales on its own, with the price they brought: log in once on the Sales page (needs `PyQt6-WebEngine`).
 - Pricing can start with the items that look valuable, by the StashSage price models (Settings, "Get price models"), and marks the others as
   probably cheap until they are searched. The models only decide the order; every price still comes from the trade site.
 - One app for everything (`poe2-tools.bat`, PyQt6): stash, to do list, Expedition planner, wealth, sales and settings, with a menu on

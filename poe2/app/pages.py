@@ -7,8 +7,9 @@ from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPlain
 
 from poe2.app import dialogs
 from poe2.app.look import BAD, EDGE, GOLD, GOOD, button, card, label, with_orbs
+from poe2.app.session import Session
 from poe2.core import builds, config
-from poe2.items import estimates, stash, stash_jobs, stash_tab
+from poe2.items import estimates, sold, stash, stash_jobs, stash_tab
 from poe2.items.stash_paint import COLOURS, MUTED
 
 MOST_LINES = 60  # in the to do list
@@ -162,13 +163,49 @@ class Wealth:
 class Sales:
     def __init__(self, tabs):
         self.tabs, self.words = tabs, QPlainTextEdit()
-        self.widget, inside = page("Sales", "Your recorded listings and sales, and what they say about your prices. Record them with a right click on an item.")
+        self.widget, inside = page("Sales", "Your recorded listings and sales, and what they say about your prices. Record them with a right click on an item, or log in below and "
+                                              "the app records what the trade site says you sold.")
+        self.session, across = Session(self.widget), QHBoxLayout()
+        self.about = label("", "quiet", wrap=True)
+        self.login = button("Log in", "character", "Opens the login page of pathofexile.com in a window of the app. Once is enough: the login stays on this computer, "
+                            "and the app never sees your password.", self.session.login, main=True)
+        self.again = button("Read sales now", "again", "Reads your sales from the trade site. On its own the app does it every half hour while it is open.", self.session.ask)
+        self.logout = button("Log out", "withdrawn", "Forgets the login of the app. The recorded sales stay.", self.session.logout)
+        across.addWidget(self.about, 1)
+        for made in (self.login, self.again, self.logout):
+            across.addWidget(made)
+        inside.addLayout(across)
+        self.session.said.connect(self.controls)
+        self.session.read.connect(self.arrived)
+        self.controls()
         self.words.setReadOnly(True)
         self.words.setStyleSheet("font-family: Consolas; padding: 10px")
         inside.addWidget(self.words, 1)
 
     def fill(self):
         self.words.setPlainText(stash_jobs.history(self.tabs.rates))
+        self.controls()
+
+    def controls(self, *_):
+        session = self.session
+        signed, last = session.logged_in(), session.state.get("last")
+        self.about.setText(" | ".join(filter(None, [
+            "Sales are recorded on their own" if signed else "Sales are not read from the trade site: the app is not logged in",
+            "last read " + stash_tab.age(time.time() - last) if last else "", session.words])))
+        self.login.setVisible(not signed)
+        self.again.setVisible(signed)
+        self.again.setEnabled(not session.busy)
+        self.logout.setVisible(signed)
+
+    def arrived(self, answer):
+        """The history of the trade site: what is new in it is recorded and leaves the tabs."""
+        found = sold.record(self.tabs.base, self.tabs.rates, answer)
+        new = found["new"]
+        words = "%d new sale%s: %s" % (len(new), "" if len(new) == 1 else "s", ", ".join(new[:3]) + (" and more" if len(new) > 3 else "")) if new else "no new sales"
+        self.session.tell(words + (" | %d could not be read" % found["unknown"] if found["unknown"] else ""))
+        if new:
+            self.tabs.reread("recorded " + words)
+            self.words.setPlainText(stash_jobs.history(self.tabs.rates))
 
 
 # (heading, [(key, name, what it does)]); the kind of field follows from the key

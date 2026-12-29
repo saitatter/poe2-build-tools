@@ -5,6 +5,7 @@
 | `collect_items.py` | | saves every item you copy with Ctrl+C (`collect-items.bat`); it only reads the clipboard |
 | `items.py` | | reads the text of a copied item |
 | `expedition.py` | | plans where to place Expedition explosives from a screenshot with the map overlay open, and draws the chain on it; needs numpy, scipy and Pillow |
+| `sold.py` | | records the sales that the trade site lists in your history |
 | `estimates.py` | | which items look valuable, by the price models of [StashSage](https://github.com/rheinze08/StashSage); only for the order of pricing. `estimates_worker.py` runs them in a Python of their own |
 | `expedition_marks.py` | | places marked by hand on the map, and the picture of marks and plan; the Expedition page of the [app](../app/README.md) shows it |
 | `stash_grid.py` | | finds the grid and one box per item in a picture of a stash tab; needs numpy and Pillow |

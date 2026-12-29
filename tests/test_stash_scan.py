@@ -1,6 +1,6 @@
 """Offline tests of the prices on a stash tab and of finding items in a picture of a drawn stash tab; needs numpy and Pillow. Usage: python test_stash_scan.py
 With data/test/stash_tab1.png and .txt (a real tab and its full scan, not in the repository) that tab is checked too."""
-import collections, os, sys, tempfile
+import collections, os, sys, tempfile, time
 
 from PIL import Image, ImageDraw
 
@@ -415,6 +415,41 @@ check("what you sold comes first", history.History(Stored(), now=1000).estimate(
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
 
+
+# the sales that the trade site lists
+from poe2.items import public_tabs, sold, stash_tab
+with tempfile.TemporaryDirectory() as folder:
+    kept_file, sales.FILE = sales.FILE, os.path.join(folder, "sales.json")
+    base, tab_file = os.path.join(folder, "open.txt"), os.path.join(folder, "tabs", "public 1.txt")
+    os.makedirs(os.path.dirname(tab_file))
+    here = jobs.LocalMarket({}).league
+    made = lambda name, life=30: {"name": name, "typeLine": "Ruby Ring", "baseType": "Ruby Ring", "rarity": "Rare", "ilvl": 80, "frameType": 2, "properties": [],
+                                  "explicitMods": [{"description": "+%d to maximum Life" % life}], "league": here}
+    orb = {"typeLine": "Regal Orb", "baseType": "Regal Orb", "frameType": 5, "stackSize": 3, "properties": []}
+    text = lambda item, price=None: public_tabs.text_of({"item": item, "listing": {"price": price}}, {"Ruby Ring": "Rings"})
+    asked = {"type": "~price", "amount": 5, "currency": "chaos"}
+    with open(tab_file, "w", encoding="utf-8") as f:
+        f.write("===== public 0,0 1x1 =====\n%s\n===== public 0,1 1x1 =====\n%s\n===== public 0,2 1x1 =====\n%s\n" % (
+            text(made("One"), asked), text(made("Two"), asked), text(orb)))
+    jobs._write(os.path.join(folder, "tabs", "public 1.json"), {"items": [{"text": text(made("One")), "worth": 60.0}]})
+    jobs._write(stash_tab.left_file(base), {"items": [{"title": "Three", "text": text(made("Three"), asked), "tab": "public 1", "asked": 75.0, "time": 0}]})
+    sale = lambda name, item, amount=4, unit="chaos", when="2026-12-28T10:00:00Z": {"item_id": name, "time": when, "price": {"amount": amount, "currency": unit}, "item": item}
+    answer = {"result": [sale("1", made("One")), sale("3", made("Three")), sale("4", orb), sale("5", made("Five"), 1, "strange-orb"),
+                         sale("6", dict(made("Six"), league="Another")), {"item_id": "7"}]}
+    rates_ = {"divine": 300.0, "chaos": 15.0}
+    first = sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})
+    rows = {r["title"]: r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows}
+    check("sales are recorded once, others are counted as unknown", first["new"] == ["One, Ruby Ring", "Three, Ruby Ring", "Regal Orb"] and first["unknown"] == 2)
+    check("with the real price, what was asked and the estimate", [rows["One, Ruby Ring"][k] for k in ("got", "asked", "guess")] == [60.0, 75.0, 60.0])
+    check("and the day it was sold", rows["One, Ruby Ring"]["ended"] == sold.moment("2026-12-28T10:00:00Z") == 1798452000)
+    check("what was sold leaves its tab, another stack of an orb does not", [r[4].split("\n")[2] for r in stash_tab.read_scan(tab_file)] == ["Two", "Regal Orb"])
+    check("and the list of what to settle", jobs.Market._load(stash_tab.left_file(base))["items"] == [])
+    check("the same answer again changes nothing", sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})["new"] == [])
+    sales.Ledger(jobs.LocalMarket(rates_)).mark(text(made("Two")), "sold", "5 chaos")
+    sold.record(base, rates_, {"result": [sale("2", made("Two"), 3, when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))]}, {"Ruby Ring": "Rings"})
+    twice = [r["got"] for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"].startswith("Two")]
+    check("a sale marked by hand gets the real price, not a second row", twice == [45.0])
+    sales.FILE = kept_file
 
 # the price models only choose the order
 from poe2.items import estimates
