@@ -1,7 +1,7 @@
-"""Your public stash tabs, read from the trade site: what you list there, with its place and price. Nothing is sent to the game.
+"""Your public stash tabs, read from the trade site: what is in them, with its place and price if it has one. Nothing is sent to the game.
 
 Usage: python -m poe2.items.public_tabs ACCOUNT [--open data/stash_open.txt]
-Only public tabs can be seen, and only what is listed. Each becomes a tab of stash_map, in data/tabs.
+Only public tabs can be seen. Each becomes a tab of stash_map, in data/tabs.
 """
 import argparse, functools, json, os, re, time
 
@@ -67,22 +67,48 @@ def listings(market, account, say=lambda event: None):
                 say({"phase": "limit", "wait": error.wait})
                 time.sleep(error.wait + 1)
 
-    query = {"status": {"option": "any"}, "stats": [{"type": "and", "filters": []}],
-             "filters": {"trade_filters": {"filters": {"account": {"input": account}}}}}
     url = "%s/search/poe2/%s" % (TRADE, market.league.replace(" ", "%20"))
-    found, ids, total = [], [], 0
-    for order in ("asc", "desc"):  # one search names 100 listings; from the other end come 100 more
-        result = patient(lambda: market._get(url, {"query": query, "sort": {"price": order}}, policy="search"))
-        total = result.get("total", 0)
-        new = [i for i in result.get("result", []) if i not in ids]
-        ids += new
-        for start in range(0, len(new), PAGE):
-            say({"phase": "public", "done": len(found), "total": total})
-            page = patient(lambda: market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(new[start:start + PAGE]), result["id"]), policy="fetch"))
-            found += [entry for entry in page["result"] if entry]
-        if total <= len(ids):
-            break
-    return found, total
+    ids, total, last = {}, 0, None  # ids: a dict keeps the order and drops what two searches both name
+
+    def search(levels=None, order=("price", "asc")):
+        nonlocal last
+        # without "sale_type" the site shows only what has a price
+        query = {"status": {"option": "any"}, "stats": [{"type": "and", "filters": []}],
+                 "filters": {"trade_filters": {"filters": {"account": {"input": account}, "sale_type": {"option": "any"}}}}}
+        if levels:
+            query["filters"]["type_filters"] = {"filters": {"ilvl": {"min": levels[0], "max": levels[1]}}}
+        result = patient(lambda: market._get(url, {"query": query, "sort": {order[0]: order[1]}}, policy="search"))
+        ids.update(dict.fromkeys(result.get("result", [])))
+        last = result.get("id") or last
+        say({"phase": "public", "done": 0, "total": max(total, result.get("total", 0))})
+        return result.get("total", 0), len(result.get("result", []))
+
+    def narrow(low, high):
+        """A search names only so many listings: the item levels are halved until each half fits."""
+        count, named = search((low, high))
+        if count <= named:
+            return
+        if low < high:
+            middle = (low + high) // 2
+            narrow(low, middle)
+            narrow(middle + 1, high)
+        else:  # one item level with more than fit: from other ends
+            for order in (("price", "desc"), ("indexed", "asc"), ("indexed", "desc")):
+                search((low, high), order)
+
+    total, named = search()
+    if total > named:
+        narrow(1, 100)
+        for order in (("price", "desc"), ("indexed", "asc"), ("indexed", "desc")):  # what has no item level, as currency
+            if len(ids) >= total:
+                break
+            search(None, order)
+    found, wanted = [], list(ids)
+    for start in range(0, len(wanted), PAGE):
+        say({"phase": "public", "done": len(found), "total": len(wanted)})
+        page = patient(lambda: market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(wanted[start:start + PAGE]), last), policy="fetch"))
+        found += [entry for entry in page["result"] if entry]
+    return found, max(total, len(wanted))
 
 
 def save(market, open_path, entries, known, get=stash_icons.download, say=lambda event: None):

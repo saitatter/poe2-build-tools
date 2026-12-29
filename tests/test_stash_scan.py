@@ -375,15 +375,29 @@ with tempfile.TemporaryDirectory() as folder:
 
 
         class Site:
-            league, calls = "Test", []
+            league, calls, asked = "Test", [], []
 
             def _get(self, url, payload=None, policy=None):
                 self.calls.append(policy)
+                self.asked.append(payload)
                 return {"total": 1, "result": ["a"], "id": "q"} if policy == "search" else {"result": [entry]}
 
 
         site = Site()
         check("one search and one page for a single listing", public_tabs.listings(site, "Me#1") == ([entry], 1) and site.calls == ["search", "fetch"])
+        check("items without a price are asked for too", site.asked[0]["query"]["filters"]["trade_filters"]["filters"]["sale_type"] == {"option": "any"})
+        class Big(Site):
+            """120 listings, two of each of the levels 1 to 60; a search names 50 at most."""
+            def _get(self, url, payload=None, policy=None):
+                if policy == "fetch":
+                    return {"result": [{"id": i} for i in url.split("/fetch/")[1].split("?")[0].split(",")]}
+                levels = payload["query"]["filters"].get("type_filters", {}).get("filters", {}).get("ilvl", {"min": 0, "max": 100})
+                inside = [str(n) for n in range(120) if levels["min"] <= n // 2 + 1 <= levels["max"]]
+                return {"total": len(inside), "result": inside[:50], "id": "q"}
+
+
+        found, total = public_tabs.listings(Big(), "Me#1")
+        check("more listings than one search names are all read", total == 120 and sorted(int(e["id"]) for e in found) == list(range(120)))
         store = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
         store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
         made = public_tabs.save(store, window.base, [entry], {"Grim Gloves": "Gloves"})
