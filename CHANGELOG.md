@@ -5,6 +5,12 @@
 ### Features
 - `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the
   price is, whether and how to craft on it for profit, and what it lacks for better paid combinations. `scan_stash` opens it.
+- The `stash_map` window works without an AI agent: buttons scan the stash, price the items one by one with progress and time left, import the
+  character, edit the settings and plan crafting. It opens before the first scan too.
+- Items can be marked in the window as listed, sold or withdrawn. Rules learned from the sales say which items bring more or less than their
+  estimate or do not sell; `sales` with `action=rules` gives them with the data.
+- Pricing asks the trade site less: an item like one you sold or one searched lately takes that price, and items whose modifiers were always
+  cheap are not searched (every fifth still is, and none is advised to be destroyed). Settings or `--no-history` turn it off.
 - Path of Building MCP server, trade upgrade search ranked by PoB, item triage and a Claude Code skill.
 - `check_set` equips several items together and reports the total change and what breaks.
 - `find_upgrades` can be limited to a base, required modifiers, energy shield or evasion, waits for rate limits on

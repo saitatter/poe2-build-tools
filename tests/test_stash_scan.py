@@ -116,7 +116,8 @@ if os.path.exists(real + ".png") and os.path.exists(real + ".txt"):
 # the window with the prices
 import json, time, types
 
-from poe2.items import stash_map as m
+from poe2.items import stash_jobs as jobs, stash_map as m, triage
+from poe2.trade import history, rules, sales
 
 RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
 BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
@@ -127,6 +128,8 @@ known = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
          "craft": {"says": "+20 ex for ~10 ex", "why": None, "net": 20.0, "cost": 10.0, "better": 0.4, "worse": 0.1, "hits": [],
                    "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}, {"name": "Chaos Orb", "cost": 9.0, "stop": 45.0}]}}
 with tempfile.TemporaryDirectory() as folder:
+    # the real sales, settings and report of the user are not touched
+    sales.FILE, jobs.CONFIG, jobs.OPTIONS = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json"))
     scan_file, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan_file, "w", encoding="utf-8") as f:
         f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
@@ -173,7 +176,151 @@ with tempfile.TemporaryDirectory() as folder:
         window.pinned = None
         window.hover(mouse)
         check("items of another group are not pointed at", window.over is None and not problems)
+        check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
+
+        from tkinter import simpledialog
+        window.choose("All")
+        window.pin(mouse)
+        asked, simpledialog.askstring = simpledialog.askstring, lambda *a, **k: "2 chaos"
+        window.marks["sold"].invoke()
+        simpledialog.askstring = asked
+        check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD"
+              and "Marked sold for 30 ex" in window.words.get("1.0", "end"))
+        window.marks["undo"].invoke()
+        check("and the mark can be taken back", window.pinned["mark"] is None and not problems)
+
+        # a job reports progress and the window follows it
+        script = ('import json; print("PROGRESS " + json.dumps({"phase": "pricing", "done": 1, "total": 3, "searches": 2, "item": "Dire Loop"}), flush=True)\n'
+                  'import time; time.sleep(30)')
+        real = jobs.subprocess.Popen
+        jobs.subprocess.Popen = lambda command, **more: real([sys.executable, "-u", "-c", script], **more)
+        window.price()
+        jobs.subprocess.Popen = real
+        until = time.time() + 10
+        while time.time() < until and window.progress.done != 1:
+            root.update()
+        check("progress and the time left are shown", "1 of 3 done" in window.doing.get() and "about 2:00 left" in window.doing.get()
+              and str(window.actions["Price items"]["state"]) == "disabled" and str(window.actions["Stop"]["state"]) == "normal")
+        window.stop()
+        check("pricing can be stopped", window.job is None and str(window.actions["Price items"]["state"]) == "normal" and not problems)
+
+        jobs._write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
+        dialog = m.stash_dialogs.settings_window(root, lambda: None)
+        for key, value in (("league", "Next"), ("skills", "Lightning Arrow, Bow Shot"), ("max_cost", "50")):
+            dialog.entries[key].delete(0, "end")
+            dialog.entries[key].insert(0, value)
+        dialog.save()
+        written = jobs.settings()
+        check("the settings are saved in their types and other keys stay", written["league"] == "Next" and written["skills"] == ["Lightning Arrow", "Bow Shot"]
+              and written["budgets"] == [20] and written["kept"] == 1 and jobs.options()["max_cost"] == 50)
         root.destroy()
+
+# what the sales say
+sold = lambda kind, ratio, mods=(): {"state": "sold", "class": kind, "rarity": "Rare", "mods": list(mods), "guess": 40.0, "got": 40.0 * ratio, "since": 0}
+rows = [sold("Rings", 0.5), sold("Rings", 0.5), sold("Rings", 0.6)] + [sold("Belts", 1.0) for _ in range(4)]
+found = rules.price_rules(rows)
+check("a kind that sells for less becomes a rule", [(r["when"], round(r["factor"], 2)) for r in found[:1]] == [([("class", "Rings")], 0.5)])
+check("the rule holds for another item of that kind only", rules.matching(found, sold("Rings", 1)) and not rules.matching(found, sold("Belts", 1)))
+check("two sales make no rule", rules.price_rules(rows[:2] + rows[3:]) == [])
+spirit = [sold("Amulets", 2.0, ["+%d to Spirit" % n]) for n in (30, 40, 50)] + [sold("Amulets", 1.0, ["+1 to maximum Life"]) for _ in range(3)]
+check("a modifier that brings more is found, whatever its number", ("mod", "+# to spirit") in rules.price_rules(spirit)[0]["when"])
+unsold = [dict(sold("Boots", 1), state="withdrawn") for _ in range(3)] + [sold("Rings", 1) for _ in range(3)]
+check("what does not sell is said", any(r["kind"] == "unsold" and r["unsold"] == 3 for r in rules.infer(unsold, now=1)))
+progress = jobs.Progress(now=100)
+progress.take({"phase": "pricing", "done": 0, "total": 4, "searches": 4, "item": "a"}, now=100)
+progress.take({"phase": "pricing", "done": 2, "total": 4, "searches": 2, "item": "b"}, now=130)
+check("the time left follows the searches made so far", progress.seconds_left(now=130) == 30)
+progress.take({"phase": "limit", "wait": 90}, now=130)
+check("a wait for the trade site is counted down", "waiting for the trade site limit: 1:30" in progress.words(now=130))
+
+
+# pricing item by item: a refusal of the trade site is waited out, and each item is saved
+class Refusing:
+    league, refused, seen = "test", 0, []
+
+    def remembers(self, name):
+        return False
+
+    def gear_key(self, item):
+        return item["text"]
+
+    def gear(self, item):
+        if not self.refused:
+            self.refused = 1
+            raise triage.RateLimited("wait", 0)
+        return {"matches": 9, "how": "x", "low": 5.0, "typical": 30.0}
+
+    def ninja(self):
+        return {}
+
+    def value(self, name):
+        return None, None
+
+    def divine(self):
+        return 300.0
+
+    def _rate(self, currency):
+        return 1.0
+
+    def _load(self, path):
+        return {}
+
+    def _save(self, path, data):
+        if path == triage.DETAILS:
+            self.seen.append([i["state"] for i in data["items"]])
+
+
+events, market = [], Refusing()
+triage.sales.FILE, kept_sleep = os.path.join(tempfile.gettempdir(), "no-sales.json"), triage.time.sleep
+history.FILE = os.path.join(tempfile.gettempdir(), "no-history.json")
+triage.time.sleep = lambda seconds: None
+report_file, triage.REPORT = triage.REPORT, os.path.join(tempfile.gettempdir(), "triage_test_report.md")
+triage.triage([RING, RING.replace("Dire", "Other")], market=market, progress=events.append)
+triage.time.sleep = kept_sleep
+os.remove(triage.REPORT)
+check("a refusal is waited out and the item still priced", [e["phase"] for e in events].count("limit") == 1 and events[-1]["phase"] == "done")
+check("the details are saved while it runs", market.seen[0] == ["working", "waiting"] and ["done", "working"] in market.seen and market.seen[-1] == ["done", "done"])
+
+
+
+# prices learned before save searches
+def band(name, life, extra=""):
+    return triage.parse("Item Class: Rings\nRarity: Rare\n%s\nRuby Ring\n--------\nItem Level: 80\n--------\n+%d to maximum Life%s" % (name, life, extra))
+
+
+class Stored:
+    league = "test"
+    files = {}
+
+    def _load(self, path):
+        return self.files.get(path, {})
+
+    def _save(self, path, data):
+        self.files[path] = data
+
+
+price = lambda value: {"typical": value, "low": value, "matches": 20, "how": "x"}
+learned = history.History(Stored(), now=1000)
+for n in range(6):
+    learned.record(band("Cheap %d" % n, 20 + n), price(1.0))
+learned.save()
+learned = history.History(Stored(), now=2000)
+weak = [band("Weak %d" % n, 10) for n in range(40)]
+got = [learned.estimate(item) for item in weak]
+check("an item like the cheap ones needs no search, but some are searched as a control", 0 < got.count(None) < 20
+      and all(g["history"] == "cheap" and g["typical"] == 1.0 for g in got if g))
+check("a higher roll than any cheap one is searched", all(learned.estimate(band("High %d" % n, 90)) is None for n in range(10)))
+check("an unknown modifier is searched", all(learned.estimate(band("New %d" % n, 10, "\n+40 to Spirit")) is None for n in range(10)))
+check("one like a searched one takes its price", learned.estimate(band("Twin", 25))["typical"] == 1.0)
+learned.record(band("Surprise", 12), price(80.0))
+learned.record(band("Surprise two", 13), price(90.0))
+learned.save()
+after = history.History(Stored(), now=3000)
+check("expensive finds end the prediction", not any((after.estimate(i) or {}).get("history") == "cheap" for i in weak))
+Stored.files[sales.FILE] = {"test": [{"state": "sold", "class": "Rings", "mods": ["+50 to maximum Life"], "got": 45.0, "ended": 900}]}
+check("what you sold comes first", history.History(Stored(), now=1000).estimate(band("Sold twin", 55))["typical"] == 45.0)
+verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
+check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

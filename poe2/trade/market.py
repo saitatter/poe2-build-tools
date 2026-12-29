@@ -81,6 +81,7 @@ class Market:
         self.others = state.get("others", {})    # policy -> {window: [time, hits that were not ours]}
         self.patience = 0   # seconds listings.search may spend waiting for a rate limit to end
         self.login = None   # trade_login.Login: sends searches and downloads with the PoB login
+        self.on_wait = None  # called with the seconds before a request waits for its turn
         self._locks = 0
         self._uniques = None
         self._ninja = self._stats = self._ids = self._sources = None
@@ -254,6 +255,8 @@ class Market:
                     return
             if wait > 330:
                 raise RateLimited("too many trade searches lately; try again in %d min" % (wait / 60 + 1), wait)
+            if self.on_wait:
+                self.on_wait(wait)
             time.sleep(min(wait, 15) + 0.1)
 
     def _wait(self, policy):

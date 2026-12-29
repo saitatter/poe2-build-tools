@@ -1,17 +1,19 @@
 """The last scanned stash tab in a window: the price on every item, and everything known about the one under the mouse.
 
 Usage: python -m poe2.items.stash_map [data/stash_open.txt] [--image SCREENSHOT]        (or stash-map.bat)
-Shows what scan_stash and triage_items saved: the picture of the tab, the items and data/triage_items.json. It sends no input to the
-game. When a new scan or new prices are saved, the open window shows them. Without a picture (an older scan) the items are drawn as boxes.
+No AI agent is needed. The buttons start the same programs as the command line: Scan stash reads the tab that is open in the game
+(scripted mouse and Ctrl+C, which GGG restricts: only when you press it), Price items asks the trade site slowly and fills in one item
+after the other, Import character refreshes the build, Settings edits config.json.
 
-Hover: details of the item. Click: keep them on screen, click again to let go. "Plan crafting" asks the trade site what
-improving this one item could bring (sell_plan); that can take minutes and buys nothing.
+Hover: details of the item. Click: keep them on screen, click again to let go. With an item kept you can plan crafting for it and
+mark it as listed, sold or withdrawn; rules are learned from what really sold (python -m poe2.trade.sales rules).
 """
-import argparse, json, os, queue, re, subprocess, sys, tempfile, threading, time
+import argparse, json, os, re, subprocess, sys, tempfile, time
 
 from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import config
+from poe2.items import stash_dialogs, stash_jobs
 from poe2.items.items import is_item, parse
 from poe2.items.triage import DETAILS
 
@@ -22,7 +24,7 @@ COLOURS = {"CRAFT": "#c58bff", "SELL": "#7fd97f", "EQUIP": "#5fb8ff", "CHECK": "
            "SALVAGE": "#a8806a", "DISENCHANT": "#a8806a", None: "#8d929c"}
 RARITY = {"Unique": "#d9803c", "Rare": "#f2e36b", "Magic": "#8a8aff", "Normal": "#d8d8d8", "Currency": "#c9b88a"}
 GROUPS = (("All", None), ("Craft first", ("CRAFT",)), ("Sell", ("SELL",)), ("Not known yet", ("CHECK", "BASE", None)),
-          ("For you", ("EQUIP",)), ("Little value", ("KEEP", "SALVAGE", "DISENCHANT")))
+          ("For you", ("EQUIP",)), ("Little value", ("KEEP", "SALVAGE", "DISENCHANT")), ("Not done", ()))
 SAYS = {"CRAFT": "CRAFT FIRST, THEN SELL", "SELL": "SELL AS IT IS", "EQUIP": "BETTER THAN WHAT YOU WEAR", "CHECK": "CHECK BY HAND",
         "BASE": "CRAFTING BASE", "KEEP": "LITTLE VALUE", "SALVAGE": "SALVAGE", "DISENCHANT": "DISENCHANT", None: "NOT PRICED YET"}
 
@@ -37,20 +39,20 @@ def read_scan(path):
 
 
 def load(path, details=DETAILS):
-    """(items, {"divine", "chaos"}, notes). An item is what triage saved for the same text, with its "cell"."""
+    """(items, {"divine", "chaos"}, notes). An item is what triage saved for the same text, with its "cell" and "state"."""
     known, saved = {}, {}
     if os.path.exists(details):
         with open(details, encoding="utf-8") as f:
             saved = json.load(f)
         known = {item["text"].strip(): item for item in saved["items"]}
     found = []
-    for row, column, height, width, text in read_scan(path):
+    for row, column, height, width, text in read_scan(path) if os.path.exists(path) else []:
         item = known.get(text)
         if item is None:
             plain = parse(text)
             item = dict({k: plain[k] for k in ("text", "title", "class", "rarity", "ilvl", "corrupted", "unidentified")},
                         verdict=None, why="", worth=None, price=None, craft=None, listed=None, closest=[])
-        found.append(dict(item, cell=(row, column, height, width)))
+        found.append(dict(item, cell=(row, column, height, width), state=item.get("state") or ("done" if item["verdict"] else "waiting")))
     notes = []
     if saved.get("problem"):
         notes.append("prices stopped: " + saved["problem"])
@@ -121,8 +123,15 @@ def unsure(item):
 def badge(item, rates):
     """The words on an item: [(text, colour)]. A question mark after a price: the listings differ a lot or are few."""
     price = money(item["worth"], rates, True) + ("?" if unsure(item) else "")
+    mark, state = (item.get("mark") or {}).get("state"), item.get("state", "done")
+    if mark == "sold":
+        return [("SOLD", COLOURS["SELL"])]
+    if state != "done" and item["worth"] is None and not item["unidentified"]:
+        return [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
     lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
     craft = item["craft"] or {}
+    if mark == "listed":
+        lines.append(("listed", COLOURS["EQUIP"]))
     if craft.get("net") is not None:
         lines.append(("craft +%.0f" % craft["net"], COLOURS["CRAFT"]))
     return lines
@@ -142,7 +151,8 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
         if not shown(item):
             pen.rectangle(box, fill=(12, 13, 16, 200))
             continue
-        pen.rectangle(box, outline=COLOURS.get(item["verdict"], MUTED), width=4 if item is marked else 2)
+        working = item.get("state") == "working"
+        pen.rectangle(box, outline="#ffffff" if working else COLOURS.get(item["verdict"], MUTED), width=4 if item is marked or working else 2)
         for number, (text, colour) in enumerate(reversed(badge(item, rates))):
             high = letters.getbbox("Ag")[3] + 3
             while text and letters.getlength(text) > right - left - 4 and " " in text:
@@ -169,11 +179,19 @@ def details(item, rates):
     out = [("title", item["title"]), ("quiet", " | ".join(filter(None, [item["rarity"], item["class"], "item level %d" % item["ilvl"] if item["ilvl"] else "",
                                                                        "corrupted" if item["corrupted"] else ""]))),
            ("big", SAYS[item["verdict"]])]
+    state, mark, learned = item.get("state", "done"), item.get("mark"), item.get("learned") or {}
+    if state != "done":
+        out.append(("bad", {"working": "Being priced now.", "failed": "Pricing failed; press Price items to try again."}.get(state, "Waiting to be priced.")))
+    if mark:
+        value = mark.get("got") if mark["state"] == "sold" else mark.get("asked")
+        out.append(("good", "Marked %s%s" % (mark["state"], " for " + cost(value) if value and mark["state"] != "withdrawn" else "")))
     price, worth, craft = item["price"] or {}, item["worth"], item["craft"]
     out.append(("head", "PRICE"))
     if worth is not None:
         out.append(("good", "Ask about " + cost(worth)))
-        if price.get("matches"):
+        if price.get("history"):
+            out.append(("quiet", "Not searched now: " + price["how"]))
+        elif price.get("matches"):
             out.append(("plain", "Cheapest similar: %s | %s listings" % (cost(price.get("low")), price["matches"])))
             out.append(("quiet", "Compared by: " + price["how"]))
             if price["matches"] < 20:
@@ -187,6 +205,11 @@ def details(item, rates):
     else:
         out.append(("bad", "Identify it first." if item["unidentified"] else "No price known. Do not destroy it before checking."))
 
+    if learned.get("says"):
+        out.append(("head", "YOUR SALES SAY"))
+        if learned.get("price"):
+            out.append(("good", "Ask about %s instead" % cost(learned["price"])))
+        out += [("quiet", line) for line in learned["says"]]
     out.append(("head", "CRAFTING FOR PROFIT"))
     if craft and craft.get("steps"):
         out.append(("good", "About +%s on average, for ~%s of materials" % (cost(craft["net"]), cost(craft["cost"]))))
@@ -225,30 +248,58 @@ def total(items, rates):
 
 
 # -- the window
+def in_group(item, group):
+    if group == "Not done":
+        return item.get("state", "done") != "done"
+    kinds = dict(GROUPS)[group]
+    return kinds is None or item["verdict"] in kinds
+
+
 class Window:
     def __init__(self, root, path, image=None, details_file=DETAILS):
         import tkinter as tk
+        from tkinter import ttk
         self.root, self.path, self.given, self.file = root, path, image, details_file
-        self.items, self.rates, self.group, self.over, self.pinned = [], {}, "All", None, None
-        self.stamp, self.due, self.process, self.answers, self.plans = None, None, None, queue.Queue(), {}
+        self.items, self.rates, self.notes, self.group, self.over, self.pinned = [], {}, [], "All", None, None
+        self.stamp, self.due, self.job, self.progress, self.message, self.plans, self.written = None, None, None, None, "", {}, None
+        self.asking = None  # the item a plan is asked for
         root.title(TITLE)
         root.configure(background=BACK)
-        bar = tk.Frame(root, background=PANEL)
-        bar.pack(side="top", fill="x")
-        self.buttons = {}
-        for name, _ in GROUPS:
-            made = tk.Button(bar, text=name, command=lambda name=name: self.choose(name), relief="flat", borderwidth=0, padx=12, pady=5, takefocus=0,
-                             cursor="hand2", font=("Segoe UI", 10))
-            made.pack(side="left", padx=(8 if name == "All" else 0, 6), pady=8)
-            self.buttons[name] = made
+
+        def button(parent, text, command, colour=FIELD, ink=TEXT, **pack):
+            made = tk.Button(parent, text=text, command=command, relief="flat", borderwidth=0, padx=12, pady=5, takefocus=0, cursor="hand2",
+                             font=("Segoe UI", 10), background=colour, foreground=ink, disabledforeground=MUTED)
+            made.pack(**pack)
+            return made
+
+        actions = tk.Frame(root, background=PANEL)
+        actions.pack(side="top", fill="x")
+        self.actions = {}
+        for name, command, colour, ink in (("Scan stash", self.scan, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Stop", self.stop, FIELD, TEXT),
+                                           ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
+                                           ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
+            self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(8, 0), pady=8)
         self.status = tk.StringVar()
-        tk.Label(bar, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11)).pack(side="left", padx=12)
+        tk.Label(actions, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11)).pack(side="left", padx=12)
+        work = tk.Frame(root, background=PANEL)
+        work.pack(side="top", fill="x")
+        ttk.Style(root).configure("Stash.Horizontal.TProgressbar", background=GOLD, troughcolor=FIELD)
+        self.bar = ttk.Progressbar(work, style="Stash.Horizontal.TProgressbar", length=260, maximum=100)
+        self.bar.pack(side="left", padx=8, pady=(0, 6))
+        self.doing = tk.StringVar()
+        tk.Label(work, textvariable=self.doing, background=PANEL, foreground=TEXT, font=("Segoe UI", 10)).pack(side="left", padx=4, pady=(0, 6))
+        tabs = tk.Frame(root, background=PANEL)
+        tabs.pack(side="top", fill="x")
+        self.buttons = {name: button(tabs, name, lambda name=name: self.choose(name), side="left", padx=(8 if name == "All" else 0, 6), pady=(0, 8))
+                        for name, _ in GROUPS}
         side = tk.Frame(root, background=PANEL, width=430)
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
-        self.plan = tk.Button(side, text="Plan crafting", command=self.ask, relief="flat", borderwidth=0, pady=7, takefocus=0, cursor="hand2",
-                              background=GOLD, foreground="#1a1a1a", font=("Segoe UI", 10, "bold"))
-        self.plan.pack(side="bottom", fill="x", padx=12, pady=12)
+        self.plan = button(side, "Plan crafting", self.ask, GOLD, "#1a1a1a", side="bottom", fill="x", padx=12, pady=(4, 12))
+        marks = tk.Frame(side, background=PANEL)
+        marks.pack(side="bottom", fill="x", padx=12)
+        self.marks = {state: button(marks, text, lambda state=state: self.note(state), side="left", expand=True, fill="x", padx=2)
+                      for state, text in (("listed", "Listed for..."), ("sold", "Sold for..."), ("withdrawn", "Withdrawn"), ("undo", "Undo"))}
         slide = tk.Scrollbar(side)
         slide.pack(side="right", fill="y")
         self.words = tk.Text(side, wrap="word", background=PANEL, foreground=TEXT, relief="flat", borderwidth=0, padx=14, pady=10, cursor="arrow",
@@ -268,43 +319,175 @@ class Window:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.watch()
 
+    # -- what is on disk
     def saved(self):
         from poe2.items.stash_scan import picture_beside
         return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in (self.path, self.file, picture_beside(self.path))]
 
+    def read(self):
+        try:
+            items, rates, notes = load(self.path, self.file)
+            stash_jobs.learn(items, rates)
+            picture, grid = tab_picture(self.path, items, self.given)
+        except (OSError, ValueError, KeyError) as error:
+            self.notes = ["cannot read the scan: %s" % error]
+            return False
+        if not (self.job and self.job.kind == "price"):  # left behind by a pricing that was stopped
+            for item in items:
+                item["state"] = "waiting" if item["state"] == "working" else item["state"]
+        same = lambda old: next((i for i in items if old and (i["cell"], i["text"]) == (old["cell"], old["text"])), None)
+        self.items, self.rates, self.notes, self.picture, self.grid = items, rates, notes, picture, grid
+        self.pinned, self.over = same(self.pinned), same(self.over)
+        return True
+
     def watch(self):
-        """Reads the files again when a scan or a triage has written them."""
+        """Reads the files again when a scan or a price job has written them, and follows the running job."""
         now = self.saved()
         if now != self.stamp and time.time() - max(now) > 0.5:
-            try:
-                self.items, self.rates, notes = load(self.path, self.file)
-                self.picture, self.grid = tab_picture(self.path, self.items, self.given)
+            if self.read():
                 self.stamp = now
-            except (OSError, ValueError, KeyError) as error:
-                notes = ["cannot read the scan: %s" % error]
-            else:
-                same = lambda old: next((i for i in self.items if old and (i["cell"], i["text"]) == (old["cell"], old["text"])), None)
-                self.pinned, self.over = same(self.pinned), None
-            self.status.set(" | ".join([total(self.items, self.rates)] + notes))
             self.choose(self.group)
-        while not self.answers.empty():
-            text, answer = self.answers.get()
-            self.plans[text], self.process = answer, None
-            self.tell()
-        self.root.after(1000, self.watch)
+        self.follow()
+        self.root.after(500, self.watch)
 
+    def show_status(self):
+        parts = [total(self.items, self.rates) if self.items else "no scan yet: open the stash in the game and press Scan stash"]
+        self.status.set(" | ".join(parts + self.notes))
+
+    # -- jobs
+    def say(self, text):
+        self.message = text
+        self.controls()
+
+    def start(self, kind, command):
+        if self.job:
+            return False
+        self.job, self.progress, self.message = stash_jobs.Job(kind, command), stash_jobs.Progress(), ""
+        self.controls()
+        return True
+
+    def scan(self):
+        if self.job:
+            return
+        self.root.iconify()  # the game must be in front, and nothing may cover the tab
+        self.root.update()
+        self.start("scan", stash_jobs.scan_command(self.path))
+
+    def price(self):
+        if not self.items:
+            return self.say("nothing to price: scan the stash first")
+        self.start("price", stash_jobs.price_command(self.path, stash_jobs.options()))
+
+    def refresh(self):
+        self.start("import", stash_jobs.import_command())
+
+    def ask(self):
+        """sell_plan for the kept item: it loads Path of Building and waits for the limits of the trade site."""
+        item = self.pinned
+        if not item or self.job:
+            return
+        handle, name = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(item["text"])
+        command = ["poe2.crafting.sell_plan", name, "--max-cost", "%g" % stash_jobs.options()["max_cost"]]
+        self.asking = item["text"], name
+        self.start("plan", command + (["--price", "%g" % item["worth"]] if item["worth"] else []))
+
+    def stop(self):
+        if self.job and self.job.kind != "scan":
+            self.job.stop()
+            self.job, self.message = None, "stopped; what was priced is kept, Price items goes on from there"
+            self.stamp = None
+            self.controls()
+
+    def follow(self):
+        job = self.job
+        if not job:
+            return
+        for event in job.events():
+            self.progress.take(event)
+        if job.over:
+            self.job = None
+            self.finished(job)
+        self.controls()
+
+    def finished(self, job):
+        self.stamp = None  # read the files again, also to settle items left as "working"
+        if job.kind == "scan":
+            self.root.deiconify()
+            self.root.lift()
+            self.message = job.last_line() if job.failed else "scanned: " + job.text.splitlines()[-1]
+            if not job.failed and stash_jobs.options()["price_after_scan"] and self.read():
+                self.price()
+        elif job.kind == "price":
+            self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
+        elif job.kind == "import":
+            self.message = "import failed: " + job.last_line() if job.failed else "character imported"
+            stash_dialogs.text_window(self.root, "Import character", job.text, (BACK, TEXT))
+        else:
+            text, name = self.asking
+            os.remove(name)
+            self.plans[text] = "No plan: " + job.last_line() if job.failed else job.text
+            self.message = "crafting plan ready" if not job.failed else "no plan"
+            self.tell()
+
+    def controls(self):
+        job = self.job
+        for name in ("Scan stash", "Price items", "Import character"):
+            self.actions[name].configure(state="disabled" if job else "normal")
+        self.actions["Stop"].configure(state="normal" if job and job.kind != "scan" else "disabled")
+        if job and job.kind == "price":
+            share = 100 * self.progress.done / self.progress.total if self.progress.total else 0
+            self.bar.configure(mode="determinate", value=share)
+            self.doing.set(self.progress.words())
+        elif job:
+            self.bar.configure(mode="indeterminate")
+            self.bar.step(8)
+            self.doing.set({"scan": "reading the tab: leave the mouse alone (switching to another window stops it)", "import": "importing the character",
+                            "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
+        else:
+            done = sum(i.get("state", "done") == "done" for i in self.items)
+            self.bar.configure(mode="determinate", value=100 * done / len(self.items) if self.items else 0)
+            self.doing.set(" | ".join(filter(None, ["%d of %d priced" % (done, len(self.items)) if self.items else "", self.message])))
+        self.planning()
+
+    # -- sales
+    def note(self, state):
+        item = self.pinned
+        if not item:
+            return
+        price = None
+        if state in ("listed", "sold"):
+            from tkinter import simpledialog
+            suggested = (item.get("mark") or {}).get("asked") or item["worth"]
+            price = simpledialog.askstring("%s for" % state.title(), "%s\nPrice, for example \"20 ex\", \"2 chaos\" or \"1.5 div\":" % item["title"],
+                                           parent=self.root, initialvalue="%g ex" % round(suggested, 1) if suggested else "")
+            if price is None:
+                return
+        try:
+            stash_jobs.mark(self.rates, item, state, price)
+        except ValueError as error:
+            return self.say(str(error))
+        self.read()
+        self.message = "%s: %s" % (item["title"], "mark removed" if state == "undo" else "marked " + state)
+        self.choose(self.group)
+
+    def history(self):
+        stash_dialogs.text_window(self.root, "Sales and rules", stash_jobs.history(self.rates), (BACK, TEXT))
+
+    # -- the picture and the panel
     def choose(self, group):
         self.group = group
         for name, button in self.buttons.items():
-            kinds = dict(GROUPS)[name]
-            count = sum(kinds is None or i["verdict"] in kinds for i in self.items)
+            count = sum(in_group(i, name) for i in self.items)
             button.configure(text="%s (%d)" % (name, count), background=GOLD if name == group else FIELD, foreground="#1a1a1a" if name == group else TEXT)
+        self.show_status()
+        self.controls()
         self.redraw()
         self.tell()
 
     def shown(self, item):
-        kinds = dict(GROUPS)[self.group]
-        return kinds is None or item["verdict"] in kinds
+        return in_group(item, self.group)
 
     def redraw(self):
         if self.due is None:
@@ -314,7 +497,7 @@ class Window:
         from PIL import ImageTk
         self.due = None
         size = self.canvas.winfo_width(), self.canvas.winfo_height()
-        if not self.stamp or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
+        if self.stamp is None and not hasattr(self, "picture") or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
             return
         view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned)
         self.photo = ImageTk.PhotoImage(view, master=self.root)
@@ -328,7 +511,7 @@ class Window:
             self.canvas.create_rectangle(box_of(self.over, self.grid, self.scale, self.at), outline="#ffffff", width=2, tags="over")
 
     def under(self, event):
-        found = item_at(self.items, self.grid, self.scale, self.at, event.x, event.y) if self.stamp and hasattr(self, "scale") else None
+        found = item_at(self.items, self.grid, self.scale, self.at, event.x, event.y) if hasattr(self, "scale") else None
         return found if found and self.shown(found) else None
 
     def hover(self, event):
@@ -354,40 +537,30 @@ class Window:
             (("quiet", "\nPrices are what sellers ask, not sales."))]
         if item and item["text"] in self.plans:
             parts[3:3] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
-        self.words.configure(state="normal")
-        self.words.delete("1.0", "end")
-        for style, text in parts:
-            self.words.insert("end", text + "\n", style)
-        self.words.configure(state="disabled")
+        if parts != self.written:  # writing the same again would scroll back to the top
+            self.written = parts
+            self.words.configure(state="normal")
+            self.words.delete("1.0", "end")
+            for style, text in parts:
+                self.words.insert("end", text + "\n", style)
+            self.words.configure(state="disabled")
         if item:
             self.words.tag_configure("title", foreground=RARITY.get(item["rarity"], TEXT))
             self.words.tag_configure("big", foreground=COLOURS.get(item["verdict"], TEXT))
-        can = bool(self.pinned) and not self.process and not self.pinned["corrupted"] and not self.pinned["unidentified"] and self.pinned["rarity"] in ("Normal", "Magic", "Rare")
-        self.plan.configure(state="normal" if can else "disabled", background=GOLD if can else FIELD,
-                            text="Planning... (the trade site is asked slowly)" if self.process else "Plan crafting for this item" if self.pinned else "Click an item to plan crafting")
+        self.planning()
 
-    def ask(self):
-        """sell_plan in a process of its own: it loads Path of Building and waits for the limits of the trade site."""
+    def planning(self):
         item = self.pinned
-        if not item or self.process:
-            return
-        handle, name = tempfile.mkstemp(suffix=".txt")
-        with os.fdopen(handle, "w", encoding="utf-8") as f:
-            f.write(item["text"])
-        command = [sys.executable, "-m", "poe2.crafting.sell_plan", name] + (["--price", "%g" % item["worth"]] if item["worth"] else [])
-        self.process = process = subprocess.Popen(command, cwd=config.ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                                                  stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-
-        def wait():
-            out, problem = process.communicate()
-            os.remove(name)
-            self.answers.put((item["text"], out.strip() or "No plan: " + (problem.strip().splitlines() or ["unknown problem"])[-1]))
-        threading.Thread(target=wait, daemon=True).start()
-        self.tell()
+        can = bool(item) and not self.job and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
+        self.plan.configure(state="normal" if can else "disabled", background=GOLD if can else FIELD,
+                            text="Planning..." if self.job and self.job.kind == "plan" else "Plan crafting for this item" if item else "Click an item to plan crafting")
+        for state, button in self.marks.items():
+            possible = bool(item) and (state != "undo" or bool(item.get("mark")))
+            button.configure(state="normal" if possible else "disabled")
 
     def close(self):
-        if self.process:
-            self.process.kill()
+        if self.job:
+            self.job.stop()
         self.root.destroy()
 
 
@@ -416,8 +589,6 @@ def main():
     options.add_argument("--image", help="screenshot of the whole game window with this tab open, when the scan has no picture")
     args = options.parse_args()
     path = os.path.abspath(args.file)
-    if not os.path.exists(path):
-        sys.exit("no scan yet: " + path)
     if already_open():
         return
     if os.name == "nt":
@@ -425,6 +596,7 @@ def main():
         ctypes.windll.user32.SetProcessDPIAware()  # sharp text on scaled screens
     import tkinter as tk
     root = tk.Tk()
+    root.minsize(1000, 620)
     root.geometry("%dx%d+40+20" % (min(root.winfo_screenwidth() - 80, 1500), min(root.winfo_screenheight() - 120, 1080)))
     Window(root, path, args.image)
     root.mainloop()
