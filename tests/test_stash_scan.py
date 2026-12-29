@@ -180,7 +180,11 @@ with tempfile.TemporaryDirectory() as folder:
     check("a magic jewel is priced whatever its level", triage.worth_pricing(jewel) and not triage.worth_pricing(dict(jewel, mods=[]))
           and not triage.worth_pricing(dict(jewel, **{"class": "Rings"})))
     check("a price is given in the nearest orb", [m.money(v, got, True) for v in (0.9, 12, 30, 300, 450)] == ["0.9 ex", "12 ex", "2 chaos", "1.0 div", "1.5 div"])
-    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("2 chaos?", "#ffffff"), ("craft +1.3 chaos", m.COLOURS["CRAFT"])])
+    one_item = dict(items[0], craft=None, uses=[], listed=None)
+    check("the price an item is listed for is on it", [m.badge(dict(one_item, **more), got)[-1][0] for more in (
+        {"mark": {"state": "listed", "asked": 45.0}}, {"listed": 9.0}, {"mark": {"state": "sold", "got": 30.0}}, {"mark": {"state": "withdrawn"}, "listed": 9.0})]
+        == ["listed 3 chaos", "listed 9 ex", "SOLD 2 chaos", "2 chaos?"])
+    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("2 chaos?", "#ffffff"), ("listed 6 chaos", m.COLOURS["EQUIP"]), ("craft +1.3 chaos", m.COLOURS["CRAFT"])])
     said = "\n".join(text for _, text in m.details(items[0], got))
     check("the details have the steps, when to stop and what is missing", all(part in said for part in (
         "1. Exalted Orb", "2. Chaos Orb", "less than 3 chaos", "needs +80 to maximum Life (50% there)", "has 80+ total", "probably too much")))
@@ -346,7 +350,7 @@ with tempfile.TemporaryDirectory() as folder:
         dialog.amount.delete(0, "end")
         dialog.amount.insert(0, "2")
         dialog.done()
-        check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD"
+        check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD 2 chaos"
               and "Marked sold for 2 chaos (30 ex)" in window.words.get("1.0", "end"))
         window.marks["undo"].invoke()
         check("and the mark can be taken back", window.pinned["mark"] is None and not problems)

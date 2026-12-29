@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- The price an item is listed or was sold for is written on it in the stash window.
 - The stash window prices one item: open its search on the trade site, choose the modifiers to compare by, search again, copy
   the price note for the game. "Price check" prices every item you copy. Prices say how long ago they were searched.
 - Several tabs side by side, a sortable list beside the picture, a search field, a chart of wealth over time and a legend.

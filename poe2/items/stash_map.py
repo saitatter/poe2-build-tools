@@ -126,20 +126,30 @@ def unsure(item):
     return bool(item["worth"] and price.get("matches") and (price["matches"] < 20 or price.get("low") and item["worth"] > 4 * price["low"]))
 
 
+def listed_price(item):
+    """What the item is listed for in exalted: as marked here, else as the price note on it said; None when not listed."""
+    mark = item.get("mark") or {}
+    if mark.get("state") == "listed":
+        return mark.get("asked")
+    return None if mark else item.get("listed")
+
+
 def badge(item, rates):
     """The words on an item: [(text, colour)]. A question mark after a price: the listings differ a lot or are few."""
     price = money(item["worth"], rates, True) + ("?" if unsure(item) else "")
     mark, state = (item.get("mark") or {}).get("state"), item.get("state", "done")
     if mark == "sold":
-        return [("SOLD", COLOURS["SELL"])]
+        got = item["mark"].get("got")
+        return [("SOLD " + money(got, rates, True) if got else "SOLD", COLOURS["SELL"])]
     if state != "done" and item["worth"] is None and not item["unidentified"]:
         return [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
     if item["worth"] is None:  # why there is no price, not a bare question mark
         price = {"SALVAGE": "salvage", "DISENCHANT": "disench.", "BASE": "base"}.get(item["verdict"], "no price")
     lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
     craft = item["craft"] or {}
-    if mark == "listed":
-        lines.append(("listed", COLOURS["EQUIP"]))
+    asked = listed_price(item)
+    if asked or mark == "listed":
+        lines.append(("listed " + money(asked, rates, True) if asked else "listed", COLOURS["EQUIP"]))
     if item.get("uses"):
         best = max(item["uses"], key=lambda u: (u["warning"], u["value"] or 0))
         lines.append((best["tag"], COLOURS["CHECK"]))
@@ -168,6 +178,8 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
         pen.rectangle(box, outline="#ffffff" if working else COLOURS.get(item["verdict"], MUTED), width=4 if item is marked or working else 2)
         for number, (text, colour) in enumerate(reversed(badge(item, rates))):
             high = letters.getbbox("Ag")[3] + 3
+            if letters.getlength(text) > right - left - 4 and text.startswith(("listed ", "SOLD ")):
+                text = text.split(" ", 1)[1]  # the colour still says which it is
             while text and letters.getlength(text) > right - left - 4 and " " in text:
                 text = text.rsplit(" ", 1)[0] if text.startswith("identify") else text.replace(" ", "", 1)
             if right - left < 8:
@@ -196,6 +208,7 @@ def age(seconds):
 
 LEGEND = [("head", "WHAT THE MARKS MEAN"), ("plain", "Green frame: sell. Purple: craft first. Blue: better than what you wear."),
           ("plain", "Orange: check by hand. Brown: salvage or disenchant. Grey: little value."),
+          ("plain", "Blue price at the bottom: what you listed it for."),
           ("plain", "A question mark after a price: few listings, or far apart."), ("plain", "no price: nothing was found, not worth nothing.")]
 
 
@@ -839,6 +852,8 @@ class Window:
         for n in found:
             item = self.items[n]
             price = money(item["worth"], self.rates, True) + ("?" if unsure(item) else "") if item["worth"] is not None else "no price"
+            if listed_price(item):
+                price += "  (listed %s)" % money(listed_price(item), self.rates, True)
             self.rows.insert("", "end", iid=str(n), values=(item["title"], item["class"], price, SAYS[item["verdict"]].capitalize()),
                              tags=(item["rarity"],))
         for rarity, colour in RARITY.items():
