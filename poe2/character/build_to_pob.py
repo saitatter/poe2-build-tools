@@ -10,11 +10,11 @@ import argparse, glob, json, os, re, sys, urllib.request
 import xml.etree.ElementTree as ET
 
 from poe2.core import config
+from poe2.core.pob_engine import INSTALL as POB
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 ROOT = config.ROOT
-POB = os.path.join(os.environ["APPDATA"], "Path of Building Community (PoE2)")
 TREE_VERSION = "1_0"
 # Story reward nodes (PoB 0.27+ keeps quest rewards on the tree); the guide builds assume all the fixed ones.
 QUEST_NODES = [34570, 46213, 14354, 55625, 17386, 49123, 48343, 49308, 9654]
@@ -160,65 +160,62 @@ def load_gear(path):
     return {slot_names[k]: game_item_to_pob(v) for k, v in zip(parts[1::2], parts[2::2]) if k in slot_names}
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--builds", default=os.path.join(ROOT, "builds"))
-    ap.add_argument("--gear", default=os.path.join(ROOT, "data", "current_gear.txt"))
-    ap.add_argument("--out", default=os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)",
-                                                   "Builds", config.GUIDE_BUILD + ".xml"))
-    ap.add_argument("--level", type=int, default=100)
-    ap.add_argument("--planner", default=config.PLANNER, help="Maxroll planner id, or a saved copy of its JSON")
-    ap.add_argument("--active", default="Hybrid Endgame", help="variant opened by default")
-    args = ap.parse_args()
+def find_gem(gems, gem_id):
+    """The game files mix "Items/Gem/" and "Items/Gems/"."""
+    return gems.get(gem_id) or gems.get(gem_id.replace("/Gems/", "/Gem/")) or gems.get(gem_id.replace("/Gem/", "/Gems/"))
 
-    order = ["Early", "Hybrid", "Hybrid Endgame", "Mana Aspirational"]
-    files = glob.glob(os.path.join(args.builds, "*.build"))
-    if not files:
-        sys.exit("No .build files in " + args.builds)
-    title_of = lambda p: os.path.splitext(os.path.basename(p))[0].split(" - ")[-1].strip()
-    files.sort(key=lambda p: order.index(title_of(p)) if title_of(p) in order else 99)
-    active = next((i for i, p in enumerate(files, 1) if title_of(p) == args.active), 1)
 
-    nodes, gems, choices = load_nodes(), load_gems(), load_choices()
-    profiles, planner_items = load_planner(args.planner)
-    jewel_ids = {}
-    gear = load_gear(args.gear) if os.path.exists(args.gear) else {}
-    missing = []
+def title_of(path):
+    return os.path.splitext(os.path.basename(path))[0].split(" - ")[-1].strip()
 
-    root = ET.Element("PathOfBuilding2")
-    ET.SubElement(root, "Build", level=str(args.level), targetVersion="0_1", className="Ranger",
-                          ascendClassName="Deadeye", viewMode="TREE", mainSocketGroup="1")
-    tree = ET.SubElement(root, "Tree", activeSpec=str(active))
-    skills = ET.SubElement(root, "Skills", activeSkillSet=str(active), defaultGemLevel="normalMaximum",
-                           defaultGemQuality="0")
-    items = ET.SubElement(root, "Items", activeItemSet=str(active))
-    for i, (slot, raw) in enumerate(gear.items(), 1):
-        ET.SubElement(items, "Item", id=str(i)).text = "\n" + raw + "\n"
-    item_ids = {slot: i for i, slot in enumerate(gear, 1)}
-    notes = ["Source: https://maxroll.gg/poe2/planner/" + (config.PLANNER if os.path.exists(args.planner) else args.planner),
-             "The items in every set are the ones you wear; the guide's priorities are in the slot notes.",
-             "Attributes: the planner's choices, the rest by requirements. Gem levels are assumed (18).",
-             "These are your items, not the guide's, so the DPS is not Maxroll's."]
 
-    for i, path in enumerate(files, 1):
-        data, title = json.loads(read(path)), title_of(path)
+class Converter:
+    """One PoB build out of several .build files; "missing" says what PoB or the planner does not know."""
+
+    def __init__(self, source, gear, level, active):
+        """source: Maxroll planner id or file; gear: {slot: raw item}; active: number of the variant opened by default."""
+        self.nodes, self.gems, self.choices = load_nodes(), load_gems(), load_choices()
+        self.profiles, self.planner_items = load_planner(source)
+        self.gear, self.jewel_ids, self.missing = gear, {}, []
+        self.root = ET.Element("PathOfBuilding2")
+        ET.SubElement(self.root, "Build", level=str(level), targetVersion="0_1", className="Ranger",
+                      ascendClassName="Deadeye", viewMode="TREE", mainSocketGroup="1")
+        self.tree = ET.SubElement(self.root, "Tree", activeSpec=str(active))
+        self.skills = ET.SubElement(self.root, "Skills", activeSkillSet=str(active), defaultGemLevel="normalMaximum", defaultGemQuality="0")
+        self.items = ET.SubElement(self.root, "Items", activeItemSet=str(active))
+        for i, raw in enumerate(gear.values(), 1):
+            ET.SubElement(self.items, "Item", id=str(i)).text = "\n" + raw + "\n"
+        self.notes = ["Source: https://maxroll.gg/poe2/planner/" + (config.PLANNER if os.path.exists(source) else source),
+                      "The items in every set are the ones you wear; the guide's priorities are in the slot notes.",
+                      "Attributes: the planner's choices, the rest by requirements. Gem levels are assumed (18).",
+                      "These are your items, not the guide's, so the DPS is not Maxroll's."]
+
+    def add(self, number, title, data):
+        """One .build: its passives, skills and items under the same title."""
+        if title not in self.profiles:
+            raise ValueError("the planner has no variant \"%s\"; it has: %s" % (title, ", ".join(self.profiles)))
+        self.add_tree(title, data)
+        self.add_skills(number, title, data)
+        self.add_items(number, title, data)
+
+    def add_tree(self, title, data):
         ids, sets = [], {1: [], 2: []}
         attributes = {"str": [], "dex": [], "int": []}
-        variant, chosen = profiles[title], []
+        variant, chosen = self.profiles[title], []
         for p in data["passives"]:
-            node = nodes.get(p["id"])
+            node = self.nodes.get(p["id"])
             if not node:
-                missing.append(title + ": passive " + p["id"])
+                self.missing.append(title + ": passive " + p["id"])
                 continue
             ids.append(node[0])
             choice = variant["attributes"].get(str(node[0]), 0)
             if node[1] == "Attribute":
                 attributes[("str", "dex", "int")[choice]].append(node[0])
-            if node[0] in choices:
-                chosen.append((node[0], choices[node[0]][choice]))
+            if node[0] in self.choices:
+                chosen.append((node[0], self.choices[node[0]][choice]))
             if p.get("weapon_set") in (1, 2):
                 sets[p["weapon_set"]].append(node[0])
-        spec = ET.SubElement(tree, "Spec", title=title, treeVersion=TREE_VERSION, classInternalId="2",
+        spec = ET.SubElement(self.tree, "Spec", title=title, treeVersion=TREE_VERSION, classInternalId="2",
                              ascendancyInternalId=data.get("ascendancy", ""),
                              nodes=",".join(map(str, ids + QUEST_NODES)))
         for n, members in sets.items():
@@ -231,34 +228,42 @@ def main():
                       **{k + "Nodes": ",".join(map(str, v)) for k, v in attributes.items()})
         sockets = ET.SubElement(spec, "Sockets")
         for socket, index in variant["jewels"].items():
-            if index not in jewel_ids:
-                raw = jewel_to_pob(planner_items[str(index)])
-                if not raw:
-                    missing.append(title + ": jewel %s" % index)
-                    continue
-                jewel_ids[index] = len(gear) + len(jewel_ids) + 1
-                element = ET.Element("Item", id=str(jewel_ids[index]))
-                element.text = "\n" + raw + "\n"
-                items.insert(jewel_ids[index] - 1, element)
-            ET.SubElement(sockets, "Socket", nodeId=socket, itemId=str(jewel_ids[index]))
+            jewel = self.jewel(index)
+            if jewel is None:
+                self.missing.append(title + ": jewel %s" % index)
+            else:
+                ET.SubElement(sockets, "Socket", nodeId=socket, itemId=str(jewel))
 
-        skill_set = ET.SubElement(skills, "SkillSet", id=str(i), title=title)
+    def jewel(self, index):
+        """The item number of a jewel of the planner, or None when it cannot be translated. The same one is added once."""
+        if index not in self.jewel_ids:
+            raw = jewel_to_pob(self.planner_items[str(index)])
+            if not raw:
+                return None
+            self.jewel_ids[index] = len(self.gear) + len(self.jewel_ids) + 1
+            element = ET.Element("Item", id=str(self.jewel_ids[index]))
+            element.text = "\n" + raw + "\n"
+            self.items.insert(self.jewel_ids[index] - 1, element)
+        return self.jewel_ids[index]
+
+    def add_skills(self, number, title, data):
+        skill_set = ET.SubElement(self.skills, "SkillSet", id=str(number), title=title)
         for group in data.get("skills", []):
             node = ET.SubElement(skill_set, "Skill", enabled="true", mainActiveSkill="1")
             for n, gem in enumerate([group] + group.get("support_skills", [])):
                 gem_id = gem if isinstance(gem, str) else gem["id"]
-                # The game files mix "Items/Gem/" and "Items/Gems/".
-                info = gems.get(gem_id) or gems.get(gem_id.replace("/Gems/", "/Gem/")) \
-                    or gems.get(gem_id.replace("/Gem/", "/Gems/"))
+                info = find_gem(self.gems, gem_id)
                 if not info:
-                    missing.append(title + ": gem " + gem_id)
+                    self.missing.append(title + ": gem " + gem_id)
                     continue
                 ET.SubElement(node, "Gem", nameSpec=info.get("name", ""), gemId=info["gameId"],
                               variantId=info.get("variantId", ""), skillId=info.get("grantedEffectId", ""),
                               level="18" if n == 0 else "1", quality="0", enabled="true",
                               enableGlobal1="true", enableGlobal2="true", count="1")
 
-        item_set = ET.SubElement(items, "ItemSet", id=str(i), title=title, weaponSet="1")
+    def add_items(self, number, title, data):
+        item_ids = {slot: i for i, slot in enumerate(self.gear, 1)}
+        item_set = ET.SubElement(self.items, "ItemSet", id=str(number), title=title, weaponSet="1")
         slot_notes = {SLOTS[s["inventory_id"]]: plain(s.get("additional_text"))
                       for s in data.get("inventory_slots", []) if s["inventory_id"] in SLOTS}
         for slot in SLOTS.values():
@@ -266,16 +271,43 @@ def main():
             if slot in slot_notes:
                 attrs["note"] = slot_notes[slot]
             ET.SubElement(item_set, "Slot", **attrs)
-        notes.append("\n=== %s ===\n" % title + "\n".join(
-            "%s:\n%s\n" % (slot, text) for slot, text in slot_notes.items()))
+        self.notes.append("\n=== %s ===\n" % title + "\n".join("%s:\n%s\n" % (slot, text) for slot, text in slot_notes.items()))
 
-    ET.SubElement(root, "Notes").text = "\n".join(notes)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
-    ET.ElementTree(root).write(args.out, encoding="UTF-8", xml_declaration=True)
+    def write(self, path):
+        ET.SubElement(self.root, "Notes").text = "\n".join(self.notes)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        ET.ElementTree(self.root).write(path, encoding="UTF-8", xml_declaration=True)
+
+
+ORDER = ["Early", "Hybrid", "Hybrid Endgame", "Mana Aspirational"]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--builds", default=os.path.join(ROOT, "builds"))
+    ap.add_argument("--gear", default=os.path.join(ROOT, "data", "current_gear.txt"))
+    ap.add_argument("--out", default=os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)",
+                                                   "Builds", config.GUIDE_BUILD + ".xml"))
+    ap.add_argument("--level", type=int, default=100)
+    ap.add_argument("--planner", default=config.PLANNER, help="Maxroll planner id, or a saved copy of its JSON")
+    ap.add_argument("--active", default="Hybrid Endgame", help="variant opened by default")
+    args = ap.parse_args()
+    files = glob.glob(os.path.join(glob.escape(args.builds), "*.build"))
+    if not files:
+        sys.exit("No .build files in " + args.builds)
+    files.sort(key=lambda p: ORDER.index(title_of(p)) if title_of(p) in ORDER else 99)
+    active = next((i for i, p in enumerate(files, 1) if title_of(p) == args.active), 1)
+    made = Converter(args.planner, load_gear(args.gear) if os.path.exists(args.gear) else {}, args.level, active)
+    try:
+        for i, path in enumerate(files, 1):
+            made.add(i, title_of(path), json.loads(read(path)))
+    except ValueError as error:
+        sys.exit(str(error))
+    made.write(args.out)
     print("Wrote", args.out)
-    print("Variants:", ", ".join(map(title_of, files)), "| gear items:", len(gear), "| jewels:", len(jewel_ids))
-    print("Unresolved:", len(missing))
-    for m in missing[:20]:
+    print("Variants:", ", ".join(map(title_of, files)), "| gear items:", len(made.gear), "| jewels:", len(made.jewel_ids))
+    print("Unresolved:", len(made.missing))
+    for m in made.missing[:20]:
         print("  ", m)
 
 

@@ -34,6 +34,7 @@
 - A `config.json` with a missing setting works, and one that cannot be read is named in a message; before, the app did not open and said nothing.
 - The installed app keeps saved calculations in its data folder instead of beside its programs.
 - Path of Building no longer leaves an empty folder in the temporary files at every start; old ones are removed.
+- `rebuild_guide` uses the Path of Building folder from the settings, and names a stage that the planner does not have.
 
 ### Refactors
 - Everything the tools remember is in one SQLite database, `data/poe2.db`, instead of about fifty JSON files. The files of older versions are taken

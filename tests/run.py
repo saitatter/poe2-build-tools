@@ -3,7 +3,7 @@ Usage: python tests/run.py [NAME ...]        without a name all of them; test_en
 import concurrent.futures, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OFFLINE = ("app", "expedition", "market", "program", "stash", "stash_scan", "store", "tools", "upgrades")
+OFFLINE = ("app", "convert", "expedition", "market", "program", "stash", "stash_scan", "store", "tools", "upgrades")
 
 
 def one(name):
