@@ -13,7 +13,7 @@ ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.ico")
 def script(target, words, folder, icon):
     """PowerShell that makes the shortcut and prints where it is."""
     quoted = ["'%s'" % text.replace("'", "''") for text in (program.NAME + ".lnk", target, words, folder, icon)]
-    return ("$ErrorActionPreference = 'Stop'; $path = Join-Path ([Environment]::GetFolderPath('Desktop')) %s; $made = (New-Object -ComObject WScript.Shell).CreateShortcut($path); "
+    return ("$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $path = Join-Path ([Environment]::GetFolderPath('Desktop')) %s; $made = (New-Object -ComObject WScript.Shell).CreateShortcut($path); "
             "$made.TargetPath = %s; $made.Arguments = %s; $made.WorkingDirectory = %s; $made.IconLocation = %s; $made.Save(); $path") % tuple(quoted)
 
 
