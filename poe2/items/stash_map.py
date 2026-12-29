@@ -161,16 +161,37 @@ def badge(item, rates):
 PRICE = re.compile(r"(\d[\d.]*) (ex|chaos|div)\b(?! damage| Resist)")  # a price written in words, not a modifier
 
 
-def with_icon(text, icons, letters, room):
-    """(words before the icon, orb, words after) for a price on an item: the name of the orb is dropped when both do not fit."""
+def with_icon(text, icons):
+    """(words before the icon, orb, words after) for a price on an item: the icon stands for the name of the orb."""
     found = PRICE.search(text)
     if not found or found.group(2) not in icons:
         return None
+    return text[:found.end(1)], found.group(2), text[found.end():]
+
+
+def words_picture(parts, icons, letters):
+    """A see-through picture of one line, [(text, colour)], with icons instead of the names of the orbs: for places that
+    can hold a picture but not pictures between words."""
     side = letters.getbbox("Ag")[3]
-    for words in (text[:found.end()], text[:found.end(1)]):
-        if letters.getlength(words) + side + 3 + letters.getlength(text[found.end():]) <= room:
-            break
-    return words, found.group(2), text[found.end():]
+    pieces = []  # (text or orb, colour, width)
+    for text, colour in parts:
+        done = 0
+        for found in PRICE.finditer(text):
+            if found.group(2) in icons:
+                before = text[done:found.end(1)]
+                pieces += [(before, colour, letters.getlength(before)), (found.group(2), None, side + 3)]
+                done = found.end()
+        pieces.append((text[done:], colour, letters.getlength(text[done:])))
+    picture = Image.new("RGBA", (max(1, int(sum(p[2] for p in pieces)) + 2), side + 5), (0, 0, 0, 0))
+    pen, x = ImageDraw.Draw(picture), 0
+    for what, colour, width in pieces:
+        if colour is None:
+            small = icons[what].resize((side, side), Image.LANCZOS)
+            picture.paste(small, (round(x) + 3, 2), small)
+        else:
+            pen.text((x, picture.height / 2), what, fill=colour, font=letters, anchor="lm")
+        x += width
+    return picture
 
 
 def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=(), icons=()):
@@ -201,7 +222,7 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
                 break
             pen.rectangle((left + 2, bottom - high * (number + 1) - 1, right - 2, bottom - high * number - 2), fill=(0, 0, 0, 190))
             middle = bottom - high * (number + 0.5) - 1
-            split = with_icon(text, icons, letters, right - left - 4) if icons else None
+            split = with_icon(text, icons) if icons else None
             if not split:
                 pen.text(((left + right) / 2, middle), text, fill=colour, font=letters, anchor="mm")
                 continue
@@ -427,7 +448,8 @@ class Window:
             side="left", ipady=4, pady=(0, 8))
         self.find.trace_add("write", lambda *_: self.redraw())
         self.shape = button(view, "Show as list", self.toggle_list, side="left", padx=8, pady=(0, 8))
-        tk.Label(view, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11)).pack(side="left", padx=8, pady=(0, 8))
+        self.total = tk.Label(view, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11))
+        self.total.pack(side="left", padx=8, pady=(0, 8))
         side = tk.Frame(root, background=PANEL, width=430)
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
@@ -464,10 +486,11 @@ class Window:
         # on Windows tk 8.6.9 paints every row in the theme's colour unless its own "not selected" entry is taken out
         inherited = [state for state in style.map("Treeview", "foreground") if state[:2] != ("!disabled", "!selected")]
         style.map("Stash.Treeview", background=[("selected", FIELD)], foreground=inherited)
-        self.rows = ttk.Treeview(self.list, style="Stash.Treeview", columns=("item", "class", "price", "verdict"), show="headings", selectmode="browse")
-        for key, width in (("item", 340), ("class", 140), ("price", 110), ("verdict", 200)):
-            self.rows.heading(key, text=key.title(), command=lambda key=key: self.sort_by(key))
-            self.rows.column(key, width=width, anchor="w")
+        self.rows = ttk.Treeview(self.list, style="Stash.Treeview", columns=("item", "class", "verdict"), show="tree headings", selectmode="browse")
+        # the price is the first column: the only one that can hold the icon of the orb
+        for column, key, width in (("#0", "price", 210), ("item", "item", 320), ("class", "class", 130), ("verdict", "verdict", 160)):
+            self.rows.heading(column, text=key.title(), command=lambda key=key: self.sort_by(key))
+            self.rows.column(column, width=width, anchor="w")
         along = ttk.Scrollbar(self.list, command=self.rows.yview)
         self.rows.configure(yscrollcommand=along.set)
         along.pack(side="right", fill="y")
@@ -515,6 +538,10 @@ class Window:
     def show_status(self):
         parts = [total(self.items, self.rates) if self.items else "no scan yet: open the stash in the game and press Collect a tab"]
         self.status.set(" | ".join(parts + self.notes))
+        if self.orbs():
+            from PIL import ImageTk
+            self.total_picture = ImageTk.PhotoImage(words_picture([(self.status.get(), GOLD)], self.orbs(), font(15)), master=self.root)
+            self.total.configure(image=self.total_picture)
 
     # -- jobs
     def say(self, text):
@@ -891,13 +918,19 @@ class Window:
                  "verdict": lambda i: SAYS[i["verdict"]]}[key]
         found = sorted((n for n, item in enumerate(self.items) if self.shown(item)), key=lambda n: order(self.items[n]), reverse=down)
         self.rows.delete(*self.rows.get_children())
+        from PIL import ImageTk
+        icons, self.pictures = self.panel_icons(), []
         for n in found:
             item = self.items[n]
             price = money(item["worth"], self.rates, True) + ("?" if unsure(item) else "") if item["worth"] is not None else "no price"
-            if listed_price(item):
-                price += "  (listed %s)" % money(listed_price(item), self.rates, True)
-            self.rows.insert("", "end", iid=str(n), values=(item["title"], item["class"], price, SAYS[item["verdict"]].capitalize()),
-                             tags=(item["rarity"],))
+            listed = "   listed " + money(listed_price(item), self.rates, True) if listed_price(item) else ""
+            shown = {"text": price + listed}
+            if icons:  # number and icon, as on the picture
+                parts = [(price, RARITY.get(item["rarity"], TEXT)), (listed, COLOURS["EQUIP"])]
+                self.pictures.append(ImageTk.PhotoImage(words_picture(parts, self.orbs(), font(14)), master=self.root))
+                shown = {"image": self.pictures[-1]}
+            self.rows.insert("", "end", iid=str(n), tags=(item["rarity"],),
+                             values=(item["title"], item["class"], SAYS[item["verdict"]].capitalize()), **shown)
         for rarity, colour in RARITY.items():
             self.rows.tag_configure(rarity, foreground=colour)
         kept = next((n for n in found if self.items[n] is self.pinned), None)
@@ -996,8 +1029,8 @@ class Window:
             for style, text in parts:
                 done = 0
                 for found in PRICE.finditer(text) if icons else ():
-                    if found.group(2) in icons:  # the icon after the name of the orb
-                        self.words.insert("end", text[done:found.end()], style)
+                    if found.group(2) in icons:  # the icon instead of the name of the orb
+                        self.words.insert("end", text[done:found.end(1)], style)
                         self.words.image_create("end", image=icons[found.group(2)], padx=2)
                         done = found.end()
                 self.words.insert("end", text[done:] + "\n", style)

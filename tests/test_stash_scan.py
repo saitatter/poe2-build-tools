@@ -273,9 +273,8 @@ with tempfile.TemporaryDirectory() as folder:
         os.makedirs(window.icon_folder)
         for word in stash_icons.ORBS:
             Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(window.icon_folder, word + ".png"))
-        letters = m.font(12, True)
-        check("the name of the orb stays beside its icon where both fit", m.with_icon("listed 2 chaos", window.orbs(), letters, 200) == ("listed 2 chaos", "chaos", "")
-              and m.with_icon("2 chaos?", window.orbs(), letters, 40) == ("2", "chaos", "?") and m.with_icon("no price", window.orbs(), letters, 40) is None
+        check("the icon stands for the name of the orb", m.with_icon("listed 2 chaos", window.orbs()) == ("listed 2", "chaos", "")
+              and m.with_icon("2 chaos?", window.orbs()) == ("2", "chaos", "?") and m.with_icon("no price", window.orbs()) is None
               and not m.PRICE.search("Adds 1 to 5 chaos damage"))
         window.pinned = window.items[0]
         window.written = None
@@ -283,6 +282,13 @@ with tempfile.TemporaryDirectory() as folder:
         root.update()
         check("icons are in the panel and on the picture", window.words.image_names() and (0, 255, 255) in {
               c for _, c in m.paint(window.picture, window.grid, window.items, window.rates, (900, 900), icons=window.orbs())[0].getcolors(10 ** 6)} and not problems)
+        said = window.words.get("1.0", "end")
+        window.toggle_list()
+        root.update()
+        row = window.rows.get_children()[0]
+        check("panel, list and total have the number and the icon, without the name", not m.PRICE.search(said) and window.rows.item(row, "image")
+              and not window.rows.item(row, "text") and str(window.total["image"]) and not problems)
+        window.toggle_list()
         check("fetching asks nothing when the icons are there", stash_icons.fetch(window.icon_folder, market=object()) is None)
 
         check("a price note is in the nearest orb", [jobs.price_note(v, rates) for v in (5, 30, 450)]
@@ -367,7 +373,7 @@ with tempfile.TemporaryDirectory() as folder:
         dialog.amount.insert(0, "2")
         dialog.done()
         check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD 2 chaos"
-              and "Marked sold for 2 chaos (30 ex)" in window.words.get("1.0", "end"))
+              and "Marked sold for 2" in window.words.get("1.0", "end"))
         window.marks["undo"].invoke()
         check("and the mark can be taken back", window.pinned["mark"] is None and not problems)
 

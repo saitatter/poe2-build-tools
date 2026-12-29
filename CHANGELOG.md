@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Features
-- Prices in the stash window have the game's icon of the orb beside them; the icons are fetched once, on the first start.
+- Prices in the stash window are a number and the game's icon of the orb; the icons are fetched once, on the first start.
 - The price an item is listed or was sold for is written on it in the stash window.
 - The stash window prices one item: open its search on the trade site, choose the modifiers to compare by, search again, copy
   the price note for the game. "Price check" prices every item you copy. Prices say how long ago they were searched.
