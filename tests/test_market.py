@@ -103,6 +103,25 @@ loads = []
 for _ in range(2):
     Market()._cached("x", 1, lambda: loads.append(1) or {"a": 1})
 check("slow data is downloaded once", len(loads) == 1)
+
+sent = []
+
+
+def refuse(url, body=None, policy=None):
+    sent.append(policy)
+    raise MarketError("HTTP 400")
+
+
+for _ in range(3):  # three programs, or one that prices many items
+    asking = Market()
+    asking._ids, asking._ninja, asking._get = {"divine orb": "divine"}, {"divine orb": 300.0}, refuse
+    prices = [asking.divine() for _ in range(4)]
+check("an exchange price the site refuses is asked once, and the digest answers", sent == ["exchange"] and prices == [300.0] * 4)
+kept = asking._load(market.SITE)
+kept["official %s divine orb" % asking.league]["time"] -= 3601
+asking._save(market.SITE, kept)
+asking.divine()
+check("an hour later it is asked again", len(sent) == 2)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)

@@ -113,6 +113,8 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- Pricing no longer spends most of its requests on the currency exchange, which answers only with a login now: a refused price is
+  asked for again after an hour, and poe.ninja's is used meanwhile.
 - No console window stays open beside the app.
 - Imported items are priced again: the current Path of Building lists its bases in another way, so most of them had a class that no
   price search knew. Import once more to correct tabs that were imported before.

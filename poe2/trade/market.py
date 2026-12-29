@@ -34,6 +34,7 @@ UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJe
 TOTAL, TOTAL_WINDOW = 15, 300   # requests of all kinds together
 CAREFUL, CAREFUL_FOR = 8, 1800  # the same, for this many seconds after a refusal has ended
 CACHE_HOURS = 6
+REFUSED_HOURS = 1  # an exchange price that the site would not give is not asked for again before this
 NINJA_FLOOR = 10  # exalted; below this poe.ninja's price of a unique can be many times under what the site asks
 CHEAP_HOURS = 48  # an item worth under 2 exalted rarely becomes worth selling
 
@@ -64,6 +65,10 @@ def by_text(entries):
 
 class MarketError(Exception):
     pass
+
+
+def _failed(answer):
+    return isinstance(answer, dict) and "failed" in answer
 
 
 class RateLimited(MarketError):
@@ -148,10 +153,10 @@ class Market:
                     except PermissionError:
                         time.sleep(0.05)
 
-    def _cached(self, key, hours, load):
-        """A value kept on disk between runs; load() is called when it is missing or too old."""
+    def _cached(self, key, hours, load, hours_of=None):
+        """A value kept on disk between runs; load() is called when it is missing or too old. hours_of(value): hours for this value."""
         kept = self._load(SITE).get(key)
-        if kept and time.time() - kept["time"] < hours * 3600:
+        if kept and time.time() - kept["time"] < (hours_of(kept["value"]) if hours_of else hours) * 3600:
             return kept["value"]
         value = load()
         with self._lock():
@@ -338,9 +343,20 @@ class Market:
             self._ids = self._cached("currency ids", 168, lambda: {
                 e["text"].lower(): e["id"] for g in self._get(TRADE + "/data/static", policy="data")["result"]
                 for e in g["entries"] if e.get("text")})
-        value = self._cached("official %s %s" % (self.league, key), 3, lambda: self._load_official(key))
-        self._official[key] = value
-        return value
+        answer = self._cached("official %s %s" % (self.league, key), 3, lambda: self._ask_official(key), lambda a: REFUSED_HOURS if _failed(a) else 3)
+        if _failed(answer):
+            raise MarketError(answer["failed"])
+        self._official[key] = answer
+        return answer
+
+    def _ask_official(self, key):
+        """An error is an answer too: without keeping it, every use of this price would send the request again."""
+        try:
+            return self._load_official(key)
+        except RateLimited:
+            raise  # says how long to wait, and nothing more is sent until then
+        except MarketError as error:
+            return {"failed": str(error)}
 
     def _load_official(self, key):
         value = None
