@@ -254,6 +254,45 @@ def total(items, rates):
 
 
 # -- the window
+OFF, OFF_INK = "#202228", "#565b66"  # a button that cannot be pressed: nearly the panel, whatever its colour was
+
+
+def lighter(colour, share=0.2):
+    """The colour mixed with white."""
+    return "#%02x%02x%02x" % tuple(round(int(colour[n:n + 2], 16) * (1 - share) + 255 * share) for n in (1, 3, 5))
+
+
+def flat_button(parent, text, command, colour, ink):
+    """A flat button that lights up under the mouse and fades when it is off. tk does neither on Windows.
+    configure(state=, background=, foreground=, text=) keeps working: the colours given are those of the button when it is on."""
+    import tkinter as tk
+
+    class Flat(tk.Button):
+        look, inside = (colour, ink), False
+
+        def configure(self, **given):
+            self.look = given.pop("background", self.look[0]), given.pop("foreground", self.look[1])
+            super().configure(**given)
+            self.paint()
+
+        def paint(self):
+            on = str(self["state"]) != "disabled"
+            back = OFF if not on else lighter(self.look[0]) if self.inside else self.look[0]
+            super().configure(background=back, foreground=self.look[1] if on else OFF_INK, activebackground=lighter(self.look[0], 0.35),
+                              activeforeground=self.look[1], cursor="hand2" if on else "arrow")
+
+        def over(self, inside):
+            self.inside = inside
+            self.paint()
+
+    made = Flat(parent, text=text, command=command, relief="flat", borderwidth=0, padx=12, pady=5, takefocus=0, font=("Segoe UI", 10),
+                disabledforeground=OFF_INK, highlightthickness=0)
+    made.bind("<Enter>", lambda _: made.over(True))
+    made.bind("<Leave>", lambda _: made.over(False))
+    made.paint()
+    return made
+
+
 def in_group(item, group):
     if group == "Not done":
         return item.get("state", "done") != "done"
@@ -273,8 +312,7 @@ class Window:
         root.configure(background=BACK)
 
         def button(parent, text, command, colour=FIELD, ink=TEXT, **pack):
-            made = tk.Button(parent, text=text, command=command, relief="flat", borderwidth=0, padx=12, pady=5, takefocus=0, cursor="hand2",
-                             font=("Segoe UI", 10), background=colour, foreground=ink, disabledforeground=MUTED)
+            made = flat_button(parent, text, command, colour, ink)
             made.pack(**pack)
             return made
 

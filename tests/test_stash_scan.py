@@ -176,6 +176,19 @@ with tempfile.TemporaryDirectory() as folder:
         window.pinned = None
         window.hover(mouse)
         check("items of another group are not pointed at", window.over is None and not problems)
+        scan, stop = window.actions["Scan stash"], window.actions["Stop"]
+        rest = scan["background"]
+        scan.over(True)
+        lit = scan["background"]
+        scan.over(False)
+        check("a button lights up under the mouse", lit != rest and scan["background"] == rest)
+        stop.over(True)
+        check("a button that is off is faded and does not light up", str(stop["state"]) == "disabled" and stop["background"] == m.OFF
+              and stop["cursor"] == "arrow")
+        stop.over(False)
+        scan.configure(state="disabled")
+        check("also a golden one", scan["background"] == m.OFF)
+        scan.configure(state="normal")
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 
         from tkinter import simpledialog
