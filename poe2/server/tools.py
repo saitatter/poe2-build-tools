@@ -554,8 +554,8 @@ TOOLS = {
                           "refresh": {"type": "integer", "description": "Most combination prices to ask for, default 4; 0 = saved ones only"},
                           "build": COMMON["build"]}, ["item"])),
     "sales": (sales, "The user's own listings and sales: what is open, what sold and for how much. sell_plan uses the real share of the asking "
-              "price once five sales are known. Items with a price note are added by triage_items. Writes only data/sales.json.",
-              schema({"action": {"type": "string", "enum": ["list", "sold", "withdrawn"], "description": "default list"},
+              "price once five sales are known. Items with a price note are added by triage_items, and the user marks items in the stash_map window. action=rules gives the rules learned from the sales and the data behind them: read it for patterns the greedy rules miss, and say how few sales they rest on. Writes only data/sales.json.",
+              schema({"action": {"type": "string", "enum": ["list", "sold", "withdrawn", "rules"], "description": "default list"},
                       "item": text_property("Name of the listed item, for sold and withdrawn"),
                       "price": text_property("What it sold for, e.g. '2 chaos'; default: what it was listed for")})),
     "combos": (combos, "Modifier combinations that buyers look for, per item class, with what people ask for them now. Use it to know "
@@ -583,7 +583,7 @@ TOOLS = {
                            "max_cost": {"type": "number", "description": "With plan: most exalted to spend on one item, default 100"},
                            "max_searched": {"type": "integer", "description": "Trade-priced items per call, default 8; triage_items with file=data/stash_open.txt goes on"},
                            "build": COMMON["build"]})),
-    "stash_map": (stash_map, "Opens a window for the user: the last scanned stash tab with the price on every item, and on hover its price, whether and how "
+    "stash_map": (stash_map, "Opens a window for the user, who can scan, price, import, set options and mark sales in it without an agent: the last scanned stash tab with the price on every item, and on hover its price, whether and how "
                   "to craft on it for profit, and what is missing for better paid combinations. It shows what scan_stash and triage_items saved; "
                   "run triage_items with file=data/stash_open.txt and plan=true first when prices are missing. scan_stash opens it by itself.", schema({})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "

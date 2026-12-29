@@ -3,12 +3,15 @@
 Usage: python -m poe2.trade.sales                          open listings, sales and the share of the asking price they brought
        python -m poe2.trade.sales sold "Horror Mark" "1 divine"      without a price: what it was listed for last
        python -m poe2.trade.sales withdrawn "Horror Mark"            taken off the market unsold
+       python -m poe2.trade.sales rules                              what the sales say about prices, and the sales themselves
 The triage adds every item whose copied text has a price note ("Note: ~price 2 chaos"). Everything stays in data/sales.json;
 the sales are what the user reports, nothing is read from the account.
 """
 import argparse, hashlib, os, re, statistics, time
 
 from poe2.core import cli, config
+from poe2.items.items import parse
+from poe2.trade import rules
 from poe2.trade.market import Market
 
 FILE = os.path.join(config.ROOT, "data", "sales.json")
@@ -25,6 +28,17 @@ def in_exalted(market, text):
     amount, parts, currency = found.groups()
     rate = market._rate(SHORT.get(currency.strip(), currency.strip()))
     return float(amount) / float(parts or 1) * rate if rate and float(parts or 1) else None
+
+
+def identity(item):
+    """The same item gives the same id in a scan, a copy and the ledger. item: from items.parse."""
+    return hashlib.sha1("|".join([item["class"], item["title"], str(item["ilvl"])] + item["mods"]).encode("utf-8")).hexdigest()
+
+
+def row_of(item, now):
+    """A new ledger row. It keeps what rules.py learns from."""
+    return {"id": identity(item), "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"],
+            "corrupted": item["corrupted"], "mods": item["mods"], "since": now, "state": "listed", "guess": None, "asked": None}
 
 
 class Ledger:
@@ -46,10 +60,12 @@ class Ledger:
             if asked is None:
                 continue
             seen += 1
-            name = hashlib.sha1("|".join([item["class"], item["title"], str(item["ilvl"])] + item["mods"]).encode("utf-8")).hexdigest()
+            name = identity(item)
+            if any(r["id"] == name and r["state"] == "sold" and now - r["ended"] < 86400 for r in self.rows):
+                continue  # an older scan of an item that was marked as sold since
             row = next((r for r in self.open() if r["id"] == name), None)
             if row is None:
-                row = {"id": name, "title": item["title"], "class": item["class"], "since": now, "state": "listed", "guess": None}
+                row = row_of(item, now)
                 self.rows.append(row)
             row.update(asked=asked, seen=now, guess=row["guess"] or item.get("worth"))
         if seen:
@@ -68,6 +84,58 @@ class Ledger:
         self.save()
         return rows[0]
 
+    def find(self, text):
+        """The newest row of this item, or None."""
+        name = identity(parse(text))
+        return next((r for r in reversed(self.rows) if r["id"] == name), None)
+
+    def mark(self, text, state, price=None, guess=None):
+        """What the user says about an item: "listed", "sold", "withdrawn" or "undo". price: "2 chaos"; guess: its estimate in exalted."""
+        now, row = time.time(), self.find(text)
+        if state == "undo":
+            if row is None:
+                raise ValueError("nothing is marked for this item")
+            self.rows.remove(row)
+            self.save()
+            return None
+        got = in_exalted(self.market, price) if price else None
+        if price and got is None:
+            raise ValueError("not a price: %s (use for example \"2 chaos\")" % price)
+        if row is None or row["state"] != "listed":
+            row = row_of(parse(text), now)
+            self.rows.append(row)
+        row.update(state=state, seen=now, guess=row["guess"] or guess)
+        if state == "listed":
+            if got is None:
+                raise ValueError("give the price it is listed for")
+            row["asked"] = got
+        else:
+            row["ended"] = now
+        if state == "sold":
+            row["got"] = got if got is not None else row["asked"]
+            if row["got"] is None:
+                self.rows.remove(row)
+                raise ValueError("give the price it sold for")
+        self.save()
+        return row
+
+    def rules(self):
+        return rules.infer(self.rows)
+
+    def learned(self):
+        """The rules, then the rows they come from, for a reader who wants to look further than the greedy search."""
+        found = self.rules()
+        lines = ["Rules from your sales (%d):" % len(found)] + ["  " + rules.say(r) for r in found]
+        if not found:
+            lines.append("  none yet: a rule needs %d sales that agree" % rules.LEAST)
+        lines.append("Data (state | title | class | estimate ex | asked ex | got ex | days | modifiers):")
+        for row in self.rows[-200:]:
+            lines.append("  " + " | ".join(str(v) for v in (
+                row["state"], row["title"], row["class"], "%.3g" % row["guess"] if row.get("guess") else "-",
+                "%.3g" % row["asked"] if row.get("asked") else "-", "%.3g" % row["got"] if row.get("got") else "-",
+                "%.0f" % ((row.get("ended", time.time()) - row["since"]) / 86400), "; ".join(row.get("mods", [])))))
+        return "\n".join(lines)
+
     def shares(self):
         """What each of the newest sales brought, as a share of what similar items were listed for."""
         sold = sorted((r for r in self.rows if r["state"] == "sold" and r.get("guess")), key=lambda r: r["ended"])
@@ -85,7 +153,7 @@ class Ledger:
         last = max((r["seen"] for r in self.rows), default=now)
         lines = ["Open listings (%d):" % len(self.open())]
         for row in sorted(self.open(), key=lambda r: r["since"]):
-            lines.append("  %s: ~%.0f ex%s, listed for %s%s" % (row["title"], row["asked"], ", similar ones ~%.0f ex" % row["guess"] if row["guess"] else "",
+            lines.append("  %s: ~%.0f ex%s, listed for %s%s" % (row["title"], row["asked"] or 0, ", similar ones ~%.0f ex" % row["guess"] if row["guess"] else "",
                                                          days(row), " | not in the last list that was read: sold?" if row["seen"] < last else ""))
         sold = [r for r in self.rows if r["state"] == "sold"]
         lines.append("Sold (%d, ~%.0f ex):" % (len(sold), sum(r["got"] for r in sold)))
@@ -97,10 +165,12 @@ class Ledger:
 
 def value(market, action="list", item=None, price=None):
     ledger = Ledger(market)
-    if action not in ("list", "sold", "withdrawn"):
-        raise ValueError("action is list, sold or withdrawn")
+    if action not in ("list", "sold", "withdrawn", "rules"):
+        raise ValueError("action is list, sold, withdrawn or rules")
     if action == "list":
         return ledger.report()
+    if action == "rules":
+        return ledger.learned()
     if not item:
         raise ValueError("give the name of the item")
     row = ledger.close(item, action, price)
@@ -109,7 +179,7 @@ def value(market, action="list", item=None, price=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", nargs="?", default="list", choices=("list", "sold", "withdrawn"))
+    parser.add_argument("action", nargs="?", default="list", choices=("list", "sold", "withdrawn", "rules"))
     parser.add_argument("item", nargs="?")
     parser.add_argument("price", nargs="?", help='for example "2 chaos"')
     args = parser.parse_args()
