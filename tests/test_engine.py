@@ -9,7 +9,8 @@ from poe2.core import config
 config.SKILLS, config.DISABLED, config.EHP_WEIGHT = ["Lightning Arrow", "Bow Shot"], "", 0.5
 from poe2.character import effects, skills, supports, weak_spots
 from poe2.core.measure import boss, gains, measure
-from poe2.core.pob_engine import Engine
+from poe2.core.pob_engine import Engine, PobError
+from poe2.core.pob_worker import Worker
 from poe2.trade import finish
 
 failures = []
@@ -140,6 +141,22 @@ tried, old = measure(engine, build(dict(GEAR, **{"Weapon 2": old_quiver})), [DRA
 check("the skills of a quiver that is only tried on count too", tried[1, "Weapon 2"]["dps"][0] > 1.1 * tried[2, "Weapon 2"]["dps"][0]
       and abs(tried[1, "Weapon 2"]["dps"][0] / damage(with_draw, "Lightning Arrow") - 1) < 0.001)
 check("the import's copy of an item's skill does not count twice", damage(with_draw, "Lightning Arrow", copies) == damage(with_draw, "Lightning Arrow"))
+
+# the engine in a program of its own
+worker, stats = Worker(), engine.run("stats.lua", plain, {})
+same = worker.run("stats.lua", plain, {}) == stats
+first = worker.process
+worker.rest(5)
+kept = worker.process is first
+worker.rest(60)
+check("the engine in another program answers the same and ends before a long wait", same and kept and worker.process is None and first.poll() is not None)
+try:
+    worker.run("numbers.lua", b"not a build", {})
+    told = False
+except PobError as error:
+    told = bool(str(error))
+check("its errors arrive, and it starts again after a rest", told and worker.run("stats.lua", plain, {}) == stats)
+worker.rest()
 
 print("\n%d failure(s)" % len(failures))
 sys.stdout.flush()

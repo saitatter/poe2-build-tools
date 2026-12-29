@@ -116,6 +116,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- Pricing gives the memory of Path of Building back while it waits for the trade site: 670 MB or more before.
 - Pricing no longer spends most of its requests on the currency exchange, which answers only with a login now: a refused price is
   asked for again after an hour, and poe.ninja's is used meanwhile.
 - No console window stays open beside the app.

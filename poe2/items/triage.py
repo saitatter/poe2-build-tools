@@ -16,7 +16,7 @@ from poe2.trade.history import History
 from poe2.trade.uses import Uses
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
 from poe2.core.measure import text_file
-from poe2.core.pob_engine import Engine
+from poe2.core.pob_worker import Worker
 
 ROOT = config.ROOT
 ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
@@ -322,6 +322,8 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             except RateLimited as error:
                 if progress:
                     progress({"phase": "limit", "wait": error.wait})
+                    if hasattr(engine, "rest"):
+                        engine.rest(error.wait)
                     time.sleep(error.wait + 1)
                     continue
                 problem = str(error)
@@ -436,12 +438,18 @@ def main():
         sys.exit("no items in " + args.file)
     engine = xml = None
     if not args.no_upgrades:
-        xml, engine = builds.load(args.build), Engine()
+        xml, engine = builds.load(args.build), Worker()
     market, report = Market(), None
     if args.progress:
         def report(event):
             print(PROGRESS + json.dumps(event), flush=True)
-        market.on_wait = lambda seconds: seconds > 3 and report({"phase": "limit", "wait": seconds})
+
+        def on_wait(seconds):
+            if engine:
+                engine.rest(seconds)
+            if seconds > 3:
+                report({"phase": "limit", "wait": seconds})
+        market.on_wait = on_wait
     cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=args.plan, progress=report,
                           reuse=not args.no_history, details_file=details))
 
