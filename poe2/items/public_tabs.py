@@ -7,7 +7,7 @@ import argparse, functools, json, os, re, time
 
 from poe2.core import cli, config
 from poe2.core.pob_engine import INSTALL
-from poe2.items import stash_jobs, triage
+from poe2.items import stash_icons, stash_jobs, triage
 from poe2.items.items import parse
 from poe2.trade.kinds import KINDS
 from poe2.trade.listings import mods, quality
@@ -85,14 +85,18 @@ def listings(market, account, say=lambda event: None):
     return found, total
 
 
-def save(market, open_path, entries, known):
+def save(market, open_path, entries, known, get=stash_icons.download, say=lambda event: None):
     """Writes each stash tab as a tab of the window. {name of the tab: number of items}"""
-    tabs = {}
-    for entry in entries:
+    tabs, pictures = {}, {}
+    folder = os.path.join(os.path.dirname(open_path), "tabs")
+    for number, entry in enumerate(entries):
         stash = (entry.get("listing") or {}).get("stash") or {}
         name = "public " + ("".join(c for c in str(stash.get("name", "")) if c.isalnum() or c in " -_").strip()[:20] or "tab")
         tabs.setdefault(name, []).append((stash.get("y", 0), stash.get("x", 0), entry["item"].get("h", 1), entry["item"].get("w", 1), text_of(entry, known)))
-    folder = os.path.join(os.path.dirname(open_path), "tabs")
+        say({"phase": "pictures", "done": number, "total": len(entries)})
+        picture = stash_icons.item_picture(entry["item"].get("icon", ""), os.path.join(os.path.dirname(open_path), "icons", "items"), get)
+        if picture:
+            pictures.setdefault(name, {})["%d,%d" % (stash.get("y", 0), stash.get("x", 0))] = os.path.relpath(picture, folder).replace(os.sep, "/")
     os.makedirs(folder, exist_ok=True)
     try:
         rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
@@ -100,6 +104,7 @@ def save(market, open_path, entries, known):
         rates = {}
     for name, items in tabs.items():
         path = os.path.join(folder, name)
+        stash_jobs._write(path + ".icons.json", pictures.get(name, {}))  # "row,column": the picture of the item there
         with open(path + ".txt", "w", encoding="utf-8", newline="\n") as f:
             f.writelines("===== public %d,%d %dx%d =====\n%s\n" % item for item in sorted(items))
         # the listed prices show before anything is searched; prices found earlier are kept
@@ -123,7 +128,7 @@ def main():
     def run():
         market = Market(stash_jobs.settings().get("league") or config.LEAGUE)
         entries, total = listings(market, args.account, say)
-        tabs = save(market, os.path.abspath(args.open), entries, bases())
+        tabs = save(market, os.path.abspath(args.open), entries, bases(), say=say)
         say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total})
         return ""
     cli.run(run)

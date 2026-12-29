@@ -390,7 +390,19 @@ with tempfile.TemporaryDirectory() as folder:
         window.open_tab("public 19")
         check("a public tab opens with the places and the listed prices", made == {"public 19": 1} and len(window.items) == 1
               and tuple(window.items[0]["cell"]) == (0, 10, 2, 2) and m.listed_price(window.items[0]) == 30 and not problems)
-        check("an item still waiting shows what it is listed for", [t for t, _ in m.badge(window.items[0], window.rates)] == ["waiting", "listed 2 chaos"])
+        check("an item still waiting shows what it is listed for", [t for t, _ in m.badge(window.items[0], window.rates)] == ["listed 2 chaos"])
+        import io
+        art = io.BytesIO()
+        Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art, "PNG")
+        asked_of = []
+        with_art = dict(entry, item=dict(entry["item"], icon="https://web.poecdn.com/gen/image/x/Gloves.png"))
+        for _ in range(2):
+            public_tabs.save(store, window.base, [with_art], {"Grim Gloves": "Gloves"}, get=lambda address: asked_of.append(address) or art.getvalue())
+        window.stamp = None
+        window.read()
+        drawn, _ = m.tab_picture(window.path, window.items)
+        check("a public tab shows the pictures of its items, fetched once", len(asked_of) == 1 and (255, 0, 255) in {c for _, c in drawn.getcolors(10 ** 6)})
+        check("only GGG's image server is asked for pictures", stash_icons.download("https://example.com/x.png") is None)
         window.open_tab("Tab 1")
 
         history_file = os.path.join(folder, "wealth.json")

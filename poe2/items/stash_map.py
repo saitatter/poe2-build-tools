@@ -86,9 +86,24 @@ def tab_picture(path, items, image=None):
     for n in range(size + 1):
         pen.line((12 + n * cell, 12, 12 + n * cell, 852), fill="#24262c")
         pen.line((12, 12 + n * cell, 852, 12 + n * cell), fill="#24262c")
+    pictures = os.path.splitext(path)[0] + ".icons.json"  # of a tab from the trade site: the game's picture of each item
+    known = {}
+    if os.path.exists(pictures):
+        with open(pictures, encoding="utf-8") as f:
+            known = json.load(f)
     for item in items:
         box = box_of(item, grid)
         pen.rectangle(box, fill=FIELD)
+        name = known.get("%d,%d" % tuple(item["cell"][:2]))
+        if name:
+            try:
+                with Image.open(os.path.join(os.path.dirname(path), name)) as art:
+                    small = art.convert("RGBA")
+                small.thumbnail((box[2] - box[0], box[3] - box[1]), Image.LANCZOS)
+                drawn.paste(small, ((box[0] + box[2] - small.width) // 2, (box[1] + box[3] - small.height) // 2), small)
+                continue
+            except OSError:
+                pass  # the name instead
         for n, word in enumerate((item["title"].split(", ")[0]).split()[:3]):
             pen.text((box[0] + 4, box[1] + 3 + 12 * n), word[:int((box[2] - box[0]) / 6)], fill=RARITY.get(item["rarity"], TEXT), font=font(10))
     return drawn, grid
@@ -145,7 +160,8 @@ def badge(item, rates):
     if state != "done" and item["worth"] is None and not item["unidentified"]:
         waiting = [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
         asked = listed_price(item)  # known before anything is searched
-        return waiting + ([("listed " + money(asked, rates, True), COLOURS["EQUIP"])] if asked else [])
+        # one line is enough while it waits: two would hide a small item
+        return [("listed " + money(asked, rates, True), COLOURS["EQUIP"])] if asked and state == "waiting" else waiting
     if item["worth"] is None:  # why there is no price, not a bare question mark
         price = {"SALVAGE": "salvage", "DISENCHANT": "disench.", "BASE": "base"}.get(item["verdict"], "no price")
     lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
@@ -712,6 +728,8 @@ class Window:
         elif job:
             self.bar.configure(mode="indeterminate")
             self.bar.step(8)
+            if job.kind == "public" and self.progress.phase == "pictures":
+                return self.doing.set("fetching the pictures of the items: %d of %d" % (self.progress.done, self.progress.total))
             self.doing.set({"import": "importing the character", "public": "reading your public tabs on the trade site" + (
                                ": %d of %d" % (self.progress.done, self.progress.total) if self.progress.total else ""),
                             "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))

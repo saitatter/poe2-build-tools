@@ -4,7 +4,7 @@
 
 ### Features
 - The tabs of the stash window are side by side above the items, as in the game's stash, with "+" for a new one.
-- "Import listings" reads your public stash tabs from the trade site into the stash window, with places and listed prices.
+- "Import listings" reads your public stash tabs from the trade site into the stash window, with places, pictures and listed prices.
 - Prices in the stash window are a number and the game's icon of the orb; the icons are fetched once, on the first start.
 - The price an item is listed or was sold for is written on it in the stash window.
 - The stash window prices one item: open its search on the trade site, choose the modifiers to compare by, search again, copy
