@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.1.0 (2026-12-29)
+
 ### Features
 - **The app** (`PoE2 Tools`): stash prices, to do list, Expedition planner, wealth, sales and settings in one window. It needs no AI assistant, sends
   nothing to the game, and pricing also works without Path of Building.
