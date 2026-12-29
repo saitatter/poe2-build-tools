@@ -12,7 +12,7 @@ from poe2.items import stash_icons, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
 from poe2.trade.kinds import KINDS
 from poe2.trade.listings import mods, quality
-from poe2.trade.market import TRADE, Market, RateLimited
+from poe2.trade.market import TRADE, Market, MarketError, RateLimited
 
 AT_ONCE = 6  # pictures fetched at the same time, from GGG's image server and not the trade site
 PAGE = 10  # listings in one answer of the site
@@ -70,8 +70,11 @@ def text_of(entry, known):
     return RULE.join("\n".join(lines) for lines in sections if lines)
 
 
-def listings(market, account, say=lambda event: None):
-    """(what the site shows of this account, how many it says there are). Waits out the limits."""
+def listings(market, account, say=lambda event: None, seen=None, got=lambda entries: None):
+    """(what the site shows of this account, how many it says there are). Waits out the limits.
+    seen: {listing id: [when it was read, its price]}, filled in here. The listings not in it are read first, then those read
+    longest ago, so that what is new shows soon and a stopped import goes on where it was. got: the listings of each answer."""
+    seen = {} if seen is None else seen
     def patient(call):
         while True:
             try:
@@ -116,12 +119,17 @@ def listings(market, account, say=lambda event: None):
             if len(ids) >= total:
                 break
             search(None, order)
-    found, wanted = [], list(ids)
+    found, wanted = {}, sorted(ids, key=lambda i: seen.get(i, [0])[0])  # never read: 0, so first
     for start in range(0, len(wanted), PAGE):
         say({"phase": "public", "done": len(found), "total": len(wanted)})
-        page = patient(lambda: market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(wanted[start:start + PAGE]), last), policy="fetch"))
-        found += [entry for entry in page["result"] if entry]
-    return found, max(total, len(wanted))
+        asked = wanted[start:start + PAGE]
+        page = patient(lambda: market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(asked), last), policy="fetch"))
+        for name, entry in zip(asked, page["result"]):  # in the order asked; null for one that is gone by now
+            if entry:
+                found[name] = entry
+                seen[name] = [time.time(), (entry.get("listing") or {}).get("price")]
+        got([entry for entry in page["result"] if entry])
+    return [found[i] for i in ids if i in found], max(total, len(wanted))
 
 
 def fetch_pictures(addresses, folder, get, say):
@@ -161,8 +169,9 @@ def changes(open_path, entries, known):
     return left, missing
 
 
-def save(market, open_path, entries, known, get=stash_icons.download, say=lambda event: None):
-    """Writes each stash tab as a tab of the window. {name of the tab: number of items}"""
+def save(market, open_path, entries, known, get=stash_icons.download, say=lambda event: None, partial=False):
+    """Writes each stash tab as a tab of the window. {name of the tab: number of items}
+    partial: the entries are only some of what is there, so they are added to the tabs and nothing is taken away."""
     tabs, pictures = {}, {}
     folder = os.path.join(os.path.dirname(open_path), "tabs")
     art = fetch_pictures({entry["item"].get("icon", "") for entry in entries}, os.path.join(os.path.dirname(open_path), "icons", "items"), get, say)
@@ -178,11 +187,23 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
     except ValueError:
         rates = {}
+    same = stash_tab.same_item
+    elsewhere = {}  # {tab: the items that are in the other public tabs or left this one}
+    if partial:
+        files = {name: path for name, (path, _) in stash_jobs.tabs(open_path).items() if name.startswith("public ")}
+        have = {name: {same(parse(row[4])) for row in stash_tab.read_scan(path)} for name, path in files.items()}
+        elsewhere = {name: set().union(*[items for other, items in have.items() if other != name]) for name in tabs}
     for name, items in tabs.items():
         path = os.path.join(folder, name)
-        stash_jobs._write(path + ".icons.json", pictures.get(name, {}))  # "row,column": the picture of the item there
-        with open(path + ".txt", "w", encoding="utf-8", newline="\n") as f:
-            f.writelines("===== public %d,%d %dx%d =====\n%s\n" % item for item in sorted(items))
+        if partial:
+            added = stash_tab.add(path + ".txt", sorted(items), elsewhere[name])
+            drawn = {"%d,%d" % cell: pictures.get(name, {}).get("%d,%d" % cell) for cell in added}
+            stash_jobs._write(path + ".icons.json", dict(stash_jobs._read(path + ".icons.json"), **{k: v for k, v in drawn.items() if v}))
+            items = tabs[name] = stash_tab.read_scan(path + ".txt")
+        else:
+            stash_jobs._write(path + ".icons.json", pictures.get(name, {}))  # "row,column": the picture of the item there
+            with open(path + ".txt", "w", encoding="utf-8", newline="\n") as f:
+                f.writelines("===== public %d,%d %dx%d =====\n%s\n" % item for item in sorted(items))
         # the listed prices show before anything is searched; prices found earlier are kept
         priced = market._load(path + ".json")
         here = {bare(item[4]) for item in items}
@@ -206,11 +227,25 @@ def main():
     def run():
         market = Market(stash_jobs.settings().get("league") or config.LEAGUE)
         market.on_wait = lambda seconds: seconds > 3 and say({"phase": "limit", "wait": seconds})
-        entries, total = listings(market, args.account, say)
+        path = os.path.abspath(args.open)
+        file = os.path.join(os.path.dirname(path), "listings_seen.json")
+        seen = market._load(file)
+        before = dict(seen)
+
+        def got(page):
+            try:
+                market._save(file, seen)
+                save(market, path, page, bases(), partial=True)
+                say({"phase": "saved"})
+            except (OSError, MarketError) as error:  # the window holds a file: the next answer or the end writes it
+                print("not shown yet: %s" % error, flush=True)
+
+        entries, total = listings(market, args.account, say, seen, got)
+        repriced = sum(before[i][1] != seen[i][1] for i in before if i in seen)
         # only a complete answer can say what is gone
         left, missing = changes(os.path.abspath(args.open), entries, bases()) if entries and len(entries) >= total else ([], [])
         tabs = save(market, os.path.abspath(args.open), entries, bases(), say=say)
-        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": [e["title"] for e in left], "missing": missing})
+        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": [e["title"] for e in left], "missing": missing, "repriced": repriced})
         return ""
     cli.run(run)
 

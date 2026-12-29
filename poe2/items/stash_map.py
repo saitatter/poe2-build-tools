@@ -344,7 +344,8 @@ class Window:
         if not found["tabs"]:
             self.message = "the site shows no listing of this account: is a tab public, and is the league right?"
             return
-        self.open_tab(sorted(found["tabs"])[0])
+        if self.tab not in found["tabs"]:
+            self.open_tab(sorted(found["tabs"])[0])
         self.message = stash_jobs.imported_words(found)
 
     def price(self):
@@ -394,8 +395,10 @@ class Window:
     def stop(self):
         if self.job:
             self.job.stop()
-            self.job, self.message = None, "stopped; what was priced is kept, Price items goes on from there"
-            self.board.end(True, "stopped in the window; what was priced is kept")
+            reading = self.job.kind == "public"
+            self.job, self.message = None, ("stopped; what was read is kept, Import listings reads the rest first" if reading
+                                            else "stopped; what was priced is kept, Price items goes on from there")
+            self.board.end(True, "stopped in the window; " + ("what was read is kept" if reading else "what was priced is kept"))
             self.stamp = None
             self.controls()
         elif self.outside:
@@ -414,6 +417,8 @@ class Window:
         for event in job.events():
             if event["phase"] == "imported":
                 self.imported = event
+            elif event["phase"] == "saved":
+                self.fill_tabs()  # a tab may be new
             else:
                 self.progress.take(event)
         if job.over:
@@ -664,8 +669,12 @@ class Window:
         self.say("copied \"%s\": paste it in the price field of the item" % note)
 
     # -- tabs
+    def busy(self):
+        """Whether what runs keeps the tab open. An import of the public tabs does not: its items can be looked at as they come."""
+        return bool(self.job and self.job.kind != "public" or self.hand or self.single)
+
     def open_tab(self, name):
-        if self.job or self.hand or self.single:
+        if self.busy():
             return self.say("wait until what is running has ended")
         if name == stash_jobs.ALL:
             self.tab = name
@@ -708,7 +717,7 @@ class Window:
 
     def new_tab(self):
         from tkinter import simpledialog
-        if self.job or self.hand or self.single:
+        if self.busy():
             return self.say("wait until what is running has ended")
         name = simpledialog.askstring("New tab", "A name for the tab:", parent=self.root)
         if name is None:

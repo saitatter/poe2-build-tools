@@ -411,6 +411,34 @@ with tempfile.TemporaryDirectory() as folder:
         check("more listings than one search names are all read", total == 120 and sorted(int(e["id"]) for e in found) == list(range(120)))
         store = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
         store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+
+        class Pages(Big):
+            def _get(self, url, payload=None, policy=None):
+                self.calls.append(url)
+                return super()._get(url, payload, policy)
+
+        seen = {str(n): [1000 + n, None] for n in range(100)}
+        pages, answers = Pages(), []
+        pages.calls = []
+        public_tabs.listings(pages, "Me#1", seen=seen, got=lambda page: answers.append([e["id"] for e in page]))
+        check("listings not read before come first, then the oldest, each answer handed on",
+              sorted(map(int, answers[0] + answers[1])) == list(range(100, 120)) and answers[2][0] == "0" and len(answers) == 12 and len(seen) == 120)
+        partial = os.path.join(os.path.dirname(window.base), "partial.txt")
+        ring = lambda name: "Item Class: Rings\nRarity: Rare\n%s\nRuby Ring\n--------\n+5 to Strength" % name
+        first = stash_tab.add(partial, [(0, 0, 1, 1, ring("One")), (0, 1, 1, 1, ring("Two"))])
+        stash_tab.take_out(partial, (0, 1), "salvaged")
+        more = stash_tab.add(partial, [(0, 0, 1, 1, ring("Three")), (1, 0, 1, 1, ring("One")), (2, 0, 1, 1, ring("Two")),
+                                       (0, 0, 1, 1, ring("One") + "\n--------\nNote: ~price 1 chaos"), (3, 0, 1, 1, ring("Four"))])
+        check("a part of an import adds to a tab and takes nothing away", first == [(0, 0), (0, 1)] and more == [(0, 0), (3, 0)]
+              and [row[:2] for row in stash_tab.read_scan(partial)] == [(0, 0), (3, 0)] and "~price 1 chaos" in stash_tab.read_scan(partial)[0][4]
+              and stash_tab.gone(partial))
+        os.remove(partial)
+        public_tabs.save(store, window.base, [entry], {"Grim Gloves": "Gloves"}, partial=True)
+        public_tabs.save(store, window.base, [dict(entry, item=dict(entry["item"], name="Other Fingers"),
+                                                   listing={"stash": {"name": "19", "x": 0, "y": 0}})], {"Grim Gloves": "Gloves"}, partial=True)
+        check("a part of an import makes a tab and adds to it",
+              len(stash_tab.read_scan(jobs.tabs(window.base)["public 19"][0])) == 2)
+        os.remove(jobs.tabs(window.base)["public 19"][0])
         made = public_tabs.save(store, window.base, [entry], {"Grim Gloves": "Gloves"})
         window.open_tab("public 19")
         check("a public tab opens with the places and the listed prices", made == {"public 19": 1} and len(window.items) == 1

@@ -212,6 +212,8 @@ def imported_words(event):
         text += " (the site names only %d of %d)" % (event["got"], event["total"])
     if event.get("left"):
         text += "; no longer there since the last import, sold or moved: " + ", ".join(event["left"][:10]) + (" and %d more" % (len(event["left"]) - 10) if len(event["left"]) > 10 else "")
+    if event.get("repriced"):
+        text += "; %d listed at another price than when last read" % event["repriced"]
     if event.get("missing"):
         text += "; not shown by the site any more, the old copy is kept: " + ", ".join(event["missing"])
     return text
@@ -296,6 +298,8 @@ class Progress:
 
     def take(self, event, now=None):
         now = now or time.time()
+        if event["phase"] == "saved":  # what was read so far is on disk
+            return
         if event["phase"] == "limit":
             self.until = now + event["wait"]
             return

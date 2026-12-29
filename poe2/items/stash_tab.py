@@ -227,6 +227,36 @@ def _retag(marker, tag):
     return "===== %s %s" % (tag, marker.split(" ", 2)[2])
 
 
+def add(path, items, elsewhere=()):
+    """Adds items [(row, column, height, width, text)] to a scan file without taking any away. An item that is at its place
+    gets the new text. Left out: one that is in the file at another place or left it, one in "elsewhere" (same_item of
+    items in other tabs), and one that would lie on another. Returns the places (row, column) written."""
+    blocks = _blocks(path) if os.path.exists(path) else []
+    there = []  # [(block, gone, (row, column, height, width), same_item)]
+    for block in blocks:
+        found = MARKER.match(block[0])
+        height, width = (int(v) for v in (found.group(4) or " 1x1").split("x"))
+        text = "\n".join(block[1]).strip()
+        if is_item(text):
+            there.append((block, found.group(1).startswith("gone"), (int(found.group(2)), int(found.group(3)), height, width), same_item(parse(text))))
+    written = []
+    for row, column, height, width, text in items:
+        item = same_item(parse(text))
+        here = next((b for b, left, cell, other in there if not left and cell[:2] == (row, column) and other == item), None)
+        if here:
+            here[1] = text.split("\n")
+        elif (item in elsewhere or any(other == item for _, _, _, other in there)
+              or any(not left and row < r + h and r < row + height and column < c + w and c < column + width for _, left, (r, c, h, w), _ in there)):
+            continue
+        else:
+            block = ["===== public %d,%d %dx%d =====" % (row, column, height, width), text.split("\n")]
+            blocks.append(block)
+            there.append((block, False, (row, column, height, width), item))
+        written.append((row, column))
+    _save(path, blocks)
+    return written
+
+
 def take_out(path, cell, how):
     """The item at cell (row, column, ...) left the tab. how: salvaged, disenchanted, sold or removed."""
     blocks = _blocks(path)

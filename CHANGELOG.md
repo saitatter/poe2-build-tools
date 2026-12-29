@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- Importing the public tabs shows the items as they are read, lets you look through the tabs meanwhile, reads new listings first and
+  keeps what was read when stopped.
 - Pricing several tabs works on all of them together and searches the items first that are likely to be worth the most.
 - "To do" in the stash window lists what to put up for sale, what is priced too high or too low, and what left the public tabs since the
   last import, to be confirmed as sold with a click. The `stash` tool has the same list as `todo`.
