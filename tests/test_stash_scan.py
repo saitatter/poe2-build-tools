@@ -416,6 +416,65 @@ verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
 
 
+# the price models only choose the order
+from poe2.items import estimates
+from poe2.trade import market as market_module
+HELD = estimates.HOME, estimates.MODELS, estimates.READY, estimates.ask
+kinds = [triage.parse(t) for t in (RING, RING.replace("Dire", "Cheap"), RING.replace("Item Class: Rings", "Item Class: Bows"), RING.replace("Rare", "Unique"))]
+with tempfile.TemporaryDirectory() as folder:
+    estimates.READY = os.path.join(folder, "ready.json")
+    calls = []
+    estimates.ask = lambda texts: calls.append(texts) or [400.0 if "Dire" in t else 10.0 for t in texts]
+    check("without the models nothing is asked", estimates.of(kinds, "L") == ({}, None) and not calls)
+    with open(estimates.READY, "w") as f:
+        json.dump({"league": "L", "commit": estimates.COMMIT, "release": "v1", "time": 0}, f)
+    check("they are asked about rares, not about weapons and uniques", estimates.of(kinds, "L") == ({0: 400.0, 1: 10.0}, None) and len(calls[0]) == 2)
+    check("models of another league are not used", estimates.of(kinds, "Next") == ({}, None))
+
+    class Order(jobs.Market):
+        def __init__(self):
+            super().__init__("L")
+            self.asked = []
+
+        def ninja(self):
+            return {}
+
+        def divine(self):
+            return 300.0
+
+        def _get(self, *_, **__):
+            raise market_module.MarketError("a test sends nothing")
+
+        def _save(self, path, data):
+            if path.startswith(folder):
+                jobs.Market._save(path, data)
+
+        def gear(self, item):
+            self.asked.append(item["title"])
+            waiting.append([(i["title"], i["state"], i["likely"], i["worth"]) for i in self._load(triage.DETAILS)["items"]])
+            return {"matches": 9, "how": "x", "low": 1.0, "typical": 1.0}
+
+    saves, waiting = (triage.DETAILS, triage.REPORT, history.FILE, sales.FILE), []
+    triage.DETAILS, triage.REPORT, sales.FILE = (os.path.join(folder, n) for n in ("details.json", "report.md", "sales.json"))
+    history.FILE = os.path.join(folder, "history.json")
+    site = Order()
+    triage.triage([kinds[1]["text"], kinds[0]["text"]], market=site, progress=lambda event: None, reuse=False)
+    check("the item that looks valuable is searched first", [t[:4] for t in site.asked] == ["Dire", "Chea"])
+    check("the other one says probably cheap meanwhile, without a price", waiting[0][0][1:] == ("waiting", "cheap", None) and waiting[0][1][2] is None)
+    check("and no longer once it is priced", [i["likely"] for i in jobs.Market._load(triage.DETAILS)["items"]] == [None, None])
+
+    def broken(texts):
+        raise estimates.EstimateError("no answer")
+
+    estimates.ask, site = broken, Order()
+    said = triage.triage([kinds[1]["text"]], market=site, reuse=False)
+    check("models that fail do not stop the pricing", len(site.asked) == 1 and "did not answer: no answer" in said)
+    triage.DETAILS, triage.REPORT, history.FILE, sales.FILE = saves
+files = [{"name": "my-league__super_models__ring_xgb_model.pkl", "browser_download_url": "u", "digest": "sha256:ab"},
+         {"name": "my-league__super_models__ring_scoring.json", "browser_download_url": "u"}, {"name": "old__super_models__ring_xgb_model.pkl", "browser_download_url": "u"}]
+check("only the price models of the league are downloaded", estimates.wanted({"assets": files}, "My League") == [("ring_xgb_model.pkl", "u", "ab")])
+estimates.HOME, estimates.MODELS, estimates.READY, estimates.ask = HELD
+
 
 # uniques that are good for something else
 def unique(name, base, kind, extra=""):

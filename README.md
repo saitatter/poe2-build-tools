@@ -99,6 +99,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Listed, Sold, Withdrawn | records what happened to an item; rules are learned from what sold |
 | Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
+| Get price models (Settings) | optional: [StashSage](https://github.com/rheinze08/StashSage) models that say which items to search first; needs Python 3.11 to 3.13 beside this one and 550 MB |
 | Settings page | `config.json` and the pricing options, and a button to import the character again |
 
 <p align="center">

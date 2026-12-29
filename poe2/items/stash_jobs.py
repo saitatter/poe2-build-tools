@@ -111,6 +111,10 @@ def price_command(path, chosen, details=None):
             + (["--details", details] if details else []))
 
 
+def estimates_command():
+    return ["poe2.items.estimates", "--install", "--progress"]
+
+
 def import_command():
     return ["poe2.character.pob_sync"]
 
@@ -183,7 +187,7 @@ def ask_to_stop():
 
 
 def board_words(state):
-    names = {"price": "pricing", "import": "importing the public tabs", "public": "importing the public tabs", "plan": "planning crafting"}
+    names = {"price": "pricing", "import": "importing the public tabs", "public": "importing the public tabs", "plan": "planning crafting", "estimates": "getting the price models"}
     where = " %d tabs together" % len(state["steps"]) if len(state["steps"]) > 1 else " " + "".join(state["steps"]) if state["kind"] == "price" else ""
     return "%s%s | %s" % (names.get(state["kind"], state["kind"]), where, state["words"])
 

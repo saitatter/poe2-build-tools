@@ -276,6 +276,10 @@ with tempfile.TemporaryDirectory() as folder:
     written = jobs.settings()
     check("the settings are saved in their types and other keys stay", settings.said.text() == "Saved." and written["league"] == "Next" and written["budgets"] == [20]
           and written["skills"] == ["Lightning Arrow", "Bow Shot"] and written["kept"] == 1 and jobs.options()["max_cost"] == 50)
+    acting('print("Price models are ready")')
+    settings.estimates.click()
+    check("the price models are fetched as a job, and its end is told", until(lambda: page.job is None) and "Price models are ready" in page.bar.words)
+    jobs.subprocess.Popen = real
     settings.fields["max_cost"].setText("many")
     settings.save()
     check("a wrong number is refused", "not a number" in settings.said.text() and jobs.options()["max_cost"] == 50 and not problems)

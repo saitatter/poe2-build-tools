@@ -108,6 +108,8 @@ def details(item, rates):
     state, mark, learned = item.get("state", "done"), item.get("mark"), item.get("learned") or {}
     if state != "done":
         out.append(("bad", {"working": "Being priced now.", "failed": "Pricing failed; press Price items to try again."}.get(state, "Waiting to be priced.")))
+        if state == "waiting" and item.get("likely") == "cheap":
+            out.append(("quiet", "Probably cheap by its modifiers, so it is searched late. That is a guess from asking prices: do not destroy it for that."))
     if mark:
         value = mark.get("got") if mark["state"] == "sold" else mark.get("asked")
         out.append(("good", "Marked %s%s" % (mark["state"], " for " + cost(value) if value and mark["state"] != "withdrawn" else "")))

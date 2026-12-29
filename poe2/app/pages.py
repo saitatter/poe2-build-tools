@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPlain
 from poe2.app import dialogs
 from poe2.app.look import BAD, EDGE, GOLD, GOOD, button, card, label, with_orbs
 from poe2.core import builds, config
-from poe2.items import stash, stash_jobs
+from poe2.items import estimates, stash, stash_jobs, stash_tab
 from poe2.items.stash_paint import COLOURS, MUTED
 
 MOST_LINES = 60  # in the to do list
@@ -221,6 +221,12 @@ class Settings:
             if heading == "BUILD":
                 self.refresh = button("Import character now", "character", "Refreshes the build with the gear and tree your character has in the game now.", tabs.refresh)
                 group.addWidget(self.refresh, 0, Qt.AlignmentFlag.AlignLeft)
+            if heading == "PRICING":
+                self.estimates = button("Get price models", "import", "Downloads the StashSage price models of your league, or newer ones; they take about 550 MB on the disk. Pricing then "
+                                        "searches the items first that look valuable, and marks the others as probably cheap meanwhile.", tabs.get_estimates)
+                self.models = label("", "quiet", wrap=True)
+                group.addWidget(self.models)
+                group.addWidget(self.estimates, 0, Qt.AlignmentFlag.AlignLeft)
             rows.addWidget(box)
         rows.addStretch(1)
         below = QHBoxLayout()
@@ -248,6 +254,9 @@ class Settings:
                 field.setCurrentText(text)
             else:
                 field.setText(text)
+        kept = estimates.ready(values.get("league"))
+        self.models.setText("Price models: StashSage %s, got %s." % (kept["release"], stash_tab.age(time.time() - kept["time"])) if kept
+                            else "Price models: none for this league. Pricing guesses the order from the rarity and from known combinations.")
         self.said.setText("")
 
     def save(self):

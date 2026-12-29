@@ -8,6 +8,7 @@ The report is also saved to data/triage_report.md.
 import argparse, json, os, re, sys, time
 
 from poe2.core import builds, cli, config
+from poe2.items import estimates
 from poe2.items.items import bare, parse, read_items
 from poe2.crafting import sell_plan
 from poe2.trade import combos, price_item, rolls, sales
@@ -76,12 +77,13 @@ def urgency(item):
     return (0 if item["fractured"] or price_item.exceptional(item) else 1 if item["rarity"] in ("Rare", "Unique") else 2 if item["rarity"] == "Magic" else 3)
 
 
-def promise(market, book, history, item):
+def promise(market, book, history, item, looks=None):
     """About what an item may be worth in exalted, from what is known without a search. Only for the order: the trade site allows few
-    searches, so the items that can matter most come first."""
+    searches, so the items that can matter most come first. looks: what the price models of estimates.py say, which is better than a guess
+    from the rarity or from items that are a little like it."""
     if item["unidentified"]:
         return 0.0
-    guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)]]
+    guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)] if looks is None or urgency(item) == 0 else looks / estimates.PER_PRICE]
     found = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
     try:
         if found:  # the user thought about this price
@@ -91,6 +93,8 @@ def promise(market, book, history, item):
         guesses.append(combos.promise(book, item))
     except MarketError:
         pass  # no exchange rate now
+    if looks is not None:
+        return max(guesses)
     guesses.append(history.like(item) or 0)
     low = rolls.weak(item)
     return max(guesses) + 0.5 * sum(mod not in low for mod in item["mods"])
@@ -262,7 +266,11 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
                 except MarketError:
                     pass
         needy = [n for n in needy if n not in known]
-    hope = {n: promise(market, book, history, items[n]) for n in needy}
+    looks, unasked = estimates.of([items[n] for n in needy], market.league) if needy else ({}, None)
+    looks = {needy[k]: price for k, price in looks.items()}
+    hope = {n: promise(market, book, history, items[n], looks.get(n)) for n in needy}
+    # said while an item waits for its search, never instead of one
+    likely = {n for n, price in looks.items() if price < estimates.CHEAP and hope[n] < estimates.CHEAP / estimates.PER_PRICE}
     asked = set(sorted(needy, key=lambda n: -hope[n])[:max_searched])
     ledger = sales.Ledger(market) if prices else None
     uses = (uses or Uses(market)) if prices else None
@@ -290,11 +298,11 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             state = rows[n][5] if n in rows else "working" if n == current else "waiting"
             if entry is None:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
-            listed[files[n]].append(dict(entry, state=state))
+            listed[files[n]].append(dict(entry, state=state, likely="cheap" if n in likely and state != "done" else None))
         for path, entries in listed.items():
             market._save(path, {"time": time.time(), "rates": rates, "problem": problem, "left": left[path], "items": entries})
 
-    if progress and len(set(files)) > 1:
+    if progress and (len(set(files)) > 1 or likely):
         write()
     before = None  # the file of the item that was just done
     for count, n in enumerate(order):
@@ -391,6 +399,8 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         lines.append("%d items were not priced yet: call this again, the prices found so far are kept." % (len(needy) - len(asked)))
     if known:
         lines.append("%d items took their price from the history instead of a search." % len(known))
+    if unasked:
+        lines.append("The order is the one without estimates: " + unasked)
     if problem:
         lines.append("Prices stopped: " + problem)
     report = "\n".join(lines)

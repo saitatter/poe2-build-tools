@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- Pricing can start with the items that look valuable, by the StashSage price models (Settings, "Get price models"), and marks the others as
+  probably cheap until they are searched. The models only decide the order; every price still comes from the trade site.
 - One app for everything (`poe2-tools.bat`, PyQt6): stash, to do list, Expedition planner, wealth, sales and settings, with a menu on
   the left. `stash-map.bat` and `expedition.bat` open it on their page; a second start shows the window that is open already.
 - Every button says what it does, beside the mouse and in the line at the bottom of the window.

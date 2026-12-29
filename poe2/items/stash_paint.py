@@ -95,7 +95,7 @@ def badge(item, rates):
         got = item["mark"].get("got")
         return [("SOLD " + money(got, rates, True) if got else "SOLD", COLOURS["SELL"])]
     if state != "done" and item["worth"] is None and not item["unidentified"]:
-        waiting = [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
+        waiting = [({"working": "pricing", "failed": "failed"}.get(state, "cheap?" if item.get("likely") == "cheap" else "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
         asked = listed_price(item)  # known before anything is searched
         # one line is enough while it waits: two would hide a small item
         return [("listed " + money(asked, rates, True), COLOURS["EQUIP"])] if asked and state == "waiting" else waiting

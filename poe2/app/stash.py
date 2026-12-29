@@ -431,6 +431,9 @@ class StashPage(QWidget):
     def refresh(self):
         self.start("import", stash_jobs.import_command())
 
+    def get_estimates(self):
+        self.start("estimates", stash_jobs.estimates_command())
+
     def ask(self):
         """sell_plan for the kept item: it loads Path of Building and waits for the limits of the trade site."""
         item = self.current()
@@ -447,10 +450,11 @@ class StashPage(QWidget):
     def stop(self):
         if self.job:
             self.job.stop()
-            reading = self.job.kind == "public"
+            reading, models = self.job.kind == "public", self.job.kind == "estimates"
             self.job, self.message = None, ("stopped; what was read is kept, the next import reads the rest first" if reading
+                                            else "stopped; the price models are not ready, get them again" if models
                                             else "stopped; what was priced is kept, pricing goes on from there")
-            self.board.end(True, "stopped in the window; " + ("what was read is kept" if reading else "what was priced is kept"))
+            self.board.end(True, "stopped in the window; " + ("what was read is kept" if reading else "the price models are not ready" if models else "what was priced is kept"))
             self.stamp = None
             self.controls()
         elif self.outside:
@@ -491,6 +495,8 @@ class StashPage(QWidget):
         elif job.kind == "import":
             self.message = "import failed: " + job.last_line() if job.failed else "character imported"
             self.dialog = dialogs.text_dialog(self.window(), "Import character", job.text)
+        elif job.kind == "estimates":
+            self.message = ("no price models: " if job.failed else "") + job.last_line()
         else:
             text, name = self.asking
             os.remove(name)
@@ -511,7 +517,7 @@ class StashPage(QWidget):
         done = total_ = 0
         if job:
             done, total_ = self.progress.done, self.progress.total
-            words = self.progress.words() if job.kind in ("price", "public") else {"import": "importing the character", "plan": "planning, the trade site is asked slowly"}[
+            words = self.progress.words() if job.kind in ("price", "public", "estimates") else {"import": "importing the character", "plan": "planning, the trade site is asked slowly"}[
                 job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began)
         elif self.outside and not self.single:
             done, total_ = self.outside["done"], self.outside["total"]
