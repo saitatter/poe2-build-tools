@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- A tab without a screenshot, such as an imported one, is drawn like the game's stash: navy behind items, ornamented empty places
+  and a golden frame.
 - The tabs of the stash window are side by side above the items, as in the game's stash, with "+" for a new one.
 - "Import listings" reads your public stash tabs from the trade site into the stash window, with places, pictures and listed prices.
 - Prices in the stash window are a number and the game's icon of the orb; the icons are fetched once, on the first start.

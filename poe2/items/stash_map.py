@@ -27,6 +27,7 @@ BACK, PANEL, FIELD, TEXT, MUTED, GOLD = "#121316", "#1c1e23", "#2a2d34", "#e4e4e
 COLOURS = {"CRAFT": "#c58bff", "SELL": "#7fd97f", "EQUIP": "#5fb8ff", "CHECK": "#ffb454", "BASE": "#9fb4c8", "KEEP": "#8d929c",
            "SALVAGE": "#a8806a", "DISENCHANT": "#a8806a", None: "#8d929c"}
 RARITY = {"Unique": "#d9803c", "Rare": "#f2e36b", "Magic": "#8a8aff", "Normal": "#d8d8d8", "Currency": "#c9b88a"}
+ITEM_BACK, ITEM_EDGE = "#0e0e2a", "#3a3550"  # behind an item, as in the game
 TAB, TAB_INK, TAB_ON, TAB_INK_ON = "#35291a", "#b9a780", "#8a6a36", "#fff2c6"  # the stash tabs: leather and parchment
 GROUPS = (("All", None), ("Craft first", ("CRAFT",)), ("Sell", ("SELL",)), ("Not known yet", ("CHECK", "BASE", None)),
           ("For you", ("EQUIP",)), ("Salvage", ("SALVAGE",)), ("Disenchant", ("DISENCHANT",)), ("Little value", ("KEEP",)), ("Not done", ()))
@@ -66,6 +67,26 @@ def load(path, details=DETAILS):
     return found, saved.get("rates", {}), notes
 
 
+def empty_stash(grid):
+    """A stash tab as the game draws it, for a tab that has no picture of its own: empty places in a golden frame."""
+    x, y, cell, columns, rows = grid
+    wide, high = round(2 * x + cell * columns), round(2 * y + cell * rows)
+    drawn = Image.new("RGB", (wide, high), "#171310")
+    pen = ImageDraw.Draw(drawn)
+    pen.rectangle((1, 1, wide - 2, high - 2), outline="#6e5530", width=3)
+    pen.rectangle((x - 4, y - 4, wide - x + 3, high - y + 3), outline="#3f311c", width=2)
+    for row in range(rows):
+        for column in range(columns):
+            left, top = x + column * cell, y + row * cell
+            pen.rectangle((left, top, left + cell, top + cell), fill="#0b0a0c", outline="#2b231b")
+            middle, down, arm = left + cell / 2, top + cell / 2, cell * 0.2
+            for across, along in ((0, -1), (1, 0), (0, 1), (-1, 0)):  # the faint ornament of an empty place
+                pen.ellipse((middle + across * arm - arm * 0.8, down + along * arm - arm * 0.8, middle + across * arm + arm * 0.8,
+                             down + along * arm + arm * 0.8), outline="#17141a")
+            pen.ellipse((middle - arm * 0.5, down - arm * 0.5, middle + arm * 0.5, down + arm * 0.5), fill="#0b0a0c", outline="#1b171d")
+    return drawn
+
+
 def tab_picture(path, items, image=None):
     """(picture, (x, y, cell, columns, rows)). image: a full screenshot of the game given by hand"""
     from poe2.items import stash_grid
@@ -81,11 +102,8 @@ def tab_picture(path, items, image=None):
     size = 24 if any(r + h > 12 or c + w > 12 for r, c, h, w in (i["cell"] for i in items)) else 12
     cell = 840 / size
     grid = (12, 12, cell, size, size)
-    drawn = Image.new("RGB", (864, 864), BACK)
+    drawn = empty_stash(grid)
     pen = ImageDraw.Draw(drawn)
-    for n in range(size + 1):
-        pen.line((12 + n * cell, 12, 12 + n * cell, 852), fill="#24262c")
-        pen.line((12, 12 + n * cell, 852, 12 + n * cell), fill="#24262c")
     pictures = os.path.splitext(path)[0] + ".icons.json"  # of a tab from the trade site: the game's picture of each item
     known = {}
     if os.path.exists(pictures):
@@ -93,7 +111,7 @@ def tab_picture(path, items, image=None):
             known = json.load(f)
     for item in items:
         box = box_of(item, grid)
-        pen.rectangle(box, fill=FIELD)
+        pen.rectangle(box, fill=ITEM_BACK, outline=ITEM_EDGE)
         name = known.get("%d,%d" % tuple(item["cell"][:2]))
         if name:
             try:
