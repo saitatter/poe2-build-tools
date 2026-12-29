@@ -145,7 +145,7 @@ class Quiet:
 fake = Quiet()
 import json, time, types
 
-from poe2.items import stash_jobs as jobs, stash_map as m, triage
+from poe2.items import stash_jobs as jobs, stash_map as m, stash_paint, stash_tab, triage
 from poe2.trade import history, rules, sales, uses
 
 RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("each tab keeps its own prices", triage.details_of(m.OPEN) == triage.DETAILS and len({triage.details_of(p) for p in (
         m.OPEN, triage.ITEMS, os.path.join(triage.TABS, "a.txt"))}) == 3 and triage.details_of(os.path.join(triage.TABS, "a.txt")) == jobs.tabs(m.OPEN).get(
         "a", (0, os.path.join(triage.TABS, "a.json")))[1])
-    check("the tier after Unidentified is understood", items[2]["unidentified"] and m.badge(items[2], got)[0][0] == "identify")
+    check("the tier after Unidentified is understood", items[2]["unidentified"] and stash_paint.badge(items[2], got)[0][0] == "identify")
     s.save_picture(image, GRID, s.picture_beside(scan_file))
     picture, grid = m.tab_picture(scan_file, items)
     check("the picture of the tab keeps the place of its grid", picture.width < image.width and picture.getpixel((round(grid[0] + CELL), round(grid[1] + 5)))
@@ -182,17 +182,17 @@ with tempfile.TemporaryDirectory() as folder:
     view, scale, at = m.paint(picture, grid, items, got, (500, 500))
     centre = lambda item: tuple((a + b) / 2 for a, b in zip(m.box_of(item, grid, scale, at)[:2], m.box_of(item, grid, scale, at)[2:]))
     check("the item under the mouse is found", all(m.item_at(items, grid, scale, at, *centre(i)) is i for i in items) and m.item_at(items, grid, scale, at, 499, 499) is None)
-    check("an item without a price says why", [m.badge(dict(items[0], worth=None, craft=None, uses=[], verdict=v), got)[0][0]
+    check("an item without a price says why", [stash_paint.badge(dict(items[0], worth=None, craft=None, uses=[], verdict=v), got)[0][0]
                                              for v in ("CHECK", "SALVAGE", "DISENCHANT")] == ["no price", "salvage", "disench."])
     jewel = {"class": "Jewels", "rarity": "Magic", "mods": ["10% increased Fire Damage"], "ilvl": 60}
     check("a magic jewel is priced whatever its level", triage.worth_pricing(jewel) and not triage.worth_pricing(dict(jewel, mods=[]))
           and not triage.worth_pricing(dict(jewel, **{"class": "Rings"})))
     check("a price is given in the nearest orb", [m.money(v, got, True) for v in (0.9, 12, 30, 300, 450)] == ["0.9 ex", "12 ex", "2 chaos", "1.0 div", "1.5 div"])
     one_item = dict(items[0], craft=None, uses=[], listed=None)
-    check("the price an item is listed for is on it", [m.badge(dict(one_item, **more), got)[-1][0] for more in (
+    check("the price an item is listed for is on it", [stash_paint.badge(dict(one_item, **more), got)[-1][0] for more in (
         {"mark": {"state": "listed", "asked": 45.0}}, {"listed": 9.0}, {"mark": {"state": "sold", "got": 30.0}}, {"mark": {"state": "withdrawn"}, "listed": 9.0})]
         == ["listed 3 chaos", "listed 9 ex", "SOLD 2 chaos", "2 chaos?"])
-    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("2 chaos?", "#ffffff"), ("listed 6 chaos", m.COLOURS["EQUIP"]), ("craft +1.3 chaos", m.COLOURS["CRAFT"])])
+    check("uncertain prices carry a question mark", stash_paint.badge(items[0], got) == [("2 chaos?", "#ffffff"), ("listed 6 chaos", m.COLOURS["EQUIP"]), ("craft +1.3 chaos", m.COLOURS["CRAFT"])])
     said = "\n".join(text for _, text in m.details(items[0], got))
     check("the details have the steps, when to stop and what is missing", all(part in said for part in (
         "1. Exalted Orb", "2. Chaos Orb", "less than 3 chaos", "needs +80 to maximum Life (50% there)", "has 80+ total", "probably too much")))
@@ -267,22 +267,22 @@ with tempfile.TemporaryDirectory() as folder:
         check("an item has a right click menu", [l.split(":")[0].split(" ")[0] for l in labels] == ["Salvaged", "Disenchanted", "Sold", "Take", "Listed"])
         menu.invoke(0)
         check("a salvaged item leaves the tab, also for pricing", len(window.items) == len(before) - 1 and len(read_items(scan_file)) == len(before) - 1
-              and [how for _, how, _ in stash_hand.gone(scan_file)] == ["salvaged"] and not problems)
+              and [how for _, how, _ in stash_tab.gone(scan_file)] == ["salvaged"] and not problems)
         window.menu_for(window.items[0]).invoke(2)
         window.asking_price.done()
         check("an item sold from the menu leaves it too", len(window.items) == len(before) - 2 and not problems)
         back = window.menu_for(None)
         back.invoke(0)
         window.menu_for(None).invoke(0)
-        check("and they can be brought back, a sale with its mark", [i["title"] for i in window.items] == before and not stash_hand.gone(scan_file)
+        check("and they can be brought back, a sale with its mark", [i["title"] for i in window.items] == before and not stash_tab.gone(scan_file)
               and not sales.Ledger(jobs.LocalMarket(window.rates)).rows and not problems)
 
         from poe2.items import stash_icons
         os.makedirs(window.icon_folder)
         for word in stash_icons.ORBS:
             Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(window.icon_folder, word + ".png"))
-        check("the icon stands for the name of the orb", m.with_icon("listed 2 chaos", window.orbs()) == ("listed 2", "chaos", "")
-              and m.with_icon("2 chaos?", window.orbs()) == ("2", "chaos", "?") and m.with_icon("no price", window.orbs()) is None
+        check("the icon stands for the name of the orb", stash_paint.with_icon("listed 2 chaos", window.orbs()) == ("listed 2", "chaos", "")
+              and stash_paint.with_icon("2 chaos?", window.orbs()) == ("2", "chaos", "?") and stash_paint.with_icon("no price", window.orbs()) is None
               and not m.PRICE.search("Adds 1 to 5 chaos damage"))
         window.pinned = window.items[0]
         window.written = None
@@ -412,7 +412,7 @@ with tempfile.TemporaryDirectory() as folder:
         window.open_tab("public 19")
         check("a public tab opens with the places and the listed prices", made == {"public 19": 1} and len(window.items) == 1
               and tuple(window.items[0]["cell"]) == (0, 10, 2, 2) and m.listed_price(window.items[0]) == 30 and not problems)
-        check("an item still waiting shows what it is listed for", [t for t, _ in m.badge(window.items[0], window.rates)] == ["listed 2 chaos"])
+        check("an item still waiting shows what it is listed for", [t for t, _ in stash_paint.badge(window.items[0], window.rates)] == ["listed 2 chaos"])
         import io
         art = io.BytesIO()
         Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art, "PNG")
@@ -452,7 +452,7 @@ with tempfile.TemporaryDirectory() as folder:
         dialog.amount.delete(0, "end")
         dialog.amount.insert(0, "2")
         dialog.done()
-        check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD 2 chaos"
+        check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and stash_paint.badge(window.pinned, window.rates)[0][0] == "SOLD 2 chaos"
               and "Marked sold for 2" in window.words.get("1.0", "end"))
         window.marks["undo"].invoke()
         check("and the mark can be taken back", window.pinned["mark"] is None and not problems)

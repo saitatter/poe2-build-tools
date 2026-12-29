@@ -11,384 +11,21 @@ Price check: every item you copy with Ctrl+C is priced, also one that is in no t
 Hover: details of the item. Click: keep them on screen, click again to let go. With an item kept you can plan crafting for it and
 mark it as listed, sold or withdrawn; rules are learned from what really sold (python -m poe2.trade.sales rules).
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time, webbrowser
+import argparse, json, os, subprocess, sys, tempfile, time, webbrowser
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from poe2.core import config
-from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs
-from poe2.items.items import bare, is_item, parse
-from poe2.items.triage import DETAILS
+from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs, stash_tab
+from poe2.items.items import is_item, parse
+from poe2.items.stash_paint import BACK, COLOURS, MUTED, PRICE, RARITY, TEXT, box_of, font, item_at, paint, tab_picture, words_picture
+from poe2.items.stash_tab import GROUPS, LEGEND, SAYS, details, in_group, listed_price, load, matches, money, total, unsure
+from poe2.items.triage import DETAILS, OPEN
 from poe2.trade.market import Market, MarketError
 
 TITLE = "Stash prices"
-OPEN = os.path.join(config.ROOT, "data", "stash_open.txt")
-BACK, PANEL, FIELD, TEXT, MUTED, GOLD = "#121316", "#1c1e23", "#2a2d34", "#e4e4e4", "#8d929c", "#d9a441"
-COLOURS = {"CRAFT": "#c58bff", "SELL": "#7fd97f", "EQUIP": "#5fb8ff", "CHECK": "#ffb454", "BASE": "#9fb4c8", "KEEP": "#8d929c",
-           "SALVAGE": "#a8806a", "DISENCHANT": "#a8806a", None: "#8d929c"}
-RARITY = {"Unique": "#d9803c", "Rare": "#f2e36b", "Magic": "#8a8aff", "Normal": "#d8d8d8", "Currency": "#c9b88a"}
-ITEM_BACK, ITEM_EDGE = "#0e0e2a", "#3a3550"  # behind an item, as in the game
+PANEL, FIELD, GOLD = "#1c1e23", "#2a2d34", "#d9a441"
 TAB, TAB_INK, TAB_ON, TAB_INK_ON = "#35291a", "#b9a780", "#8a6a36", "#fff2c6"  # the stash tabs: leather and parchment
-GROUPS = (("All", None), ("Craft first", ("CRAFT",)), ("Sell", ("SELL",)), ("Not known yet", ("CHECK", "BASE", None)),
-          ("For you", ("EQUIP",)), ("Salvage", ("SALVAGE",)), ("Disenchant", ("DISENCHANT",)), ("Little value", ("KEEP",)), ("Not done", ()))
-SAYS = {"CRAFT": "CRAFT FIRST, THEN SELL", "SELL": "SELL AS IT IS", "EQUIP": "BETTER THAN WHAT YOU WEAR", "CHECK": "CHECK BY HAND",
-        "BASE": "CRAFTING BASE", "KEEP": "LITTLE VALUE", "SALVAGE": "SALVAGE", "DISENCHANT": "DISENCHANT", None: "NOT PRICED YET"}
-
-
-# -- what is known
-def read_scan(path):
-    """[(row, column, height, width, text)] of a scan file."""
-    with open(path, encoding="utf-8-sig") as f:
-        parts = re.split(r"^===== (?!gone)\S+ (\d+),(\d+)(?: (\d+)x(\d+))? =====$", f.read().replace("\r\n", "\n"), flags=re.M)
-    rows = zip(parts[1::5], parts[2::5], parts[3::5], parts[4::5], parts[5::5])
-    return [(int(r), int(c), int(h or 1), int(w or 1), text.split("\n=====")[0].strip()) for r, c, h, w, text in rows if is_item(text.strip())]
-
-
-def noted(note, rates):
-    """What a price note ("~price 2 chaos") asks, in exalted; None without one or without the rate of its orb."""
-    found = re.match(r"~\S+ ([\d.]+) (\S+)", note)
-    rate = found and dict(rates, exalted=1.0).get(found.group(2))
-    return float(found.group(1)) * rate if rate else None
-
-
-def load(path, details=DETAILS):
-    """(items, {"divine", "chaos"}, notes). An item is what triage saved for the same text, with its "cell" and "state"."""
-    known, saved = {}, {}
-    if os.path.exists(details):
-        with open(details, encoding="utf-8") as f:
-            saved = json.load(f)
-        known = {bare(item["text"]): item for item in saved["items"]}
-    found = []
-    for row, column, height, width, text in read_scan(path) if os.path.exists(path) else []:
-        item = known.get(bare(text))
-        if item and item["text"].strip() != text:  # listed, or its price changed, since it was priced
-            item = dict(item, text=text, listed=noted(parse(text)["note"], saved.get("rates", {})))
-        if item is None:
-            plain = parse(text)
-            item = dict({k: plain[k] for k in ("text", "title", "class", "rarity", "ilvl", "corrupted", "unidentified")},
-                        verdict=None, why="", worth=None, price=None, craft=None, listed=None, closest=[])
-        found.append(dict(item, cell=(row, column, height, width), state=item.get("state") or ("done" if item["verdict"] else "waiting")))
-    notes = []
-    if saved.get("problem"):
-        notes.append("prices stopped: " + saved["problem"])
-    if saved.get("left"):
-        notes.append("%d items not priced yet" % saved["left"])
-    return found, saved.get("rates", {}), notes
-
-
-def empty_stash(grid):
-    """A stash tab as the game draws it, for a tab that has no picture of its own: empty places in a golden frame."""
-    x, y, cell, columns, rows = grid
-    wide, high = round(2 * x + cell * columns), round(2 * y + cell * rows)
-    drawn = Image.new("RGB", (wide, high), "#171310")
-    pen = ImageDraw.Draw(drawn)
-    pen.rectangle((1, 1, wide - 2, high - 2), outline="#6e5530", width=3)
-    pen.rectangle((x - 4, y - 4, wide - x + 3, high - y + 3), outline="#3f311c", width=2)
-    for row in range(rows):
-        for column in range(columns):
-            left, top = x + column * cell, y + row * cell
-            pen.rectangle((left, top, left + cell, top + cell), fill="#0b0a0c", outline="#2b231b")
-            middle, down, arm = left + cell / 2, top + cell / 2, cell * 0.2
-            for across, along in ((0, -1), (1, 0), (0, 1), (-1, 0)):  # the faint ornament of an empty place
-                pen.ellipse((middle + across * arm - arm * 0.8, down + along * arm - arm * 0.8, middle + across * arm + arm * 0.8,
-                             down + along * arm + arm * 0.8), outline="#17141a")
-            pen.ellipse((middle - arm * 0.5, down - arm * 0.5, middle + arm * 0.5, down + arm * 0.5), fill="#0b0a0c", outline="#1b171d")
-    return drawn
-
-
-def tab_picture(path, items, image=None):
-    """(picture, (x, y, cell, columns, rows)). image: a full screenshot of the game given by hand"""
-    from poe2.items import stash_grid
-    beside = stash_grid.picture_beside(path)
-    if image:
-        full = Image.open(image).convert("RGB")
-        return full, stash_grid.tab_grid(full)
-    if os.path.exists(beside):
-        with Image.open(beside) as saved:
-            grid = saved.info.get("grid")
-            if grid:
-                return saved.convert("RGB"), stash_grid.parse_grid(grid)
-    size = 24 if any(r + h > 12 or c + w > 12 for r, c, h, w in (i["cell"] for i in items)) else 12
-    cell = 840 / size
-    grid = (12, 12, cell, size, size)
-    drawn = empty_stash(grid)
-    pen = ImageDraw.Draw(drawn)
-    pictures = os.path.splitext(path)[0] + ".icons.json"  # of a tab from the trade site: the game's picture of each item
-    known = {}
-    if os.path.exists(pictures):
-        with open(pictures, encoding="utf-8") as f:
-            known = json.load(f)
-    for item in items:
-        box = box_of(item, grid)
-        pen.rectangle(box, fill=ITEM_BACK, outline=ITEM_EDGE)
-        name = known.get("%d,%d" % tuple(item["cell"][:2]))
-        if name:
-            try:
-                with Image.open(os.path.join(os.path.dirname(path), name)) as art:
-                    small = art.convert("RGBA")
-                small.thumbnail((box[2] - box[0], box[3] - box[1]), Image.LANCZOS)
-                drawn.paste(small, ((box[0] + box[2] - small.width) // 2, (box[1] + box[3] - small.height) // 2), small)
-                continue
-            except OSError:
-                pass  # the name instead
-        for n, word in enumerate((item["title"].split(", ")[0]).split()[:3]):
-            pen.text((box[0] + 4, box[1] + 3 + 12 * n), word[:int((box[2] - box[0]) / 6)], fill=RARITY.get(item["rarity"], TEXT), font=font(10))
-    return drawn, grid
-
-
-# -- the picture
-def font(size, bold=False):
-    try:
-        return ImageFont.truetype("arialbd.ttf" if bold else "arial.ttf", size)
-    except OSError:
-        return ImageFont.load_default()
-
-
-def box_of(item, grid, scale=1.0, at=(0, 0)):
-    x, y, cell = grid[:3]
-    row, column, height, width = item["cell"]
-    return tuple(round(v) for v in (at[0] + (x + cell * column) * scale + 1, at[1] + (y + cell * row) * scale + 1,
-                                    at[0] + (x + cell * (column + width)) * scale - 1, at[1] + (y + cell * (row + height)) * scale - 1))
-
-
-def money(value, rates, short=False):
-    divine, chaos = rates.get("divine"), rates.get("chaos")
-    if value is None:
-        return "?"
-    if divine and value >= 0.95 * divine:
-        return "%.1f div" % (value / divine)
-    number = lambda some: ("%.1f" % some).replace(".0", "") if some < 10 else "%.0f" % some
-    if chaos and value >= 0.95 * chaos:  # asked in the orb a buyer would be asked for
-        return "%s chaos" % number(value / chaos) + ("" if short else " (%.0f ex)" % value)
-    return number(value) + " ex"
-
-
-def unsure(item):
-    """Whether the asking prices say little: few listings, or some that are far cheaper."""
-    price = item["price"] or {}
-    return bool(item["worth"] and price.get("matches") and (price["matches"] < 20 or price.get("low") and item["worth"] > 4 * price["low"]))
-
-
-def listed_price(item):
-    """What the item is listed for in exalted: as marked here, else as the price note on it said; None when not listed."""
-    mark = item.get("mark") or {}
-    if mark.get("state") == "listed":
-        return mark.get("asked")
-    return None if mark else item.get("listed")
-
-
-def badge(item, rates):
-    """The words on an item: [(text, colour)]. A question mark after a price: the listings differ a lot or are few."""
-    price = money(item["worth"], rates, True) + ("?" if unsure(item) else "")
-    mark, state = (item.get("mark") or {}).get("state"), item.get("state", "done")
-    if mark == "sold":
-        got = item["mark"].get("got")
-        return [("SOLD " + money(got, rates, True) if got else "SOLD", COLOURS["SELL"])]
-    if state != "done" and item["worth"] is None and not item["unidentified"]:
-        waiting = [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
-        asked = listed_price(item)  # known before anything is searched
-        # one line is enough while it waits: two would hide a small item
-        return [("listed " + money(asked, rates, True), COLOURS["EQUIP"])] if asked and state == "waiting" else waiting
-    if item["worth"] is None:  # why there is no price, not a bare question mark
-        price = {"SALVAGE": "salvage", "DISENCHANT": "disench.", "BASE": "base"}.get(item["verdict"], "no price")
-    lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
-    craft = item["craft"] or {}
-    asked = listed_price(item)
-    if asked or mark == "listed":
-        lines.append(("listed " + money(asked, rates, True) if asked else "listed", COLOURS["EQUIP"]))
-    if item.get("uses"):
-        best = max(item["uses"], key=lambda u: (u["warning"], u["value"] or 0))
-        lines.append((best["tag"], COLOURS["CHECK"]))
-    if craft.get("net") is not None:
-        lines.append(("craft +" + money(craft["net"], rates, True), COLOURS["CRAFT"]))
-    return lines
-
-
-PRICE = re.compile(r"(\d[\d.]*) (ex|chaos|div)\b(?! damage| Resist)")  # a price written in words, not a modifier
-
-
-def with_icon(text, icons):
-    """(words before the icon, orb, words after) for a price on an item: the icon stands for the name of the orb."""
-    found = PRICE.search(text)
-    if not found or found.group(2) not in icons:
-        return None
-    return text[:found.end(1)], found.group(2), text[found.end():]
-
-
-def words_picture(parts, icons, letters):
-    """A see-through picture of one line, [(text, colour)], with icons instead of the names of the orbs: for places that
-    can hold a picture but not pictures between words."""
-    side = letters.getbbox("Ag")[3]
-    pieces = []  # (text or orb, colour, width)
-    for text, colour in parts:
-        done = 0
-        for found in PRICE.finditer(text):
-            if found.group(2) in icons:
-                before = text[done:found.end(1)]
-                pieces += [(before, colour, letters.getlength(before)), (found.group(2), None, side + 3)]
-                done = found.end()
-        pieces.append((text[done:], colour, letters.getlength(text[done:])))
-    picture = Image.new("RGBA", (max(1, int(sum(p[2] for p in pieces)) + 2), side + 5), (0, 0, 0, 0))
-    pen, x = ImageDraw.Draw(picture), 0
-    for what, colour, width in pieces:
-        if colour is None:
-            small = icons[what].resize((side, side), Image.LANCZOS)
-            picture.paste(small, (round(x) + 3, 2), small)
-        else:
-            pen.text((x, picture.height / 2), what, fill=colour, font=letters, anchor="lm")
-        x += width
-    return picture
-
-
-def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=(), icons=()):
-    """(picture of this size with the prices on it, scale, place of the tab in it)"""
-    scale = min(size[0] / picture.width, size[1] / picture.height)
-    fitted = picture.resize((max(1, round(picture.width * scale)), max(1, round(picture.height * scale))), Image.LANCZOS)
-    at = (size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2
-    view = Image.new("RGB", size, BACK)
-    view.paste(fitted, at)
-    pen = ImageDraw.Draw(view, "RGBA")
-    letters = font(max(9, min(15, round(grid[2] * scale * 0.2))), True)
-    for cell in empty:  # the places of the items that left
-        pen.rectangle(box_of({"cell": cell}, grid, scale, at), fill=(14, 15, 18, 255))
-    for item in items:
-        left, top, right, bottom = box = box_of(item, grid, scale, at)
-        if not shown(item):
-            pen.rectangle(box, fill=(12, 13, 16, 200))
-            continue
-        working = item.get("state") == "working"
-        pen.rectangle(box, outline="#ffffff" if working else COLOURS.get(item["verdict"], MUTED), width=4 if item is marked or working else 2)
-        for number, (text, colour) in enumerate(reversed(badge(item, rates))):
-            high = letters.getbbox("Ag")[3] + 3
-            if letters.getlength(text) > right - left - 4 and text.startswith(("listed ", "SOLD ")):
-                text = text.split(" ", 1)[1]  # the colour still says which it is
-            while text and letters.getlength(text) > right - left - 4 and " " in text:
-                text = text.rsplit(" ", 1)[0] if text.startswith("identify") else text.replace(" ", "", 1)
-            if right - left < 8:
-                break
-            pen.rectangle((left + 2, bottom - high * (number + 1) - 1, right - 2, bottom - high * number - 2), fill=(0, 0, 0, 190))
-            middle = bottom - high * (number + 0.5) - 1
-            split = with_icon(text, icons) if icons else None
-            if not split:
-                pen.text(((left + right) / 2, middle), text, fill=colour, font=letters, anchor="mm")
-                continue
-            before, orb, after = split
-            side = letters.getbbox("Ag")[3]
-            x = (left + right - letters.getlength(before) - side - 3 - letters.getlength(after)) / 2
-            pen.text((x, middle), before, fill=colour, font=letters, anchor="lm")
-            x += letters.getlength(before) + 3
-            small = icons[orb].resize((side, side), Image.LANCZOS)
-            view.paste(small, (round(x), round(middle - side / 2)), small)
-            pen.text((x + side, middle), after, fill=colour, font=letters, anchor="lm")
-    return view, scale, at
-
-
-def item_at(items, grid, scale, at, x, y):
-    for item in items:
-        left, top, right, bottom = box_of(item, grid, scale, at)
-        if left <= x <= right and top <= y <= bottom:
-            return item
-    return None
-
-
-# -- the details
-def age(seconds):
-    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute")):
-        if seconds >= size:
-            number = int(seconds // size)
-            return "%d %s%s ago" % (number, word, "" if number == 1 else "s")
-    return "just now"
-
-
-LEGEND = [("head", "WHAT THE MARKS MEAN"), ("plain", "Green frame: sell. Purple: craft first. Blue: better than what you wear."),
-          ("plain", "Orange: check by hand. Brown: salvage or disenchant. Grey: little value."),
-          ("plain", "Blue price at the bottom: what you listed it for."),
-          ("plain", "A question mark after a price: few listings, or far apart."), ("plain", "no price: nothing was found, not worth nothing.")]
-
-
-def matches(item, wanted):
-    """Whether the words typed in the search field are in the name, class or modifiers of the item."""
-    have = " ".join((item["title"], item["class"], item["text"])).lower()
-    return all(word in have for word in wanted.lower().split())
-
-
-def details(item, rates):
-    """[(style, text)] about one item. Styles: title, head, big, plain, good, bad, quiet"""
-    cost = lambda value: money(value, rates)
-    out = [("title", item["title"]), ("quiet", " | ".join(filter(None, [item["rarity"], item["class"], "item level %d" % item["ilvl"] if item["ilvl"] else "",
-                                                                       "corrupted" if item["corrupted"] else ""]))),
-           ("big", SAYS[item["verdict"]])]
-    state, mark, learned = item.get("state", "done"), item.get("mark"), item.get("learned") or {}
-    if state != "done":
-        out.append(("bad", {"working": "Being priced now.", "failed": "Pricing failed; press Price items to try again."}.get(state, "Waiting to be priced.")))
-    if mark:
-        value = mark.get("got") if mark["state"] == "sold" else mark.get("asked")
-        out.append(("good", "Marked %s%s" % (mark["state"], " for " + cost(value) if value and mark["state"] != "withdrawn" else "")))
-    price, worth, craft = item["price"] or {}, item["worth"], item["craft"]
-    out.append(("head", "PRICE"))
-    if worth is not None:
-        out.append(("good", "Ask about " + cost(worth)))
-        if price.get("at"):
-            out.append(("quiet", "Searched " + age(time.time() - price["at"])))
-        if price.get("history"):
-            out.append(("quiet", "Not searched now: " + price["how"]))
-        elif price.get("matches"):
-            out.append(("plain", "Cheapest similar: %s | %s listings" % (cost(price.get("low")), price["matches"])))
-            out.append(("quiet", "Compared by: " + price["how"]))
-            if price["matches"] < 20:
-                out.append(("bad", "Few listings: this price is uncertain."))
-            if price.get("low") and worth > 4 * price["low"]:
-                out.append(("bad", "The asking prices are far apart: lower it step by step if it does not sell."))
-        if item["listed"] and item["listed"] > 1.5 * worth:
-            out.append(("bad", "You list it for %s: probably too much." % cost(item["listed"])))
-        elif item["listed"] and item["listed"] < 0.7 * worth:
-            out.append(("bad", "You list it for %s: probably too little." % cost(item["listed"])))
-    else:
-        out.append(("bad", "Identify it first." if item["unidentified"] else "No price known. Do not destroy it before checking."))
-
-    if learned.get("says"):
-        out.append(("head", "YOUR SALES SAY"))
-        if learned.get("price"):
-            out.append(("good", "Ask about %s instead" % cost(learned["price"])))
-        out += [("quiet", line) for line in learned["says"]]
-    if item.get("uses"):
-        out.append(("head", "OTHER USES"))
-        out += [("bad" if use["warning"] else "good" if use["value"] else "plain", use["says"]) for use in item["uses"]]
-    out.append(("head", "CRAFTING FOR PROFIT"))
-    if craft and craft.get("steps"):
-        out.append(("good", "About +%s on average, for ~%s of materials" % (cost(craft["net"]), cost(craft["cost"]))))
-        out.append(("plain", "Profit in %.0f%% of the tries, worth less than now in %.0f%%." % (craft["better"] * 100, craft["worse"] * 100)))
-        for number, step in enumerate(craft["steps"], 1):
-            stop = "" if step["stop"] is None else "\n    only while it would list for less than " + cost(step["stop"])
-            out.append(("plain", "%d. %s (~%s)%s" % (number, step["name"], cost(step["cost"]), stop)))
-        out += [("quiet", "%.0f%%: %s (%s)" % (hit["chance"] * 100, hit["name"], hit["needs"])) for hit in craft["hits"]]
-        out.append(("quiet", "An average from community odds, not a promise. Copy the item and plan again after every step."))
-    elif craft is None:
-        out.append(("bad", "Not tried."))
-    elif craft["says"] == "no":
-        out.append(("plain", "Not worth it: " + craft["why"] + "."))
-    else:
-        out.append(("plain" if craft["says"] == "-" else "bad", craft["why"][:1].upper() + craft["why"][1:] + "."))
-    if item["closest"]:
-        out.append(("quiet", "Better paid combinations it is closest to:"))
-        for name, asked, needs in item["closest"]:
-            out.append(("plain", "%s: ~%s" % (name, cost(asked))))
-            out += [("good" if part >= 1 else "quiet", "    %s %s%s" % ("has" if part >= 1 else "needs", need, " (%.0f%% there)" % (part * 100) if 0 < part < 1 else ""))
-                    for need, part in needs]
-    notes = [n for n in item["why"].split("; ") if n and not n.startswith(("~", "on trade only ~", "listed now", "no price:", "unidentified"))]
-    if notes:
-        out += [("head", "NOTES")] + [("plain", n[:1].upper() + n[1:]) for n in notes]
-    if item["text"]:
-        lines = [l for l in item["text"].splitlines() if not l.startswith(("Item Class:", "Rarity:", "{", "Note:")) and l.strip("- ")]
-        out += [("head", "ITEM"), ("quiet", "\n".join(re.sub(r"(\d)\(-?[\d.]+--?[\d.]+\)", r"\1", l) for l in lines))]
-    return out
-
-
-def total(items, rates):
-    selling = [i["worth"] for i in items if i["verdict"] in ("SELL", "CRAFT") and i["worth"]]
-    gain = sum((i["craft"] or {}).get("net") or 0 for i in items if i["verdict"] == "CRAFT")
-    return "%d items | %d to sell, asking up to %s together%s" % (len(items), len(selling), money(sum(selling), rates),
-                                                           " | crafting first: about +%s" % money(gain, rates) if gain else "")
 
 
 # -- the window
@@ -429,13 +66,6 @@ def flat_button(parent, text, command, colour, ink):
     made.bind("<Leave>", lambda _: made.over(False))
     made.paint()
     return made
-
-
-def in_group(item, group):
-    if group == "Not done":
-        return item.get("state", "done") != "done"
-    kinds = dict(GROUPS)[group]
-    return kinds is None or item["verdict"] in kinds
 
 
 class Window:
@@ -560,7 +190,7 @@ class Window:
         try:
             items, rates, notes = load(self.path, self.file)
             stash_jobs.learn(items, rates)
-            left = stash_hand.gone(self.path)
+            left = stash_tab.gone(self.path)
             picture, grid = tab_picture(self.path, items, self.given)
             self.left = left
         except (OSError, ValueError, KeyError) as error:
@@ -820,7 +450,7 @@ class Window:
         return menu
 
     def gone(self, item, how):
-        if stash_hand.take_out(self.path, item["cell"], how):
+        if stash_tab.take_out(self.path, item["cell"], how):
             self.pinned = self.over = None
             self.reread("%s: %s, off the tab" % (item["title"], how))
 
@@ -828,7 +458,7 @@ class Window:
         if not self.left:
             return
         _, how, cell = self.left[-1]
-        if not stash_hand.bring_back(self.path):
+        if not stash_tab.bring_back(self.path):
             return
         self.reread("brought back")
         item = next((i for i in self.items if tuple(i["cell"][:2]) == cell[:2]), None)

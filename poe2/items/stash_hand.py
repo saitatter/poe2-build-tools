@@ -4,7 +4,7 @@
 - Ctrl+C on each item: the item. Where the mouse is at that moment says which box of the picture it is.
 One key press of the user, one read of the clipboard, as GGG asks of programs that read it.
 """
-import ctypes, math, os, re, time
+import ctypes, math, os
 from ctypes import wintypes
 
 from PIL import Image, ImageGrab
@@ -37,69 +37,6 @@ def clipboard():
     except OSError:
         return None
     return found.convert("RGB") if isinstance(found, Image.Image) else None
-
-
-# -- items that left the tab: their block stays in the list, marked "gone", so that they can be brought back
-MARKER = re.compile(r"^===== (\S+) (\d+),(\d+)( \d+x\d+)? =====$")
-
-
-def _blocks(path):
-    """[[marker line, the lines after it]] of a scan file."""
-    blocks = []
-    with open(path, encoding="utf-8-sig") as f:
-        for line in f.read().replace("\r\n", "\n").split("\n"):
-            if MARKER.match(line):
-                blocks.append([line, []])
-            elif blocks:
-                blocks[-1][1].append(line)
-    return blocks
-
-
-def _save(path, blocks):
-    with open(path + ".new", "w", encoding="utf-8", newline="\n") as f:
-        f.write("".join("%s\n%s\n" % (marker, "\n".join(lines).strip("\n")) for marker, lines in blocks))
-    os.replace(path + ".new", path)
-
-
-def _retag(marker, tag):
-    return "===== %s %s" % (tag, marker.split(" ", 2)[2])
-
-
-def take_out(path, cell, how):
-    """The item at cell (row, column, ...) left the tab. how: salvaged, disenchanted, sold or removed."""
-    blocks = _blocks(path)
-    for block in blocks:
-        found = MARKER.match(block[0])
-        if not found.group(1).startswith("gone") and (int(found.group(2)), int(found.group(3))) == tuple(cell[:2]):
-            block[0] = _retag(block[0], "gone-%s@%d" % (how, time.time() * 1000))
-            _save(path, blocks)
-            return True
-    return False
-
-
-def gone(path):
-    """[(when, how, (row, column, height, width))] of the items that left, the last one at the end."""
-    found = []
-    for marker, _ in _blocks(path) if os.path.exists(path) else []:
-        match = MARKER.match(marker)
-        tag = re.match(r"gone-(\w+)@(\d+)$", match.group(1))
-        if tag:
-            height, width = (int(v) for v in (match.group(4) or " 1x1").split("x"))
-            found.append((int(tag.group(2)), tag.group(1), (int(match.group(2)), int(match.group(3)), height, width)))
-    return sorted(found)
-
-
-def bring_back(path):
-    """Puts the item that left last back. False when none left."""
-    left = gone(path)
-    if not left:
-        return False
-    blocks = _blocks(path)
-    for block in blocks:
-        if re.match(r"===== gone-\w+@%d " % left[-1][0], block[0]):
-            block[0] = _retag(block[0], "hand")
-    _save(path, blocks)
-    return True
 
 
 class Collector:

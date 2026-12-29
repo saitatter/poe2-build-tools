@@ -150,6 +150,7 @@
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors
+- What the stash window knows and what it draws are modules of their own, apart from the window.
 - The stash scanner that moved the mouse and pressed Ctrl+C is gone: GGG allows one action per key press. No tool sends input to the game.
 - The programs are in the package `poe2`, one folder per subject with a README each. Run them from the project folder as
   `python -m poe2.trade.find_upgrades boots`; restart the MCP server after updating.
