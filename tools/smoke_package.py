@@ -1,0 +1,47 @@
+"""Starts the packaged programs the way a new user does, with an empty folder and without Path of Building.
+Usage: python tools/smoke_package.py ["dist/PoE2 Tools"]"""
+import json, os, subprocess, sys, tempfile, time
+
+FOLDER = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join("dist", "PoE2 Tools"))
+CLI, WINDOW = os.path.join(FOLDER, "poe2-cli.exe"), os.path.join(FOLDER, "PoE2 Tools.exe")
+RING = "Item Class: Rings\nRarity: Normal\nRuby Ring\n--------\nItem Level: 80\n"
+STAYS = 12  # seconds the window has to live
+
+
+def say(name, fine, why=""):
+    print("%s %s %s" % ("PASS" if fine else "FAIL", name, "" if fine else why), flush=True)
+    return fine
+
+
+def main():
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+        known = dict(os.environ, POE2_TOOLS_HOME=home, POB_DIR=os.path.join(home, "none"))
+        known.pop("PYTHONPATH", None)
+        window = subprocess.Popen([WINDOW], env=known, cwd=home)
+
+        asked = "".join(json.dumps(dict(jsonrpc="2.0", id=n, method=method, params={})) + "\n" for n, method in enumerate(("initialize", "tools/list")))
+        done = subprocess.run([CLI, "mcp"], input=asked.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=known, cwd=home, timeout=60)
+        answers = [json.loads(line) for line in done.stdout.splitlines()]
+        fine = say("the MCP server lists its tools", len(answers) == 2 and len(answers[1]["result"]["tools"]) > 30, done.stderr.decode("utf-8", "replace"))
+
+        items = os.path.join(home, "items.txt")
+        with open(items, "w", encoding="utf-8") as f:
+            f.write(RING)
+        done = subprocess.run([CLI, "-m", "poe2.items.triage", items, "--no-prices"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=known, cwd=home, timeout=60)
+        fine &= say("a program sorts items", done.returncode == 0 and b"Ruby Ring" in done.stdout, done.stdout.decode("utf-8", "replace"))
+
+        lua = os.path.join(FOLDER, "_internal", "poe2", "lua")
+        fine &= say("the parts for Path of Building are there", os.path.isdir(lua) and len(os.listdir(lua)) > 10)
+
+        time.sleep(STAYS)
+        log = os.path.join(home, "data", "app.log")
+        said = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+        fine &= say("the window opens and stays", window.poll() is None and not said, "it ended with %s %s" % (window.poll(), said))
+        if window.poll() is None:
+            window.kill()
+            window.wait()
+    sys.exit(0 if fine else 1)
+
+
+if __name__ == "__main__":
+    main()

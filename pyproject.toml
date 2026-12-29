@@ -18,6 +18,7 @@ allow_zero_version = true
 major_on_zero = true
 
 [tool.semantic_release.changelog]
+template_dir = "templates"
 mode = "init"
 exclude_commit_patterns = ["^chore\\(release\\):", "^Merge "]
 

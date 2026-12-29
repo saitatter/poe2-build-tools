@@ -9,3 +9,5 @@ builds/*
 !builds/.gitkeep
 !builds/README.md
 notes/
+dist/
+build/
