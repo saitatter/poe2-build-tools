@@ -5,7 +5,7 @@ agent and sends nothing to the game. What it shows and starts is in [items](../i
 
 | Module | What it does |
 |---|---|
-| `window.py` | the menu on the left, the pages, one window however often it is started, errors in data/app.log |
+| `window.py` | the menu on the left, the pages, the notice of a new version, one window however often it is started, errors in data/app.log |
 | `card.py` | the card of an item, beside it as in the game |
 | `plate.py` | draws an item as the game does: frame, properties, modifiers with tiers |
 | `stash.py` | the stash page: its buttons, what it reads from the disk, its keys. what is marked and how the parts below work together |

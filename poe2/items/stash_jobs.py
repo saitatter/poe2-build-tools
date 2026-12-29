@@ -14,7 +14,7 @@ CONFIG = os.path.join(config.ROOT, "config.json")
 BOARD = os.path.join(config.ROOT, "data", "stash_job")
 SILENT = 20  # seconds without a sign after which the program behind the board is taken for dead
 OPTIONS = os.path.join(config.ROOT, "data", "window")
-DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True}
+DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True, "check_version": True}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
 SLOWEST = 90.0  # and at most: a long wait at the start would otherwise make the estimate far too high
 

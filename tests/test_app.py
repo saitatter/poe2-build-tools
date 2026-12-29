@@ -327,6 +327,14 @@ with tempfile.TemporaryDirectory() as folder:
     with mock.patch.object(w.pob_engine, "installed", lambda: True):
         window.go("stash")
         check("and no more once it is there", window.without.isHidden())
+    window.look_for_version(lambda: {"version": "9.0.0", "page": "https://github.com/x"})
+    check("a new version is said, and the line can be put away", until(lambda: window.news.count() == 1 and window.news.itemAt(0).widget().isVisibleTo(window))
+          and not (window.news.itemAt(0).widget().findChildren(QPushButton)[1].click() or window.news.itemAt(0).widget().isVisibleTo(window)))
+    jobs.remember(check_version=False)
+    window.look_for_version(lambda: problems.append("asked"))
+    time.sleep(0.1)
+    check("nothing is asked when the settings say so", not problems)
+    jobs.remember(check_version=True)
     check("programs get a Python with a console, the window one without", os.path.basename(program.python()).lower() != "pythonw.exe"
           and (os.name != "nt" or os.path.basename(program.python(window=True)).lower() == "pythonw.exe"))
 

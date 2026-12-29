@@ -8,7 +8,7 @@ ROOT = os.path.dirname(SPECPATH)
 ICON = os.path.join(ROOT, "poe2", "app", "icon.ico")
 
 # what the modules read from their own folders; estimates_worker.py runs in a Python of its own
-datas = [(os.path.join(ROOT, name), ".") for name in ("config.example.json", "LICENSE")]
+datas = [(os.path.join(ROOT, name), ".") for name in ("config.example.json", "LICENSE", "pyproject.toml")]
 for folder, _, names in os.walk(os.path.join(ROOT, "poe2")):
     datas += [(os.path.join(folder, name), os.path.relpath(folder, ROOT)) for name in names
               if name.endswith((".lua", ".json", ".js", ".ico")) or name == "estimates_worker.py"]

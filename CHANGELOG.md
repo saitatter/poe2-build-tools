@@ -27,6 +27,7 @@
 - **Guides:** `simulate_set` tries a later stage of a guide with your gear, `rebuild_guide` makes the build from a Maxroll planner.
 - **Expedition planner:** finds the icons in a screenshot of the map, plans the chain of explosives around the places you mark and draws it.
 - When poe.ninja does not answer, its last rates serve for up to three days, and the app and the reports say how old they are.
+- The app says when a new version is out, with a button to its page. It asks GitHub at most once a day and sends nothing about you; the Settings turn it off.
 
 ### Fixes
 - Pricing goes on when the trade site or poe.ninja answers with a maintenance page or breaks off; before, the whole job ended.

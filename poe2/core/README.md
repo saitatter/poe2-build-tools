@@ -5,6 +5,7 @@
 | `config.py` | settings from `config.json`: league, character, build, skills, budgets |
 | `store.py` | what is remembered between runs: the SQLite database `data/poe2.db`, with documents, collections and transactions |
 | `old_files.py` | takes over the JSON files of versions before the database |
+| `version.py` | which version this is, and whether a newer one was released |
 | `program.py` | where the files are and how programs start each other, from the source and from the package |
 | `builds.py` | finds, reads and combines saved PoB builds |
 | `pob_engine.py` | loads the installed Path of Building without a window and runs scripts from `poe2/lua` |

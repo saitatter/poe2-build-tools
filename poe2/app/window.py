@@ -4,9 +4,9 @@ Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings
 FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed, and nothing is sent
 to the game: the program reads what you copied and where your mouse is. A second start brings the open window to the front.
 """
-import argparse, contextlib, getpass, json, os, sys, time, traceback, zlib
+import argparse, contextlib, getpass, json, os, sys, threading, time, traceback, zlib
 
-from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt, QUrl
+from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPalette
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
@@ -16,7 +16,7 @@ from poe2.app.look import FIELD, MUTED, PANEL, TEXT, Bar, button, icon, label
 from poe2.app.pages import Sales, Settings, ToDo, Wealth
 from poe2.app.stash import StashPage
 from poe2.app.shortcut import ICON
-from poe2.core import config, pob_engine
+from poe2.core import config, pob_engine, version
 from poe2.items import stash_icons, stash_jobs
 from poe2.items.triage import DETAILS, OPEN
 
@@ -31,6 +31,8 @@ WIDE, NARROW = 186, 54
 
 
 class Window(QMainWindow):
+    released = pyqtSignal(object)  # a newer version, found beside the window
+
     def __init__(self, path=OPEN, image=None, details_file=DETAILS, expedition=None):
         """expedition: a made ExpeditionPage; else it is made when it is first opened, because it needs numpy and scipy."""
         super().__init__()
@@ -81,6 +83,9 @@ class Window(QMainWindow):
         right.setSpacing(0)
         self.without = self.without_pob()
         right.addWidget(self.without)
+        self.news = QVBoxLayout()  # the line about a new version
+        right.addLayout(self.news)
+        self.released.connect(self.tell_version)
         right.addWidget(self.stack, 1)
         across.addLayout(right, 1)
         self.stash = StashPage(path, image, details_file, self.told)
@@ -112,6 +117,28 @@ class Window(QMainWindow):
         across.addWidget(button("It is in another folder", "settings", "Opens the Settings, where its folder can be named.", lambda: self.go("settings")))
         line.setVisible(not pob_engine.installed())
         return line
+
+    def look_for_version(self, newer=version.newer):
+        """Asks beside the window, and only when the settings allow it."""
+        def ask():
+            found = newer()
+            if found:
+                with contextlib.suppress(RuntimeError):  # the window was closed meanwhile
+                    self.released.emit(found)
+        if stash_jobs.options()["check_version"]:
+            threading.Thread(target=ask, daemon=True).start()
+
+    def tell_version(self, found):
+        line = QWidget()
+        line.setObjectName("side")
+        line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        across = QHBoxLayout(line)
+        across.setContentsMargins(16, 8, 12, 8)
+        across.addWidget(label("Version %s is out; this is %s." % (found["version"], version.current()), "quiet"), 1)
+        across.addWidget(button("See what is new", "web", "Opens the page of the new version in your browser, with what changed and the files to install.",
+                                lambda: QDesktopServices.openUrl(QUrl(found["page"])), main=True))
+        across.addWidget(button("Not now", "withdrawn", "Hides this line until the app is started again.", line.hide))
+        self.news.addWidget(line)
 
     def fold(self, narrow):
         self.narrow = narrow
@@ -287,6 +314,7 @@ def run(page=None, file=None, image=None, plan=None):
     window.show()
     window.pages["sales"].session.begin()
     stash_icons.fetch_later(window.stash.icon_folder)
+    window.look_for_version()
     if page and page != "stash":
         window.ask(page, file)
     app.exec()

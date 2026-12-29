@@ -54,6 +54,25 @@ with tempfile.TemporaryDirectory() as folder:
 
 
 
+# a new version
+from poe2.core import store, version
+with tempfile.TemporaryDirectory() as folder:
+    version.KEPT, asked = os.path.join(folder, "version"), []
+
+    def released(name, page="https://github.com/x"):
+        return lambda: asked.append(name) or {"version": name, "page": page}
+
+    def cut_off():
+        raise OSError("no network")
+
+    check("this version is known", len(version.numbers(version.current())) == 3)
+    check("without a network nothing is said, nor kept", version.newer(cut_off) is None and not store.load(version.KEPT))
+    check("a newer one is found, and asked for once a day", version.newer(released("v99.10.0"), 1e9) == version.newer(released("v99.11.0"), 1e9 + 3600)
+          == {"version": "99.10.0", "page": "https://github.com/x"} and asked == ["v99.10.0"])
+    check("the same, an older one, none at all and one for testers are not", not any(
+        version.newer(released(name), 2e9 + n * 1e6) for n, name in enumerate(("v" + version.current(), "v0.0.1", "", "v99.0.0-rc.1"))))
+    check("only a page of GitHub is opened", version.newer(released("v99.0.0", "https://github.com.evil.net/x"), 3e9) is None)
+
 # a name that a module took from another one, and that is gone since, fails only when the line runs
 def names_in(tree):
     """What a module has: everything given a name outside of its functions and classes, wherever it stands."""
