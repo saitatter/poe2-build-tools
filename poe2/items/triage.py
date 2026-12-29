@@ -8,7 +8,7 @@ The report is also saved to data/triage_report.md.
 import argparse, json, os, re, sys, time
 
 from poe2.core import builds, cli, config
-from poe2.items.items import parse, read_items
+from poe2.items.items import bare, parse, read_items
 from poe2.crafting import sell_plan
 from poe2.trade import combos, price_item, sales
 from poe2.trade.history import History
@@ -22,6 +22,7 @@ ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
 SCANNED = os.path.join(ROOT, "data", "stash_raw.txt")
 REPORT = os.path.join(ROOT, "data", "triage_report.md")
 DETAILS = os.path.join(ROOT, "data", "triage_items.json")  # the same for stash_map
+OPEN, TABS = os.path.join(ROOT, "data", "stash_open.txt"), os.path.join(ROOT, "data", "tabs")  # Tab 1 and the other tabs of it
 BASE_CLASSES = {"Bows", "Quivers", "Helmets", "Body Armours", "Gloves", "Boots", "Rings", "Amulets", "Belts", "Jewels"}
 MIN_BASE_ILVL = 75
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
@@ -29,6 +30,14 @@ WEAPONS_MARTIAL = {"Bows", "Crossbows", "Quarterstaves", "Spears", "One Hand Mac
 WEAPONS_CASTER = {"Wands", "Staves", "Sceptres"}
 PROGRESS = "PROGRESS "  # starts the lines that stash_map reads
 ORDER = ["EQUIP", "CRAFT", "SELL", "CHECK", "BASE", "SALVAGE", "DISENCHANT", "KEEP"]
+
+
+def details_of(path):
+    """Where the prices of an items file are kept: each tab of stash_map has its own, and other lists do not write over them."""
+    path = os.path.abspath(path)
+    if path == OPEN:
+        return DETAILS
+    return os.path.splitext(path)[0] + (".json" if os.path.dirname(path) == TABS else ".prices.json")
 
 
 def default_items():
@@ -240,7 +249,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     order = sorted(range(len(items)), key=lambda n: (n in needy, urgency(items[n])))
     rows, details = {}, {}
     details_file = details_file or DETAILS
-    old = {d["text"]: d for d in (market._load(details_file).get("items", []) if progress else [])}
+    old = {bare(d["text"]): d for d in (market._load(details_file).get("items", []) if save and prices else [])}
 
     def write(current=None):
         if not (save and prices):
@@ -251,7 +260,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
             rates = {}
         listed = []
         for n, item in enumerate(items):
-            entry = details.get(n) or old.get(item["text"])
+            entry = details.get(n) or old.get(bare(item["text"]))
             state = rows[n][5] if n in rows else "working" if n == current else "waiting"
             if entry is None:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
@@ -319,7 +328,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         progress({"phase": "done", "done": len(items), "total": len(items)})
     if ledger and save:
         try:
-            ledger.record(items)
+            sales.Ledger(market).record(items)  # read again: sales marked while this ran are in the file only
         except MarketError:
             pass  # no exchange rate now
     if items:
@@ -370,7 +379,7 @@ def main():
     options.add_argument("--no-prices", action="store_true")
     options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST", help="also try whether crafting first pays")
     options.add_argument("--no-history", action="store_true", help="search every item, do not take prices from the history")
-    options.add_argument("--details", help="for stash_map: the file of the tab, instead of %s" % os.path.basename(DETAILS))
+    options.add_argument("--details", help="for stash_map: the file of the tab, instead of the one that belongs to the items file")
     options.add_argument("--progress", action="store_true", help="for stash_map: report every item, wait out the trade limits")
     args = options.parse_args()
     if args.plan is not None and (args.no_prices or args.no_upgrades):
@@ -387,7 +396,7 @@ def main():
             print(PROGRESS + json.dumps(event), flush=True)
         market.on_wait = lambda seconds: seconds > 3 and report({"phase": "limit", "wait": seconds})
     cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=args.plan, progress=report,
-                          reuse=not args.no_history, details_file=args.details))
+                          reuse=not args.no_history, details_file=args.details or details_of(args.file)))
 
 if __name__ == "__main__":
     main()

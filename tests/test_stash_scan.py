@@ -166,6 +166,14 @@ with tempfile.TemporaryDirectory() as folder:
         json.dump({"items": [known], "rates": rates, "left": 3}, f)
     items, got, notes = m.load(scan_file, prices)
     check("two equal items both get the price, an unknown one waits", [i["verdict"] for i in items] == ["CRAFT", "CRAFT", None] and notes == ["3 items not priced yet"])
+    relisted, noted_file = os.path.join(folder, "relisted.txt"), "===== x 0,0 1x1 =====\n%s\n--------\nNote: ~price 3 chaos\n" % RING
+    with open(relisted, "w", encoding="utf-8") as f:
+        f.write(noted_file)
+    again = m.load(relisted, prices)[0][0]
+    check("a new price note keeps the price that was found", (again["worth"], again["listed"]) == (30.0, 45.0) and "~price 3" in again["text"])
+    check("each tab keeps its own prices", triage.details_of(m.OPEN) == triage.DETAILS and len({triage.details_of(p) for p in (
+        m.OPEN, triage.ITEMS, os.path.join(triage.TABS, "a.txt"))}) == 3 and triage.details_of(os.path.join(triage.TABS, "a.txt")) == jobs.tabs(m.OPEN).get(
+        "a", (0, os.path.join(triage.TABS, "a.json")))[1])
     check("the tier after Unidentified is understood", items[2]["unidentified"] and m.badge(items[2], got)[0][0] == "identify")
     s.save_picture(image, GRID, s.picture_beside(scan_file))
     picture, grid = m.tab_picture(scan_file, items)
@@ -537,8 +545,28 @@ triage.time.sleep = lambda seconds: None
 report_file, triage.REPORT = triage.REPORT, os.path.join(tempfile.gettempdir(), "triage_test_report.md")
 triage.triage([RING, RING.replace("Dire", "Other")], market=market, progress=events.append)
 triage.time.sleep = kept_sleep
+events_of_two = list(events)
+with tempfile.TemporaryDirectory() as folder:  # a sale marked while a tab is priced
+    kept_file, sales.FILE = sales.FILE, os.path.join(folder, "sales.json")
+    kept_history, history.FILE = history.FILE, os.path.join(folder, "history.json")
+    book = lambda: sales.Ledger(jobs.LocalMarket(rates))
+
+    class Selling(Refusing):
+        refused = 1
+
+        def gear(self, item):
+            book().mark(RING, "sold", "2 chaos", 30.0)
+            return Refusing.gear(self, item)
+
+        _load, _save, league = staticmethod(jobs.Market._load), staticmethod(jobs.Market._save), jobs.LocalMarket(rates).league
+
+    kept_details, triage.DETAILS = triage.DETAILS, os.path.join(folder, "details.json")
+    triage.triage([RING.replace("Dire", "Other") + "\n--------\nNote: ~price 5 exalted"], market=Selling(), progress=events.append)
+    triage.DETAILS = kept_details
+    check("a sale marked while pricing runs is kept", book().find(RING) and len(book().rows) == 2)
+    sales.FILE, history.FILE = kept_file, kept_history
 os.remove(triage.REPORT)
-check("a refusal is waited out and the item still priced", [e["phase"] for e in events].count("limit") == 1 and events[-1]["phase"] == "done")
+check("a refusal is waited out and the item still priced", [e["phase"] for e in events_of_two].count("limit") == 1 and events_of_two[-1]["phase"] == "done")
 check("the details are saved while it runs", market.seen[0] == ["working", "waiting"] and ["done", "working"] in market.seen and market.seen[-1] == ["done", "done"])
 
 

@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import config
 from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs
-from poe2.items.items import is_item, parse
+from poe2.items.items import bare, is_item, parse
 from poe2.items.triage import DETAILS
 from poe2.trade.market import Market, MarketError
 
@@ -44,16 +44,25 @@ def read_scan(path):
     return [(int(r), int(c), int(h or 1), int(w or 1), text.split("\n=====")[0].strip()) for r, c, h, w, text in rows if is_item(text.strip())]
 
 
+def noted(note, rates):
+    """What a price note ("~price 2 chaos") asks, in exalted; None without one or without the rate of its orb."""
+    found = re.match(r"~\S+ ([\d.]+) (\S+)", note)
+    rate = found and dict(rates, exalted=1.0).get(found.group(2))
+    return float(found.group(1)) * rate if rate else None
+
+
 def load(path, details=DETAILS):
     """(items, {"divine", "chaos"}, notes). An item is what triage saved for the same text, with its "cell" and "state"."""
     known, saved = {}, {}
     if os.path.exists(details):
         with open(details, encoding="utf-8") as f:
             saved = json.load(f)
-        known = {item["text"].strip(): item for item in saved["items"]}
+        known = {bare(item["text"]): item for item in saved["items"]}
     found = []
     for row, column, height, width, text in read_scan(path) if os.path.exists(path) else []:
-        item = known.get(text)
+        item = known.get(bare(text))
+        if item and item["text"].strip() != text:  # listed, or its price changed, since it was priced
+            item = dict(item, text=text, listed=noted(parse(text)["note"], saved.get("rates", {})))
         if item is None:
             plain = parse(text)
             item = dict({k: plain[k] for k in ("text", "title", "class", "rarity", "ilvl", "corrupted", "unidentified")},

@@ -17,6 +17,7 @@ priced from poe.ninja, so that fewer requests are needed.
 import contextlib, hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request
 
 from poe2.core import config
+from poe2.items.items import bare
 
 ROOT = config.ROOT
 CACHE = os.path.join(ROOT, "data", "price_cache.json")
@@ -455,7 +456,7 @@ class Market:
     @staticmethod
     def gear_key(item):
         # change it with the way of searching, or old prices stay for days
-        return ("by key modifiers, cheap uniques on the site " if item["rarity"] == "Unique" else "by key modifiers ") + item["text"]
+        return ("by key modifiers, cheap uniques on the site " if item["rarity"] == "Unique" else "by key modifiers ") + bare(item["text"])
 
     def gear(self, item):
         """Estimate from the cheapest instant-buyout listings with similar modifiers; a unique from poe.ninja unless it is cheap there."""

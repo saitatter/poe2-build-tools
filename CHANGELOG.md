@@ -95,6 +95,9 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- A sale or listing marked in the stash window while a tab is being priced is no longer lost when the pricing ends.
+- An item whose price note changed keeps the price that was found for it, and is not searched again.
+- `triage_items` with the file of another stash tab no longer writes over the prices of Tab 1.
 - A price check of an item that is in the open tab now shows it.
 - The small windows of the stash window open over its middle instead of the corner of the screen.
 - A unique that costs under 10 ex on poe.ninja is asked on the trade site, where it can be listed for many times more. The stash

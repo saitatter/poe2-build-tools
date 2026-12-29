@@ -149,7 +149,8 @@ def triage_items(arguments):
     xml = builds.load(arguments.get("build"))
     return triage.triage(texts, engine(), xml, float(arguments.get("min_sell", 2)), arguments.get("prices", True),
                          max_searched=int(arguments.get("max_searched", 8)), save=not text,
-                         plan_cost=float(arguments.get("max_cost") or 100) if arguments.get("plan") else None)
+                         plan_cost=float(arguments.get("max_cost") or 100) if arguments.get("plan") else None,
+                         details_file=None if text else triage.details_of(path))
 
 
 def find_upgrades(arguments):

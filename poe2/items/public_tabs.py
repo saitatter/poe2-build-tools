@@ -8,7 +8,7 @@ import argparse, functools, json, os, re, time
 from poe2.core import cli, config
 from poe2.core.pob_engine import INSTALL
 from poe2.items import stash_icons, stash_jobs, triage
-from poe2.items.items import parse
+from poe2.items.items import bare, parse
 from poe2.trade.kinds import KINDS
 from poe2.trade.listings import mods, quality
 from poe2.trade.market import TRADE, Market, RateLimited
@@ -135,10 +135,12 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
             f.writelines("===== public %d,%d %dx%d =====\n%s\n" % item for item in sorted(items))
         # the listed prices show before anything is searched; prices found earlier are kept
         priced = market._load(path + ".json")
-        old = {d["text"] for d in priced.get("items", [])}
+        here = {bare(item[4]) for item in items}
+        kept = [d for d in priced.get("items", []) if bare(d["text"]) in here]
+        old = {bare(d["text"]) for d in kept}
         new = [dict(triage.detail(market, None, dict(parse(item[4]), worth=None), None, "", None, 1), state="waiting")
-               for item in items if item[4] not in old]
-        market._save(path + ".json", {"time": time.time(), "rates": rates, "problem": None, "left": len(new), "items": priced.get("items", []) + new})
+               for item in items if bare(item[4]) not in old]
+        market._save(path + ".json", {"time": time.time(), "rates": rates, "problem": None, "left": sum(d.get("state") != "done" for d in kept + new), "items": kept + new})
     return {name: len(items) for name, items in tabs.items()}
 
 

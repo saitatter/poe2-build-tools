@@ -8,7 +8,7 @@ import argparse, json, time
 
 from poe2.core import cli
 from poe2.items import triage
-from poe2.items.items import parse
+from poe2.items.items import bare, parse
 from poe2.trade import rolls
 from poe2.trade.history import History
 from poe2.trade.listings import query_link
@@ -93,7 +93,7 @@ def keep(market, path, entry):
     """Writes the new price over that of the same item in the file of a tab."""
     saved = market._load(path)
     items = saved.setdefault("items", [])
-    same = [n for n, old in enumerate(items) if old["text"].strip() == entry["text"].strip()]
+    same = [n for n, old in enumerate(items) if bare(old["text"]) == bare(entry["text"])]
     for n in same:
         items[n] = dict(items[n], **{key: entry[key] for key in ("verdict", "why", "worth", "price", "state")})
     if not same:

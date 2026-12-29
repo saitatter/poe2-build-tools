@@ -12,7 +12,7 @@ that modifier fractured: both are bought to craft on, whatever else they have.
 import argparse, io, re, sys
 
 from poe2.core import config  # noqa: F401  (stops early if config.json is missing)
-from poe2.items.items import is_item, parse
+from poe2.items.items import bare, is_item, parse
 from poe2.trade import rolls
 from poe2.trade.listings import link, mods, search
 from poe2.trade.market import CATEGORIES, Market, MarketError
@@ -160,7 +160,7 @@ def as_base(market, item):
 
 def base_key(item):
     """Two blank items that would be searched the same way share one price."""
-    return "base " + (blank_queries(item)[0][0] if item["rarity"] == "Normal" else item["text"])
+    return "base " + (blank_queries(item)[0][0] if item["rarity"] == "Normal" else bare(item["text"]))
 
 
 def value(market, text):

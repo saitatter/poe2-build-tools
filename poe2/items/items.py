@@ -40,6 +40,11 @@ def read_items(path):
     return found
 
 
+def bare(text):
+    """The text without the price note: the same item before and after it was listed or its price changed."""
+    return re.sub(r"\n-{6,}\nNote: [^\n]*", "", text.replace("\r\n", "\n")).strip()
+
+
 def parse(text):
     sections = [[l.strip() for l in s.strip().split("\n") if l.strip()]
                 for s in re.split(r"^-{6,}$", text.replace("\r\n", "\n"), flags=re.M)]
