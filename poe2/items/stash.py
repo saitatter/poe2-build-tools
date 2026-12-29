@@ -20,7 +20,8 @@ SHOW = {
     "marked": lambda i: bool(i.get("mark")),
 }
 SHOW.update({verdict.lower(): lambda i, verdict=verdict: i["verdict"] == verdict for verdict in triage.ORDER})
-TO_DO = {"sold?": "Probably sold", "list": "Worth listing", "lower": "Listed for too much", "raise": "Listed for too little"}
+TO_DO = {"sold?": "Probably sold", "list": "Worth listing", "lower": "Listed for too much", "raise": "Listed for too little",
+         "withdrawn": "Taken back, not sold"}
 LEFT = ("salvaged", "disenchanted", "removed")
 STATES = ("listed", "sold", "withdrawn", "undo") + LEFT + ("back",)
 
@@ -105,15 +106,29 @@ def describe(tab, item):
 
 def unsettled(base):
     """What an import did not find any more and the user has not said anything about."""
+    return [e for e in _left(base) if not e.get("withdrawn")]
+
+
+def _left(base):
     return triage.Market._load(stash_tab.left_file(base)).get("items", [])
 
 
+def withdrawn(base):
+    """What sold.py took for not sold, in the last days: it may have been a trade that the site does not list."""
+    return [e for e in _left(base) if e.get("withdrawn")]
+
+
 def settle(base, entry, sold, price=None, rates=None):
-    """What the user says about one of unsettled(): it was sold (price: "2 chaos", else what it was listed for), or it was not."""
+    """What the user says about one of unsettled() or withdrawn(): it was sold (price: "2 chaos", else what it was listed for), or it was not."""
     if sold:
         rates = rates or next((t.rates for t in read(base) if t.rates.get("divine")), {})
-        stash_jobs.mark(rates, {"text": entry["text"], "worth": None}, "sold", price or (entry["asked"] and "%.2f exalted" % entry["asked"]) or None)
-    triage.Market._save(stash_tab.left_file(base), {"items": [e for e in unsettled(base) if e != entry]})
+        price = price or (entry["asked"] and "%.2f exalted" % entry["asked"]) or None
+        if entry.get("withdrawn") and price:
+            row = triage.sales.Ledger(stash_jobs.LocalMarket(rates)).find(entry["text"])
+            if row and row.get("auto"):
+                stash_jobs.mark(rates, {"text": entry["text"], "worth": None}, "undo")
+        stash_jobs.mark(rates, {"text": entry["text"], "worth": None}, "sold", price)
+    triage.Market._save(stash_tab.left_file(base), {"items": [e for e in _left(base) if e != entry]})
 
 
 def to_do(base, first=None):
@@ -121,7 +136,9 @@ def to_do(base, first=None):
     have been sold, then the rest by how much money it is about."""
     tabs = read(base, first=first)
     rates = next((t.rates for t in tabs if t.rates.get("divine")), {})
-    rows = [{"do": "sold?", "tab": e["tab"], "title": e["title"], "left": e, "price": e["asked"], "now": e["asked"], "rates": rates, "unsure": False} for e in unsettled(base)]
+    left = lambda do, entries: [{"do": do, "tab": e["tab"], "title": e["title"], "left": e, "price": e["asked"], "now": e["asked"], "rates": rates, "unsure": False}
+                                for e in entries]
+    rows, back = left("sold?", unsettled(base)), left("withdrawn", withdrawn(base))
     found = []
     for tab in tabs:
         for item in tab.items:
@@ -129,12 +146,12 @@ def to_do(base, first=None):
             if do:
                 found.append({"do": do, "tab": tab.name, "title": item["title"], "item": item, "price": (item.get("learned") or {}).get("price") or item["worth"],
                               "now": listed_price(item), "rates": tab.rates, "unsure": unsure(item)})
-    return rows + sorted(found, key=lambda r: -max(r["price"], 0 if r["do"] == "lower" else r["now"] or 0))
+    return rows + back + sorted(found, key=lambda r: -max(r["price"], 0 if r["do"] == "lower" else r["now"] or 0))
 
 
 def to_do_words(row):
     price = money(row["price"], row["rates"]) + ("?" if row["unsure"] else "")
-    if row["do"] == "sold?":
+    if "left" in row:
         return "was listed for " + price if row["price"] else "its price is not known"
     return "ask about " + price + (", now " + money(row["now"], row["rates"]) if row["now"] is not None else "")
 
@@ -154,7 +171,7 @@ def mark(base, wanted, state, price=None, name=None, off=False):
     if state == "back":
         path = stash_jobs.tabs(base)[read(base, name or "Tab 1")[0].name][0]
         return "the last item taken off is back" if stash_tab.bring_back(path) else "nothing was taken off this tab"
-    gone = [e for e in unsettled(base) if wanted and wanted.strip().lower() in e["title"].lower() and name in (None, e["tab"])]
+    gone = [e for e in (_left if state == "sold" else unsettled)(base) if wanted and wanted.strip().lower() in e["title"].lower() and name in (None, e["tab"])]
     if state in ("sold", "removed") and len(gone) == 1 and "@" not in wanted:
         settle(base, gone[0], state == "sold", price)
         return "%s: %s" % (gone[0]["title"], "sold" if state == "sold" else "not sold, off the list of what to settle")

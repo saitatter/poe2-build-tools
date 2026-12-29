@@ -417,7 +417,7 @@ check("a predicted cheap item is never advised to be destroyed", verdict[0] == "
 
 
 # the sales that the trade site lists
-from poe2.items import public_tabs, sold, stash_tab
+from poe2.items import public_tabs, sold, stash, stash_tab
 with tempfile.TemporaryDirectory() as folder:
     kept_file, sales.FILE = sales.FILE, os.path.join(folder, "sales.json")
     base, tab_file = os.path.join(folder, "open.txt"), os.path.join(folder, "tabs", "public 1.txt")
@@ -453,6 +453,23 @@ with tempfile.TemporaryDirectory() as folder:
     sold.record(base, rates_, {"result": [sale("2", made("Two"), 3, when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))]}, {"Ruby Ring": "Rings"})
     twice = [r["got"] for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"].startswith("Two")]
     check("a sale marked by hand gets the real price, not a second row", twice == [45.0])
+    # what left the public tabs without a sale was taken back
+    entry = lambda item: {"title": item, "text": text(made(item), asked), "tab": "public 1", "asked": 75.0, "time": 1000000}
+    stack = dict(entry("Orb"), text=text(dict(orb, stackSize=7)))
+    file, names = stash_tab.left_file(base), {"Ruby Ring": "Rings"}
+    jobs._write(file, {"items": [entry("Mine"), stack]})
+    read = lambda minutes, *found: sold.record(base, rates_, {"result": list(found)}, names, now=1000000 + 60 * minutes)["back"]
+    check("one reading, or two at once, do not decide", [read(5), read(30), read(31)] == [[], [], []])
+    check("a sale that cannot be read decides nothing", read(60, {"item_id": "9"}) == [])
+    check("the second reading without a sale does, but not for currency", read(61) == ["Mine"] and [e["title"] for e in stash.unsettled(base)] == ["Orb"])
+    newest = lambda name: [r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"].startswith(name)]
+    check("it is recorded as not sold, and shown to be corrected", newest("Mine")[0]["state"] == "withdrawn" and [r["do"] for r in stash.to_do(base)][:2] == ["sold?", "withdrawn"])
+    stash.settle(base, stash.withdrawn(base)[0], True, "4 chaos", rates_)
+    check("a direct trade replaces it", [(r["state"], r["got"]) for r in newest("Mine")] == [("sold", 60.0)] and not stash.withdrawn(base))
+    jobs._write(file, {"items": [entry("Late")]})
+    read(30), read(60)
+    read(90, sale("8", made("Late"), when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1000000 + 600))))
+    check("so does a sale that the site lists late", [(r["state"], r["got"]) for r in newest("Late")] == [("sold", 60.0)] and not stash.withdrawn(base))
     sales.FILE = kept_file
 
 # the price models only choose the order

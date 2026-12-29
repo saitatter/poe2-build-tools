@@ -10,6 +10,10 @@ from poe2.items.items import bare, parse
 from poe2.trade import sales
 from poe2.trade.market import SITE, Market
 
+APART = 20 * 60    # seconds between two readings that count, and after the import: the history may be late
+READINGS = 2       # without a sale before an item that left the public tabs counts as taken back
+SHOWN = 7 * 86400  # that long it can be corrected in the to do list
+FULL = 100         # an answer this long may leave out older sales
 RECENT = 3 * 86400  # an item without modifiers, as currency, is only looked for this long: later it is another one like it
 
 
@@ -24,9 +28,11 @@ def value_of(price, rates, digest):
     return float(price["amount"]) * rate if rate else None
 
 
-def record(base, rates, answer, known=None):
+def record(base, rates, answer, known=None, now=None):
     """Writes the sales that are not in the ledger yet, and takes what was sold out of its tab and off the list of what to settle.
-    ({"new": [titles], "unknown": how many have no usable price or text}). Calling it again with the same answer changes nothing."""
+    What left the public tabs and is in no reading of the history was taken back by the user.
+    {"new": [titles], "unknown": how many have no usable price or text, "back": [titles taken back]}. The same answer again records nothing twice."""
+    now = now or time.time()
     ledger = sales.Ledger(stash_jobs.LocalMarket(rates))
     league, known = ledger.market.league, public_tabs.bases() if known is None else known
     digest = (Market._load(SITE).get("ninja " + league) or {}).get("value") or {}
@@ -54,7 +60,8 @@ def record(base, rates, answer, known=None):
         same = [r for r in ledger.rows if not r.get("sale") and r["title"] == item["title"]
                 and r.get("ilvl", item["ilvl"]) == item["ilvl"] and r.get("mods", item["mods"]) == item["mods"]]
         # the row of its listing, or what the user marked by hand: the site knows the price better
-        row = next((r for state in ("listed", "sold") for r in reversed(same) if r["state"] == state and r.get("since", 0) <= when + 86400), None)
+        row = next((r for state in ("listed", "sold", "withdrawn") for r in reversed(same) if r["state"] == state and r.get("since", 0) <= when + 86400
+                    and (state != "withdrawn" or r.get("auto"))), None)
         if row is None:
             row = sales.row_of(item, when)
             ledger.rows.append(row)
@@ -66,11 +73,41 @@ def record(base, rates, answer, known=None):
         for part, value in sales.row_of(item, when).items():
             row.setdefault(part, value)
         row["since"] = min(row["since"], when)
+        row.pop("auto", None)
         have.add(key)
         new.append(item["title"])
-    if tidy(base, ledger, there) or new:
+    changed = tidy(base, ledger, there)
+    entries = answer.get("result") or []
+    # a sale that could not be read may be the very item
+    back = [] if unknown else taken_back(base, ledger, now, min((moment(s["time"]) for s in entries), default=0) if len(entries) >= FULL else 0)
+    if changed or new or back:
         ledger.save()
-    return {"new": new, "unknown": unknown}
+    return {"new": new, "unknown": unknown, "back": back}
+
+
+def taken_back(base, ledger, now, reaches):
+    """The titles of what now counts as taken back unsold. reaches: how far back the answer goes, 0 for all the way."""
+    file = stash_tab.left_file(base)
+    left, back = Market._load(file).get("items", []), []
+    kept = [e for e in left if now - e.get("withdrawn", now) < SHOWN]
+    for entry in kept:
+        item = parse(entry["text"])
+        # one stack of currency is like another, and a part of it may be sold: that stays a question
+        if entry.get("withdrawn") or not item["mods"] or now - entry.get("checked", entry["time"]) < APART or reaches > entry["time"] - 86400:
+            continue
+        entry.update(checked=now, readings=entry.get("readings", 0) + 1)
+        if entry["readings"] < READINGS:
+            continue
+        entry["withdrawn"] = now
+        row = ledger.find(entry["text"])
+        if row is None or row["state"] != "listed":
+            row = sales.row_of(item, entry["time"])
+            ledger.rows.append(row)
+        row.update(state="withdrawn", ended=now, seen=now, asked=row.get("asked") or entry["asked"], auto=True)
+        back.append(entry["title"])
+    if left:
+        Market._save(file, {"items": kept})
+    return back
 
 
 def tidy(base, ledger, there):

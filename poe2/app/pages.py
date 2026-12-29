@@ -57,10 +57,11 @@ class ToDo:
         self.lines, last = [], None
         found = stash.to_do(self.tabs.base, self.tabs.files[1])
         for row in found[:MOST_LINES]:
-            gone = row["do"] == "sold?"
-            if last is None or gone != (last == "sold?"):
-                self.rows.addWidget(label("NOT IN YOUR PUBLIC TABS ANY MORE" if gone else "PRICES, THE MOST MONEY FIRST", "head"))
-            last = row["do"]
+            gone, back = row["do"] == "sold?", row["do"] == "withdrawn"
+            head = "NOT IN YOUR PUBLIC TABS ANY MORE" if gone else "TAKEN BACK: NOT AMONG YOUR SALES ON THE TRADE SITE" if back else "PRICES, THE MOST MONEY FIRST"
+            if head != last:
+                self.rows.addWidget(label(head, "head"))
+            last = head
             line = card()
             across = QHBoxLayout(line)
             text = QVBoxLayout()
@@ -72,6 +73,8 @@ class ToDo:
             text.addWidget(says)
             across.addLayout(text, 1)
             choices = (("Sold for...", "sold", "sold", "Records the sale."), ("Not sold", "not", "withdrawn", "You moved it or took it back: it leaves this list.")) if gone else (
+                ("It was sold for...", "sold", "sold", "Records the sale instead: a trade with a player directly is not in the history of the site."),
+                ("Right", "not", "check", "Takes it off this list now. On its own it goes after a week.")) if back else (
                 ("Show", "show", "show", "Opens the item in its tab."), ("Copy price", "note", "copy", "Copies the price note, to paste in the game."),
                 ("Done, it is listed", "done", "check", "Records that you listed it at this price: it leaves this list."))
             line.buttons = {what: button(words, glyph, help, lambda row=row, what=what: self.settle(row, what)) for words, what, glyph, help in choices}
@@ -201,10 +204,12 @@ class Sales:
         """The history of the trade site: what is new in it is recorded and leaves the tabs."""
         found = sold.record(self.tabs.base, self.tabs.rates, answer)
         new = found["new"]
+        back = found["back"]
         words = "%d new sale%s: %s" % (len(new), "" if len(new) == 1 else "s", ", ".join(new[:3]) + (" and more" if len(new) > 3 else "")) if new else "no new sales"
+        words += " | %d taken back unsold, see To do: %s" % (len(back), ", ".join(back[:3])) if back else ""
         self.session.tell(words + (" | %d could not be read" % found["unknown"] if found["unknown"] else ""))
-        if new:
-            self.tabs.reread("recorded " + words)
+        if new or back:
+            self.tabs.reread("recorded: " + words)
             self.words.setPlainText(stash_jobs.history(self.tabs.rates))
 
 

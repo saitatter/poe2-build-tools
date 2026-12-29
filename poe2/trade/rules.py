@@ -91,7 +91,8 @@ def unsold_rules(rows, now=None):
     """[{"when", "kind": "unsold", "unsold", "of"}]: groups that mostly stay unsold, more often than the rest."""
     now = now or time.time()
     failed = lambda r: r["state"] == "withdrawn" or r["state"] == "listed" and now - r["since"] > STALE
-    decided = [r for r in rows if r["state"] == "sold" or failed(r)]
+    # what the program took for taken back says nothing about the price: it may have been moved or worn
+    decided = [r for r in rows if (r["state"] == "sold" or failed(r)) and not r.get("auto")]
 
     def judge(group, rest):
         share = sum(map(failed, group)) / len(group)
