@@ -135,6 +135,8 @@ def details(item, rates):
     else:
         out.append(("bad", "Identify it first." if item["unidentified"] else "No price known. Do not destroy it before checking."))
 
+    if item["text"]:
+        out.append(("item", ""))  # the window draws it here
     if learned.get("says"):
         out.append(("head", "YOUR SALES SAY"))
         if learned.get("price"):
@@ -167,9 +169,6 @@ def details(item, rates):
     notes = [n for n in re.split(r"; (?![^(]*\))", item["why"]) if n and not n.startswith(("~", "on trade only ~", "listed now", "no price:", "unidentified"))]
     if notes:
         out += [("head", "NOTES")] + [("plain", n[:1].upper() + n[1:]) for n in notes]
-    if item["text"]:
-        lines = [l for l in item["text"].splitlines() if not l.startswith(("Item Class:", "Rarity:", "{", "Note:")) and l.strip("- ")]
-        out += [("head", "ITEM"), ("quiet", "\n".join(re.sub(r"(\d)\(-?[\d.]+--?[\d.]+\)", r"\1", l) for l in lines))]
     return out
 
 

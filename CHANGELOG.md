@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- The stash page draws an item like the game, with name, tier and range of each modifier. They are exact after an import of the public
+  tabs or a copy with Ctrl+Alt+C; otherwise worked out from the value and marked with ~.
 - The app can record your sales on its own, with the price they brought: log in once on the Sales page (needs `PyQt6-WebEngine`). What left
   the public tabs without a sale is recorded as taken back; the to do list shows it for a week, to be corrected.
 - Pricing can start with the items that look valuable, by the StashSage price models (Settings, "Get price models"), and marks the others as

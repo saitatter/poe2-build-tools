@@ -1,5 +1,5 @@
 """How the app looks: colours, style sheet, icons, and the small widgets that every page uses."""
-import html, os
+import html, os, re
 
 from PyQt6.QtCore import QRectF, QSize, Qt, QUrl
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QImage, QPainter, QPixmap
@@ -178,6 +178,39 @@ def with_orbs(text, folder, known, size=15):
             out += html.escape(text[done:found.end(1)]) + '&nbsp;<img src="%s" width="%d" height="%d" style="vertical-align: middle">' % (address, size, size)
             done = found.end()
     return (out + html.escape(text[done:])).replace("\n", "<br>").replace("    ", "&nbsp;&nbsp;&nbsp;&nbsp;")
+
+
+# as in the game
+LINES = {"implicit": "#8888ff", "mod": "#8888ff", "rune": "#b4b4ff", "enchant": "#b4b4ff", "crafted": "#b4b4ff", "fractured": "#a29162", "desecrated": "#7fb06a",
+         "bad": "#d22020", "plain": "#7f7f7f", "property": "#ffffff"}
+RANGES = re.compile(r"(?<=\d)\(-?[\d.]+--?[\d.]+\)")
+
+
+def affix_words(part):
+    """The small line over a modifier: its name, tier and level. "~": the tier was worked out from the value."""
+    tier = "Tier %s%d%s" % ("~" if part.get("guess") else "", part["tier"], " of %d" % part["of"] if part.get("of") else "")
+    return "%s%s &nbsp;<span style='color:%s'>%s</span>%s" % (part["side"], " &quot;%s&quot;" % html.escape(part["name"]) if part["name"] else "",
+                                                             GOLD if part["tier"] == 1 else "#a8adb8", tier, " &nbsp;level %d" % part["level"] if part.get("level") else "")
+
+
+def item_box(item, rows, colour):
+    """The item as HTML that looks like the one in the game. rows: affixes.rows()"""
+    names = "<br>".join(map(html.escape, item["title"].split(", ")))
+    out, line = [], "<hr style='background-color:%s' width='70%%'>" % colour
+    for style, what in rows:
+        if style == "line":
+            out.append(line)
+        elif style == "affix":
+            out.append("<p style='margin:5px 0 0 0; font-size:11px; color:#7f7f7f'>%s</p>" % affix_words(what))
+        else:
+            words = RANGES.sub(lambda r: "<span style='color:#7f7f7f'>%s</span>" % r.group(), html.escape(what))
+            if style == "property":
+                label, value = words.split(": ", 1)
+                words = "<span style='color:#7f7f7f'>%s:</span> %s" % (label, value)
+            out.append("<p style='margin:0; font-size:13px; color:%s'>%s</p>" % (LINES[style], words))
+    return ("<table width='100%%' cellspacing='0' cellpadding='7' style='margin-top:14px; border:1px solid %s; border-collapse:collapse'>"
+            "<tr><td align='center' bgcolor='#23201a' style='color:%s; font-family:Palatino Linotype; font-size:16px'>%s</td></tr>"
+            "<tr><td align='center' bgcolor='#0b0b0d'>%s</td></tr></table>" % (colour, colour, names, "".join(out[1:] if out and out[0] == line else out)))
 
 
 class Bar(QWidget):

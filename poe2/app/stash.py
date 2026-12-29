@@ -12,9 +12,9 @@ from PyQt6.QtWidgets import (QHBoxLayout, QInputDialog, QLineEdit, QMenu, QStack
                              QWidget)
 
 from poe2.app import dialogs
-from poe2.app.look import BAD, GOLD, GOOD, Bar, button, explain, icon, label, menu_head, pixmap, with_orbs
-from poe2.items import one, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
-from poe2.items.items import is_item, parse
+from poe2.app.look import BAD, GOLD, GOOD, Bar, button, explain, icon, item_box, label, menu_head, pixmap, with_orbs
+from poe2.items import affixes, one, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
+from poe2.items.items import bare, is_item, parse
 from poe2.items.stash_grid import picture_beside
 from poe2.items.stash_paint import COLOURS, MUTED, RARITY, TEXT, box_of, item_at, paint, tab_picture
 from poe2.items.stash_tab import GROUPS, LEGEND, SAYS, details, in_group, listed_price, load, matches, money, total, unsure
@@ -228,6 +228,7 @@ class StashPage(QWidget):
         side.setFixedWidth(410)
         panel = QVBoxLayout(side)
         panel.setContentsMargins(0, 0, 0, 12)
+        self.tiers = 0, {}  # when the file was written, {text of an item: its modifiers as the site described them}
         self.words = QTextBrowser()
         self.words.setOpenLinks(False)
         self.words.document().setDocumentMargin(16)
@@ -952,12 +953,20 @@ class StashPage(QWidget):
             parts[3:3] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
         looks = {"title": (RARITY.get(item["rarity"], TEXT) if item else TEXT, 19, 600, 0), "big": (COLOURS.get(item["verdict"], TEXT) if item else TEXT, 14, 600, 8),
                  "plain": (TEXT, 13, 400, 3), "head": (GOLD, 11, 600, 16), "good": (GOOD, 13, 400, 3), "bad": (BAD, 13, 400, 3), "quiet": (MUTED, 13, 400, 3)}
-        text = "".join("<p style='color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0'>%s</p>" % (looks[style] + (with_orbs(words.strip("\n"), self.icon_folder, self.orbs()),))
+        text = "".join(self.drawn(item) if style == "item" else "<p style='color:%s; font-size:%dpx; font-weight:%d; margin:%dpx 0 0 0'>%s</p>" % (looks[style] + (with_orbs(words.strip("\n"), self.icon_folder, self.orbs()),))
                        for style, words in parts)
         if text != self.written:  # writing the same again would scroll back to the top
             self.written = text
             self.words.setHtml(text)
         self.planning()
+
+    def drawn(self, item):
+        """The item with the tiers and ranges of its modifiers."""
+        file = affixes.file_of(self.base)
+        changed = os.path.getmtime(file) if os.path.exists(file) else 0
+        if changed != self.tiers[0]:
+            self.tiers = changed, Market._load(file)
+        return item_box(item, affixes.rows(item["text"], self.tiers[1].get(bare(item["text"]))), RARITY.get(item["rarity"], TEXT))
 
     def possible(self, item):
         """{tool: whether it can be used on this item now}"""

@@ -12,6 +12,7 @@
 | `stash_tab.py` | | a stash tab as data: its items with prices, what left it, and what is said about an item |
 | `stash_paint.py` | | the picture of a tab with the prices on it; needs Pillow |
 | `stash_icons.py` | | the game's icons of the orbs, fetched once into data/icons |
+| `affixes.py` | name, tier and range of the modifiers of an item, from the site, the game or the value |
 | `public_tabs.py` | | your public stash tabs from the trade site, as tabs of the app |
 | `one.py` | | one item: its price now, a search with chosen modifiers, the page of that search on the trade site |
 | `stash_hand.py` | | collects a tab from what the user copies: PrintScreen for the picture, Ctrl+C per item |

@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as folder:
     page.canvas.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, page.canvas, *spot))
     page.look(None)
     check("a click keeps it and offers a plan", "Dire Loop" in said() and page.tools["plan"].isEnabled())
-    check("prices in the panel have the icon, not the name", "orb" not in said() and "img" in page.words.toHtml() and not stash_paint.PRICE.search(said().split("ITEM")[0]))
+    check("prices in the panel have the icon, not the name", "orb" not in said() and "img" in page.words.toHtml() and not stash_paint.PRICE.search(said().split("Item Level")[0]))
     page.choose("Sell")
     page.pinned = None
     page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
@@ -176,7 +176,8 @@ with tempfile.TemporaryDirectory() as folder:
     Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art)
     entry = {"listing": {"price": {"type": "~b/o", "amount": 2, "currency": "chaos"}, "stash": {"name": "19", "x": 10, "y": 0}},
              "item": {"name": "Phoenix Fingers", "typeLine": "Grim Gloves", "baseType": "Grim Gloves", "rarity": "Rare", "ilvl": 66, "w": 2, "h": 2,
-                      "frameType": 2, "properties": [], "explicitMods": [{"description": "+66 to maximum Life"}], "icon": "https://web.poecdn.com/x.png"}}
+                      "frameType": 2, "properties": [], "explicitMods": [{"description": "+66 to maximum Life", "mods": [
+                          {"name": "Robust", "tier": "P5", "level": 24, "magnitudes": [{"min": "60", "max": "69"}]}]}], "icon": "https://web.poecdn.com/x.png"}}
     asked = []
     for _ in range(2):
         public_tabs.save(store, page.base, [entry], {"Grim Gloves": "Gloves"}, get=lambda address: asked.append(address) or open(art, "rb").read())
@@ -184,6 +185,10 @@ with tempfile.TemporaryDirectory() as folder:
     page.open_tab("public 19")
     check("a public tab opens with places, listed prices and pictures fetched once", len(asked) == 1 and tuple(page.items[0]["cell"]) == (0, 10, 2, 2)
           and stash_tab.listed_price(page.items[0]) == 30 and (255, 0, 255) in {c for _, c in page.picture.getcolors(10 ** 6)})
+    page.keep(page.items[0])
+    seen = page.words.toPlainText()
+    check("the panel shows the item with tier and range", 'Prefix "Robust"' in seen and "Tier 5" in seen and "+66(60-69) to maximum Life" in seen)
+    page.let_go()
     page.open_tab(jobs.ALL)
     there = next(i for i in page.items if i["home"][0] == "public 19")
     check("all tabs are one list, each item with its tab", page.rows.topLevelItemCount() == 4 and not page.shape.isEnabled() and not page.rows.isColumnHidden(3))

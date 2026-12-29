@@ -228,6 +228,31 @@ with tempfile.TemporaryDirectory() as folder:
     check("a listing becomes the text of an item", (got_back["class"], got_back["title"], got_back["mods"], got_back["note"])
           == ("Gloves", "Phoenix Fingers, Grim Gloves", ["+66 to maximum Life"], "~b/o 2 chaos") and "Energy Shield: 88" in copied)
 
+    from poe2.items import affixes
+    part = lambda name, tier, *ends: {"name": name, "tier": tier, "level": 9, "magnitudes": [{"min": str(a), "max": str(b)} for a, b in ends]}
+    site_mods = affixes.of_listing({"explicitMods": [
+        {"description": "Adds 5 to 9 [Physical|Physical] Damage", "mods": [part("Honed", "P6", (4, 6), (8, 11))]},
+        {"description": "60% increased Armour", "mods": [part("A", "P4", (10, 20)), part("B", "P2", (35, 45))]},
+        {"description": "35% reduced Requirements", "mods": [part("of C", "S1", (-35, -35))]},
+        {"description": "20% more for 4 seconds", "mods": [part("D", "P1", (15, 25))]}, "plain text"],
+        "desecratedMods": [{"description": "+5 to Spirit", "mods": [part("E", "P1", (3, 6))]}]})
+    check("ranges stand behind their numbers, added up for two modifiers in one line", [m["shown"] for m in site_mods.values()] == [
+        "Adds 5(4-6) to 9(8-11) Physical Damage", "60%(45-65) increased Armour".replace("%(45-65)", "(45-65)%"), "35% reduced Requirements", "20(15-25)% more for 4 seconds",
+        "+5(3-6) to Spirit (desecrated)"])
+    check("and the tiers are kept", [(p["side"], p["tier"]) for p in site_mods["60% increased Armour"]["parts"]] == [("Prefix", 4), ("Prefix", 2)])
+    data = os.path.join(folder, "pob")
+    os.makedirs(os.path.join(data, "Data"))
+    line = '["L%d"] = { type = "Prefix", affix = "%s", "+(%d-%d) to maximum Life", statOrder = { 1 }, level = %d, group = "Life", weightKey = { "gloves", "default", }, weightVal = { 1, 0 }, x\n'
+    with open(os.path.join(data, "Data", "ModItem.lua"), "w") as f:
+        f.writelines(line % row for row in ((1, "Low", 10, 19, 1), (2, "Mid", 60, 69, 24), (3, "Top", 70, 90, 50)))
+    guessed = affixes.rows(copied, None, data)
+    check("without the site the tier comes from the value, and says so", [(w["name"], w["tier"], w["of"], w["guess"]) for s, w in guessed if s == "affix"] == [("Mid", 2, 3, True)]
+          and ("mod", "+66(60-69) to maximum Life") in guessed and ("implicit", "Immune to Curses") in guessed)
+    game = ('Item Class: Gloves\nRarity: Rare\nX\nGrim Gloves\n--------\nItem Level: 66\n--------\n{ Prefix Modifier "Top" (Tier: 1) \u2014 Life }\n+80(70-90) to maximum Life')
+    told = affixes.rows(game, None, data)
+    check("the detailed text of the game is exact", [(w["name"], w["tier"], w["of"], w.get("guess")) for s, w in told if s == "affix"] == [("Top", 1, 3, None)]
+          and told[-1] == ("mod", "+80(70-90) to maximum Life"))
+
 
     class Site:
         league, calls, asked = "Test", [], []
