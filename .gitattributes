@@ -8,13 +8,7 @@
 *.md text eol=lf
 *.txt text eol=lf
 
-# Lyrics
-*.lrc text eol=lf
-
-# Qt / UI
-*.qss text eol=lf
-*.ui text eol=lf
-*.qml text eol=lf
+*.svg text eol=lf
 
 # Config
 *.json text eol=lf
@@ -31,7 +25,6 @@
 *.jpeg binary
 *.gif binary
 *.ico binary
-*.svg binary
 
 *.ttf binary
 *.otf binary

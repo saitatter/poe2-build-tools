@@ -1,4 +1,4 @@
-# Contributing to poe2-build-tools
+# Contributing to poe2-tools
 
 Read [AGENTS.md](AGENTS.md) for working rules and [README.md](README.md) for setup.
 

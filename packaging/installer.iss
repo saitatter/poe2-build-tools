@@ -4,11 +4,11 @@
 #endif
 
 [Setup]
-AppId=com.saitatter.poe2-build-tools
+AppId=com.saitatter.poe2-tools
 AppName=PoE2 Tools
 AppVersion={#Version}
 AppPublisher=saitatter
-AppPublisherURL=https://github.com/saitatter/poe2-build-tools
+AppPublisherURL=https://github.com/saitatter/poe2-tools
 DefaultDirName={localappdata}\Programs\PoE2 Tools
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes

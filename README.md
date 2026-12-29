@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="docs/branding/icon.svg" alt="poe2-build-tools" width="120">
+  <img src="docs/branding/icon.svg" alt="poe2-tools" width="120">
 </p>
 
-<h1 align="center">poe2-build-tools</h1>
+<h1 align="center">poe2-tools</h1>
 
 <p align="center">
-  <strong>Build planning and trade help for Path of Exile 2, measured on your own character.</strong><br>
-  Ask what to improve, what to buy, what to craft and what to sell. Your installed Path of Building does the calculations.
+  <strong>Know what your items are worth and what to improve next in Path of Exile 2.</strong><br>
+  A Windows app that prices your stash and plans Expeditions, and 38 tools for an AI assistant that measure every
+  upgrade, craft and passive on your own character in Path of Building.
 </p>
 
 <p align="center">
-  <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
   <img src="https://img.shields.io/badge/MCP-38%20tools-b45309" alt="MCP server with 38 tools">
@@ -32,16 +33,23 @@
 
 ---
 
-## Why poe2-build-tools?
+## What it does
+
+**The app** works on its own, without an AI assistant:
+
+- **Prices your stash** - Imports your public tabs or the items you copy, and puts a price on each one, with how sure it is.
+- **Says what to do with it** - What to sell, craft on first, keep, salvage or disenchant, and what is listed too high or too low.
+- **Learns from your sales** - What really sold, and for how much, corrects the next estimates.
+- **Plans Expeditions** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
+
+**The MCP server** gives Claude Code and other assistants the same data and your character:
 
 - **Your numbers, not a tier list** - Every item, passive, rune and gem level is put on your build in Path of Building, and the difference is what you see.
-- **Upgrades you can afford** - The official trade site is searched for the modifiers and uniques that help this character, and every listing comes with its price and a link.
+- **Upgrades you can afford** - The official trade site is searched for what helps this character; every listing comes with its price and a link.
 - **Nothing breaks silently** - Lost resistances, attributes, spirit or charm slots are named. So are worse mana and a smaller largest hit.
 - **Crafting with odds** - Plans combine orbs, omens, essences, bones and reforging, with the cost and the point at which to stop.
-- **Selling help** - Prices from similar listings, and whether a cheap improvement pays before you sell.
-- **Windows you can use on their own** - The stash prices and the Expedition planner need no AI assistant.
-- **Expedition routes** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
-- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide. None of them sends input to the game.
+
+**Read-only by design.** The tools never buy, sell, message or play, and send no input to the game. You get links; you decide.
 
 Not affiliated with or endorsed by Grinding Gear Games.
 
@@ -185,7 +193,7 @@ that is measured on your character.
 
 **The app, with everything it needs** (no Python):
 
-1. Get the installer from the [releases](https://github.com/saitatter/poe2-build-tools/releases), or the portable zip, which keeps its data in its own
+1. Get the installer from the [releases](https://github.com/saitatter/poe2-tools/releases), or the portable zip, which keeps its data in its own
    folder. The programs are not signed, so Windows may ask before the first start.
 2. Open **PoE2 Tools** and fill in the **Settings**: league, account, character, build, skills.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
@@ -338,6 +346,7 @@ python -m poe2.trade.search_item --prices "regal orb"
 ## Good to Know
 
 - **Searches take minutes.** The trade site limits requests, and the tools stay well below the limit.
+- **Your data stays with you.** What the tools remember is in `data/poe2.db`, an SQLite database, and your settings are in `config.json`. To make a backup, close the app and copy both.
 - **Numbers are for comparing.** Path of Building's damage is not your exact in-game damage, and some triggers and buffs are not counted. The tools say so where they can.
 - **Crafting odds are rough.** They use community estimates of the spawn weights, because the game does not publish them.
 - **One item at a time.** `find_upgrades` measures each listing alone. Use `check_set` before you buy several.

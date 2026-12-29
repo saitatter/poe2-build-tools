@@ -42,3 +42,6 @@
 
 ### CI & Build
 - Every change of the app is built, started and installed on GitHub. A release has the installer, the portable zip and their checksums.
+
+### Docs
+- The project is called poe2-tools; it was poe2-build-tools. The README begins with what the app does and how to start.
