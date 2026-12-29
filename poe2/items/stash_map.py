@@ -33,9 +33,9 @@ SAYS = {"CRAFT": "CRAFT FIRST, THEN SELL", "SELL": "SELL AS IT IS", "EQUIP": "BE
 def read_scan(path):
     """[(row, column, height, width, text)] of a scan file."""
     with open(path, encoding="utf-8-sig") as f:
-        parts = re.split(r"^===== \S+ (\d+),(\d+)(?: (\d+)x(\d+))? =====$", f.read().replace("\r\n", "\n"), flags=re.M)
+        parts = re.split(r"^===== (?!gone)\S+ (\d+),(\d+)(?: (\d+)x(\d+))? =====$", f.read().replace("\r\n", "\n"), flags=re.M)
     rows = zip(parts[1::5], parts[2::5], parts[3::5], parts[4::5], parts[5::5])
-    return [(int(r), int(c), int(h or 1), int(w or 1), text.strip()) for r, c, h, w, text in rows if is_item(text.strip())]
+    return [(int(r), int(c), int(h or 1), int(w or 1), text.split("\n=====")[0].strip()) for r, c, h, w, text in rows if is_item(text.strip())]
 
 
 def load(path, details=DETAILS):
@@ -144,7 +144,7 @@ def badge(item, rates):
     return lines
 
 
-def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None):
+def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=()):
     """(picture of this size with the prices on it, scale, place of the tab in it)"""
     scale = min(size[0] / picture.width, size[1] / picture.height)
     fitted = picture.resize((max(1, round(picture.width * scale)), max(1, round(picture.height * scale))), Image.LANCZOS)
@@ -153,6 +153,8 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
     view.paste(fitted, at)
     pen = ImageDraw.Draw(view, "RGBA")
     letters = font(max(9, min(15, round(grid[2] * scale * 0.2))), True)
+    for cell in empty:  # the places of the items that left
+        pen.rectangle(box_of({"cell": cell}, grid, scale, at), fill=(14, 15, 18, 255))
     for item in items:
         left, top, right, bottom = box = box_of(item, grid, scale, at)
         if not shown(item):
@@ -312,6 +314,7 @@ class Window:
         self.items, self.rates, self.notes, self.group, self.over, self.pinned = [], {}, [], "All", None, None
         self.stamp, self.due, self.job, self.progress, self.message, self.plans, self.written = None, None, None, None, "", {}, None
         self.asking = None  # the item a plan is asked for
+        self.left = []  # items marked as no longer in the tab
         self.hand, self.copied = None, None  # collecting by hand, and the clipboard seen last
         root.title(TITLE)
         root.configure(background=BACK)
@@ -364,6 +367,7 @@ class Window:
         self.canvas.bind("<Motion>", self.hover)
         self.canvas.bind("<Leave>", lambda _: self.look(None))
         self.canvas.bind("<Button-1>", self.pin)
+        self.canvas.bind("<Button-3>", self.context)
         self.canvas.bind("<MouseWheel>", lambda event: self.words.yview_scroll(-1 if event.delta > 0 else 1, "pages"))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.watch()
@@ -377,7 +381,9 @@ class Window:
         try:
             items, rates, notes = load(self.path, self.file)
             stash_jobs.learn(items, rates)
+            left = stash_hand.gone(self.path)
             picture, grid = tab_picture(self.path, items, self.given)
+            self.left = left
         except (OSError, ValueError, KeyError) as error:
             self.notes = ["cannot read the scan: %s" % error]
             return False
@@ -525,15 +531,15 @@ class Window:
         self.planning()
 
     # -- sales
-    def note(self, state):
-        item = self.pinned
+    def note(self, state, item=None, leaves=False):
+        item = item or self.pinned
         if not item:
             return
         if state not in ("listed", "sold"):
             return self.marked(item, state)
         suggested = (item.get("mark") or {}).get("asked") or item["worth"]
         self.asking_price = stash_dialogs.price_window(self.root, "%s for" % state.title(), item["title"], suggested, self.rates,
-                                                       lambda price: self.marked(item, state, price))
+                                                       lambda price: self.marked(item, state, price) and leaves and self.gone(item, "sold"))
 
     def marked(self, item, state, price=None):
         try:
@@ -542,6 +548,57 @@ class Window:
             return self.say(str(error))
         self.read()
         self.message = "%s: %s" % (item["title"], "mark removed" if state == "undo" else "marked " + state)
+        self.choose(self.group)
+        return True
+
+    def context(self, event):
+        """The right click menu of an item: what happened to it."""
+        item = self.under(event)
+        if item:
+            self.pinned = item
+            self.redraw()
+            self.tell()
+        menu = self.menu_for(item)
+        if menu.index("end") is not None:
+            menu.tk_popup(event.x_root, event.y_root)
+
+    def menu_for(self, item):
+        import tkinter as tk
+        self.menu = menu = tk.Menu(self.root, tearoff=False)
+        if self.hand:  # the list is being written
+            return menu
+        if item:
+            for label, how in (("Salvaged: take it off the tab", "salvaged"), ("Disenchanted: take it off the tab", "disenchanted")):
+                menu.add_command(label=label, command=lambda how=how: self.gone(item, how))
+            menu.add_command(label="Sold for... and take it off", command=lambda: self.note("sold", item, leaves=True))
+            menu.add_command(label="Take it off the tab", command=lambda: self.gone(item, "removed"))
+            menu.add_separator()
+            menu.add_command(label="Listed for...", command=lambda: self.note("listed", item))
+            if item.get("mark"):
+                menu.add_command(label="Withdrawn", command=lambda: self.note("withdrawn", item))
+        if self.left:
+            menu.add_command(label="Bring back the last one taken off", command=self.bring_back)
+        return menu
+
+    def gone(self, item, how):
+        if stash_hand.take_out(self.path, item["cell"], how):
+            self.pinned = self.over = None
+            self.reread("%s: %s, off the tab" % (item["title"], how))
+
+    def bring_back(self):
+        if not self.left:
+            return
+        _, how, cell = self.left[-1]
+        if not stash_hand.bring_back(self.path):
+            return
+        self.reread("brought back")
+        item = next((i for i in self.items if tuple(i["cell"][:2]) == cell[:2]), None)
+        if how == "sold" and item and item.get("mark"):  # it was not sold after all
+            self.marked(item, "undo")
+
+    def reread(self, message):
+        self.read()
+        self.stamp, self.message = self.saved(), message
         self.choose(self.group)
 
     def history(self):
@@ -571,7 +628,7 @@ class Window:
         size = self.canvas.winfo_width(), self.canvas.winfo_height()
         if self.stamp is None and not hasattr(self, "picture") or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
             return
-        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned)
+        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned, [cell for _, _, cell in self.left])
         self.photo = ImageTk.PhotoImage(view, master=self.root)
         self.canvas.delete("all")
         self.canvas.create_image(0, 0, image=self.photo, anchor="nw")

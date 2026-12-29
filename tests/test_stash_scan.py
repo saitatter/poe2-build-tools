@@ -232,6 +232,23 @@ with tempfile.TemporaryDirectory() as folder:
         sorts = {v: [name for name, _ in m.GROUPS[1:-1] if m.in_group({"verdict": v}, name)] for v in m.SAYS}
         check("what to salvage and what to disenchant have groups of their own, and every verdict has one group",
               sorts["SALVAGE"] == ["Salvage"] and sorts["DISENCHANT"] == ["Disenchant"] and all(len(names) == 1 for names in sorts.values()))
+        before = [i["title"] for i in window.items]
+        first = window.items[0]
+        menu = window.menu_for(first)
+        labels = [menu.entrycget(n, "label") for n in range(menu.index("end") + 1) if menu.type(n) == "command"]
+        check("an item has a right click menu", [l.split(":")[0].split(" ")[0] for l in labels] == ["Salvaged", "Disenchanted", "Sold", "Take", "Listed"])
+        menu.invoke(0)
+        check("a salvaged item leaves the tab, also for pricing", len(window.items) == len(before) - 1 and len(read_items(scan_file)) == len(before) - 1
+              and [how for _, how, _ in stash_hand.gone(scan_file)] == ["salvaged"] and not problems)
+        window.menu_for(window.items[0]).invoke(2)
+        window.asking_price.done()
+        check("an item sold from the menu leaves it too", len(window.items) == len(before) - 2 and not problems)
+        back = window.menu_for(None)
+        back.invoke(0)
+        window.menu_for(None).invoke(0)
+        check("and they can be brought back, a sale with its mark", [i["title"] for i in window.items] == before and not stash_hand.gone(scan_file)
+              and not sales.Ledger(jobs.LocalMarket(window.rates)).rows and not problems)
+
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 
         window.choose("All")

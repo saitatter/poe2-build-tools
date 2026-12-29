@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- A right click on an item in the stash window marks it salvaged, disenchanted, sold or taken off; it leaves the tab there and
+  can be brought back.
 - The stash window has filters for what to salvage and what to disenchant.
 - Listed for and Sold for ask for a number and an orb from a list, filled in with the estimate.
 - `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the

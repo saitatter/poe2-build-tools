@@ -26,6 +26,8 @@ def read_items(path):
         if not is_item(block):
             continue
         cell = re.match(r"===== (\S+) (\d+),(\d+)( \d+x\d+)? =====", marker)
+        if cell and cell.group(1).startswith("gone"):  # marked in the stash window as no longer in the tab
+            continue
         if cell:
             tab, row, column = cell.group(1), int(cell.group(2)), int(cell.group(3))
             seen = cells.setdefault((tab, block), set())

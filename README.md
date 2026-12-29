@@ -85,6 +85,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 |---|---|
 | Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
 | Price items, Stop | asks the trade site item by item; what was priced is kept |
+| Right click on an item | marks it salvaged, disenchanted or sold, so that it leaves the tab; it can be brought back |
 | Listed for, Sold for, Withdrawn | records what happened to an item; rules are learned from what sold |
 | Sales and rules | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
