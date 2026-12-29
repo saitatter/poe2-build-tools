@@ -19,6 +19,7 @@ RANGE = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)")
 HEADER = re.compile(r'\{ (.*?)Modifier(?: "([^"]*)")?(?: \(Tier: (\d+)\))?')
 TAG = re.compile(r" \((implicit|rune|enchant|fractured|crafted|desecrated)\)$")
 LINK, UNLINK = "\ue000", "\ue001"  # around the words that the site links and the game underlines
+RUNIC = re.compile(r"(?:Runeforged|Runemastered|Runefather's) ")
 FIELDS = (("enchantMods", " (enchant)"), ("runeMods", " (rune)"), ("implicitMods", " (implicit)"), ("fracturedMods", " (fractured)"),
           ("explicitMods", ""), ("craftedMods", ""), ("desecratedMods", " (desecrated)"))  # the marks that public_tabs.text_of writes
 
@@ -48,8 +49,12 @@ def bare_words(text):
 
 def of_listing(item):
     """{line as public_tabs.text_of writes it: {"shown": the line with ranges, "parts": [{"side", "name", "tier", "level"}]}},
-    and under "" what it has above the modifiers: {"properties": [[name, [[value, its colour]]]], "requires": [[text, colour]]}"""
-    found = {"": {"properties": [_filled(p) for p in item.get("properties") or [] if p.get("values")], "requires": _needs(item)}}
+    and under "" what else is on it: {"properties" and "skills": [[name, [[value, its colour]]]], "requires": [[text, colour]], "flavour": [lines],
+    "frame": the kind of its frame, "sign": what stands at the ends of the frame}"""
+    found = {"": {"properties": [_filled(p) for p in item.get("properties") or [] if p.get("values")], "requires": _needs(item),
+                  "skills": [_filled(p) for p in item.get("grantedSkills") or [] if p.get("values")],
+                  "flavour": [line.strip() for line in item.get("flavourText") or [] if isinstance(line, str)], "frame": item.get("frameTypeId") or "",
+                  "sign": "desecrated" if item.get("desecrated") else "mutated" if item.get("mutated") else ""}}
     for field, tag in FIELDS:
         for mod in item.get(field) or []:
             if not isinstance(mod, dict) or not mod.get("mods"):
@@ -137,6 +142,8 @@ def rows(text, known=None, folder=INSTALL):
         out += [("line", "")] + [("values", tuple(p)) for p in above["properties"]]
         if above["requires"]:
             out += [("line", ""), ("values", ("Requires", above["requires"]))]
+        if above["skills"]:
+            out += [("line", "")] + [("skill", "%s: %s" % (name, LINK + ", ".join(bare_words(v) for v, _ in values) + UNLINK)) for name, values in above["skills"]]
     for section in re.split(r"^-{6,}$", bare(text), flags=re.M)[1:]:
         lines, started = [line.strip() for line in section.split("\n") if line.strip()], len(out)
         for line in lines:
@@ -168,14 +175,26 @@ def rows(text, known=None, folder=INSTALL):
         header = None
         if len(out) > started:
             out.insert(started, ("line", ""))
+    if above and above["flavour"]:
+        out += [("line", "")] + [("flavour", line) for line in above["flavour"]]
     return out
 
 
+def look(item, rows, known=None):
+    """(rarity of the frame, whether it is the one of runeforged items, the sign at its ends)"""
+    above = (known or {}).get("") or {}
+    frame, sign = above.get("frame", ""), above.get("sign", "")
+    base = item["title"].split(", ")[-1]
+    rarity = "Foil" if re.search("relic|foil", frame, re.I) else "Gem" if frame == "Gem" or "Gems" in item["class"] else item["rarity"]
+    return rarity, frame.startswith("Runic") or bool(RUNIC.match(base)), sign or ("desecrated" if any(style == "desecrated" for style, _ in rows) else "")
+
+
 def file_of(open_path):
-    return os.path.join(os.path.dirname(open_path), "item_affixes.json")
+    return os.path.join(os.path.dirname(open_path), "public_items.json")
 
 
 def keep(open_path, found, partial=False):
-    """found: {text of the item: of_listing()}. partial: beside what is there already."""
-    new = {bare(text): mods for text, mods in found.items()}
+    """found: {text of the item: the item as the site sent it}, whole, so that nothing has to be asked for again when more of it is shown.
+    partial: beside what is there already."""
+    new = {bare(text): item for text, item in found.items()}
     Market._save(file_of(open_path), dict(Market._load(file_of(open_path)), **new) if partial else new)

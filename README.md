@@ -147,6 +147,7 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 
 - Optional: items in the letters of the game. Download Fontin (TrueType) from [its author](https://www.exljbris.com/fontin.html) and put
   `Fontin-SmallCaps.ttf` in `data/fonts`. It is free to use, but may not be passed on, so it is not in this repository.
+  The frames of the items are read from your Path of Building folder and are not in this repository either.
 - It needs four packages: `python -m pip install PyQt6 pillow numpy scipy`. The icons are downloaded once from poe2db.tw.
 - **Calibrate once.** The placement range and blast size are estimates. Place one explosive as far from the detonator as the game allows, take a
   screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.

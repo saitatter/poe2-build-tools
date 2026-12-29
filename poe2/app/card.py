@@ -68,15 +68,15 @@ class Card(QFrame):
         pen.fillRect(self.rect(), QColor(5, 6, 7, 240))  # what is under it shines through a little, as in the game
         pen.end()
 
-    def show_at(self, anchor, kept, room, item, rows, scale):
+    def show_at(self, anchor, kept, room, item, rows, look, scale):
         """anchor: the place of the item on the page, None for one that is in no tab. kept: with buttons, and the mouse can go into it.
-        rows: affixes.rows() of the item; scale: of its letters, smaller when it would not fit."""
+        rows, look: affixes.rows() and look() of the item; scale: of its letters, smaller when it would not fit."""
         self.kept = kept
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not kept)
         self.foot.setVisible(kept)
         self.words.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if kept else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         while True:
-            self.plate.show_item(item, rows, scale, min(room.width(), round(WIDEST * scale)))
+            self.plate.show_item(item, rows, look, scale, min(room.width(), round(WIDEST * scale)))
             wide = max(self.plate.width(), self.foot.sizeHint().width() if kept else 0)
             whole = self.words.document().clone()  # the text itself follows the width that the scroll bar leaves
             whole.setTextWidth(wide)

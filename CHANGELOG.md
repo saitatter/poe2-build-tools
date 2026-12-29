@@ -7,6 +7,8 @@
 - Items are written in the font of the game when `data/fonts` has it (free, see the README).
 - The card of an item is drawn like the one of the game: its frame, colours, underlined words, bands for fractured and desecrated modifiers,
   damage, speed and requirements (after an import), and letters that grow with the window. The app has larger letters on large screens.
+- The bar with the name uses the pictures of your installed Path of Building: one for each rarity, for gems, relics and runeforged items, with
+  the signs of desecrated and mutated items. Granted skills and the words of uniques are on the card too (after an import).
 - Pointing at an item in the stash shows it beside the item as in the game with Alt held, with the tier and range of each modifier and
   its price. A click keeps the card open with all details and buttons; it replaces the panel at the right. The tiers are exact after an import of the public
   tabs or a copy with Ctrl+Alt+C; otherwise worked out from the value and marked with ~.

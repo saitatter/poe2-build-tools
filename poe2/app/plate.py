@@ -1,23 +1,47 @@
 """An item drawn as the game draws it with Alt held: frame with the name, properties, modifiers with their tiers. Colours and sizes were
-measured on a screenshot of Path of Exile 2; the frame is drawn here and no picture of the game is used."""
-import re
+measured on a screenshot of Path of Exile 2. The frames are the pictures of the installed Path of Building, read where they are; without them
+a plain one is drawn."""
+import functools, os, re
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QWidget
 
 from poe2.app.look import game_font
+from poe2.core.pob_engine import INSTALL
 from poe2.items.affixes import LINK, UNLINK
 from poe2.items.stash_paint import RARITY, TEXT
 
 LABEL, WHITE, BLUE, RANGE = "#858585", "#dedcd8", "#928df5", "#6f6bb5"
 VALUES = {0: WHITE, 1: BLUE, 4: "#c2492b", 5: "#4f7fc4", 6: "#ebd34d", 7: "#d02090"}  # by the number that the trade site gives a value
 LINES = {"implicit": BLUE, "mod": BLUE, "desecrated": BLUE, "fractured": "#a19673", "rune": "#cbdfee", "enchant": "#cbdfee", "crafted": "#cbdfee",
-         "bad": "#c83c40", "plain": "#858585"}
+         "skill": BLUE, "flavour": "#b8652e", "bad": "#c83c40", "plain": "#858585"}
 BANDS = {"fractured": "#a01c2c", "desecrated": "#6f8a14"}  # at both ends of the line
 FRAMES = {"Rare": ("#e2c56c", "#7a5d28"), "Magic": ("#93a0e0", "#3b4683"), "Unique": ("#d58446", "#6b3617")}
 ONE = {"Gloves": "Gloves", "Boots": "Boots", "Staves": "Staff", "Quarterstaves": "Quarterstaff", "Foci": "Focus"}  # a class as the game writes it on an item
 PIECES = re.compile(r"([%s%s]|(?<=\d)\(-?[\d.]+--?[\d.]+\))" % (LINK, UNLINK))
+
+
+PICTURES = {"Rare": "rare", "Magic": "magic", "Unique": "unique", "Foil": "foil", "Gem": "gem"}  # any other is "white"
+SIGNS = {"desecrated": "veileditemsymbol", "mutated": "vaalitemicon"}
+AS_IN_GAME = 1.5  # the scale at which the pictures have their own size: the game at 1440 lines
+
+
+@functools.lru_cache(maxsize=None)
+def picture(name):
+    """A picture of Path of Building, or None."""
+    found = QPixmap(os.path.join(INSTALL, "Assets", name + ".png"))
+    return None if found.isNull() else found
+
+
+def header(rarity, runic):
+    """The left end, the middle and the right end of the frame, or None. There is no runic frame for gems."""
+    names = ["itemsheader" + PICTURES.get(rarity, "white") + part for part in ("left", "middle", "right")]
+    for some in ([["runic" + name for name in names]] if runic else []) + [names]:
+        found = [picture(name) for name in some]
+        if all(found):
+            return found
+    return None
 
 
 def spans(text, colour):
@@ -81,6 +105,7 @@ class Plate(QWidget):
     def __init__(self):
         super().__init__()
         self.names, self.parts, self.rarity, self.scale, self.placed, self.head, self.rules = [], [], "", 1.0, [], 0, []
+        self.runic, self.sign = False, ""
 
     def text(self):
         return "\n".join(self.names + [" ".join(filter(None, (side, plain(line), plain(tier)))) for part in self.parts for side, line, tier, _ in part])
@@ -90,9 +115,9 @@ class Plate(QWidget):
         font.setPixelSize(max(7, round(size * self.scale)))
         return font
 
-    def show_item(self, item, rows, scale, widest):
+    def show_item(self, item, rows, look, scale, widest):
         """Lays the item out; the widget then has the size it needs, at most this wide."""
-        self.scale, self.rarity = scale, item["rarity"]
+        self.scale, (self.rarity, self.runic, self.sign) = scale, look
         self.names, self.parts = item["title"].split(", "), sections(item, rows)
         name, body, small = (QFontMetricsF(self.letters(size)) for size in (19, 16, 11))
         fit = lambda metrics, pieces: metrics.horizontalAdvance(whole(plain(pieces)))
@@ -101,7 +126,8 @@ class Plate(QWidget):
         inside = widest - 2 * edge
         wide = max([min(inside, fit(body, line)) for _, line, _, _ in lines] + [0]) + 2 * edge
         wide = min(widest, max(wide, max(name.horizontalAdvance(whole(n)) for n in self.names) + 110 * scale, 330 * scale))
-        self.head, self.placed, self.rules = round((21 * len(self.names) + 12) * scale), [], []
+        double = len(self.names) > 1 or self.rarity in ("Rare", "Unique", "Foil")  # as high as the pictures of these
+        self.head, self.placed, self.rules = round((54 if double else 34) * scale), [], []
         y = self.head + 8 * scale
         for number, part in enumerate(self.parts):
             if number:
@@ -110,7 +136,7 @@ class Plate(QWidget):
             last = None
             for side, line, tier, band in part:
                 broken = wrap(line, body, wide - 2 * edge)
-                self.placed.append((y, broken, "" if side == last else side, tier, band))
+                self.placed.append((y, broken, "" if side == last else side, tier, band, line[0][1] == LINES["flavour"]))
                 y += 20 * scale * len(broken)
                 last = side
         self.setFixedSize(round(wide), round(y + 7 * scale))
@@ -120,17 +146,30 @@ class Plate(QWidget):
         pen, s, wide = QPainter(self), self.scale, self.width()
         pen.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.frame(pen)
+        rule = picture("itemsseparator" + PICTURES.get(self.rarity, "white"))
         for y in self.rules:
+            if rule:
+                long, high = rule.width() * s / AS_IN_GAME, rule.height() * s / AS_IN_GAME
+                pen.drawPixmap(QRectF((wide - long) / 2, y - high / 2, long, high), rule, QRectF(rule.rect()))
+                continue
             fade = QLinearGradient(wide * 0.2, 0, wide * 0.8, 0)
             for at, colour in ((0, "#00a87b3e"), (0.5, "#ffb98a48"), (1, "#00a87b3e")):
                 fade.setColorAt(at, QColor(colour))
             pen.fillRect(QRectF(wide * 0.2, y, wide * 0.6, max(1.0, 1.3 * s)), fade)
         body, small = self.letters(16), self.letters(11)
         if game_font():
-            small.setFamily("Segoe UI") if any("~" in plain(tier) for *_, tier, _ in self.placed) else None  # its "~" looks like a minus
-        for y, broken, side, tier, band in self.placed:
+            small.setFamily("Segoe UI") if any("~" in plain(tier) for _, _, _, tier, _, _ in self.placed) else None  # its "~" looks like a minus
+        slanted = self.letters(16)
+        slanted.setItalic(True)
+        for y, broken, side, tier, band, flavour in self.placed:
             high = 20 * s
-            if band:
+            ends = picture("hovermodbgabyss") if band == BANDS["desecrated"] else None
+            if ends:
+                half = min(wide / 2, ends.width() / 2 * s / AS_IN_GAME)
+                for left in (True, False):
+                    pen.drawPixmap(QRectF(0 if left else wide - half, y, half, high * len(broken)), ends,
+                                   QRectF(0 if left else ends.width() / 2, 0, ends.width() / 2, ends.height()))
+            elif band:
                 for left in (True, False):
                     fade = QLinearGradient(0 if left else wide, 0, wide * 0.24 if left else wide * 0.76, 0)
                     strong, none = QColor(band), QColor(band)
@@ -140,7 +179,7 @@ class Plate(QWidget):
                     fade.setColorAt(1, none)
                     pen.fillRect(QRectF(0 if left else wide * 0.76, y, wide * 0.24, high * len(broken)), fade)
             for n, line in enumerate(broken):
-                self.write(pen, body, line, y + n * high, high)
+                self.write(pen, slanted if flavour else body, line, y + n * high, high)
             pen.setFont(small)
             pen.setPen(QColor("#b4b4b4"))
             row = QRectF(6 * s, y, wide - 12 * s, high)
@@ -165,7 +204,33 @@ class Plate(QWidget):
             x += step
 
     def frame(self, pen):
-        """The bar with the name: dark, with a metal edge that is round at the ends and an ornament on each."""
+        """The bar with the name, its ends and the signs on them."""
+        s, wide, high = self.scale, self.width(), self.head
+        art = header(self.rarity, self.runic)
+        if art:
+            pen.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            left, middle, right = art
+            side, step = round(high * left.width() / left.height()), high * middle.width() / middle.height()
+            pen.save()
+            pen.setClipRect(QRectF(side, 0, wide - 2 * side, high))
+            tile = middle.scaledToHeight(high, Qt.TransformationMode.SmoothTransformation) if step >= 1 else middle
+            pen.drawTiledPixmap(QRectF(side, 0, wide - 2 * side, high), tile)
+            pen.restore()
+            pen.drawPixmap(QRectF(0, 0, side, high), left, QRectF(left.rect()))
+            pen.drawPixmap(QRectF(wide - side, 0, side, high), right, QRectF(right.rect()))
+        else:
+            self.drawn_frame(pen)
+        sign = picture(SIGNS.get(self.sign, "-"))
+        if sign:
+            for x in (2 * s, wide - high / 2 - 2 * s):
+                pen.drawPixmap(QRectF(x, high / 4, high / 2, high / 2), sign, QRectF(sign.rect()))
+        colour = RARITY.get(self.rarity, "#e8803a" if self.rarity == "Unique" else TEXT)
+        top = (high - 21 * s * len(self.names)) / 2
+        for n, name in enumerate(self.names):
+            self.write(pen, self.letters(19), [(name, "#f8e392" if self.rarity == "Rare" else colour, False)], top + 21 * n * s, 21 * s)
+
+    def drawn_frame(self, pen):
+        """Without the pictures: dark, with a metal edge that is round at the ends and an ornament on each."""
         s, wide, high = self.scale, self.width(), self.head
         bright, dark = FRAMES.get(self.rarity, ("#c4c4c4", "#565656"))
         metal = QLinearGradient(0, 0, 0, high)
@@ -201,9 +266,6 @@ class Plate(QWidget):
             pen.drawEllipse(QPointF(at(16), middle), 6.5 * s, 6.5 * s)
             pen.setBrush(QColor("#0b0805"))
             pen.drawEllipse(QPointF(at(16), middle), 3.4 * s, 3.4 * s)
-        colour = RARITY.get(self.rarity, TEXT)
-        for n, name in enumerate(self.names):
-            self.write(pen, self.letters(19), [(name, "#f8e392" if self.rarity == "Rare" else colour, False)], (6 + 21 * n) * s, 21 * s)
 
 
 def whole(text):

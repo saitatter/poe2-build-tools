@@ -43,7 +43,15 @@ from poe2.app import card, pages, plate, session, stash as page_module, window a
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
-sys.excepthook = lambda *error: problems.append("".join(traceback.format_exception(*error)))
+
+
+def unseen(*error):
+    """Kept for the last check, and printed at once: a mistake in this file ends it before that check."""
+    problems.append("".join(traceback.format_exception(*error)))
+    print("error in the app:", problems[-1], flush=True)
+
+
+sys.excepthook = unseen
 
 
 def until(condition, seconds=15):
@@ -87,6 +95,20 @@ with tempfile.TemporaryDirectory() as folder:
     check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
     unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
     check("every button says what it does", not unexplained)
+    from unittest import mock
+    from PyQt6.QtGui import QPixmap
+    drawn, shown = plate.Plate(), {"title": "Woe Mitts, Runeforged Bracers", "rarity": "Rare", "class": "Gloves", "ilvl": 60}
+    asked = []
+
+    def found(name):
+        asked.append(name)
+        return None if name == "runicitemsheaderrareleft" else QPixmap(8, 8)
+    with mock.patch.object(plate, "picture", found):
+        check("without a runic frame the one of the rarity is used", len(plate.header("Rare", True)) == 3 and asked[-1] == "itemsheaderrareright")
+    for n, pictures in enumerate((lambda name: None, lambda name: QPixmap(8, 8))):
+        with mock.patch.object(plate, "picture", pictures):
+            drawn.show_item(shown, [("mod", "+5 to Life"), ("desecrated", "+9 to Strength"), ("flavour", "Words")], ("Rare", True, "desecrated"), 1.0, 400)
+            check("the card is drawn %s the pictures of Path of Building" % ("with" if n else "without"), not drawn.grab().isNull() and "Words" in drawn.text())
     check("no letters are joined that the font of the game has no sign for", plate.whole("Suffix of Life") == "Suf\u200cf\u200cix of Life")
     metrics = QFontMetricsF(QFont("Segoe UI"))
     line = plate.spans("Adds 5(4-6) to 9(8-11) \ue000Critical Hit\ue001 Damage", plate.BLUE)
@@ -421,7 +443,6 @@ with tempfile.TemporaryDirectory() as folder:
     again.stash.close_jobs()
     server.close()
 
-print("".join(problems))
 check("nothing failed unseen", not problems)
 print("%d failure(s)" % len(failures))
 sys.stdout.flush()

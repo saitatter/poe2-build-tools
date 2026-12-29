@@ -185,7 +185,7 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         if picture:
             pictures.setdefault(name, {})["%d,%d" % (stash.get("y", 0), stash.get("x", 0))] = os.path.relpath(picture, folder).replace(os.sep, "/")
     os.makedirs(folder, exist_ok=True)
-    affixes.keep(open_path, {text_of(entry, known): affixes.of_listing(entry["item"]) for entry in entries}, partial)
+    affixes.keep(open_path, {text_of(entry, known): entry["item"] for entry in entries}, partial)
     try:
         rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
     except ValueError:

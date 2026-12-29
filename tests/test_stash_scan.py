@@ -253,6 +253,16 @@ with tempfile.TemporaryDirectory() as folder:
     check("properties and requirements are kept as the site sends them", ("values", ("\ue000Physical\ue001 Damage", [["84-160", 1]])) in drawn
           and ("values", ("Lasts 4 Seconds", [])) in drawn and ("values", ("Requires", [["Level 78", 0], ["114 \ue000Dex\ue001", 1]])) in drawn
           and ("fractured", "+30(28-30) to Dexterity") in drawn and ("desecrated", "+9(5-9) to Strength") in drawn)
+    sent = affixes.of_listing(dict(bow, frameTypeId="RunicUnique", mutated=True, flavourText=["One, \r", "two"], grantedSkills=[
+        {"name": "Grants Skill", "values": [["Level 18 [Warmth]", 25]]}]))
+    told = affixes.rows(written, sent, folder)
+    item = public_tabs.parse(written)
+    check("a granted skill and the words of a unique are on the card", ("skill", "Grants Skill: \ue000Level 18 Warmth\ue001") in told
+          and told[-2:] == [("flavour", "One,"), ("flavour", "two")])
+    check("the frame follows the kind of the item, runeforged, and its sign", [
+        affixes.look(item, told, sent), affixes.look(item, drawn, affixes.of_listing(bow)), affixes.look(dict(item, title="X, Runeforged Bow"), [], None),
+        affixes.look(item, [], {"": {"frame": "Relic", "sign": ""}})]
+        == [("Rare", True, "mutated"), ("Rare", False, "desecrated"), ("Rare", True, ""), ("Foil", False, "")])
     data = os.path.join(folder, "pob")
     os.makedirs(os.path.join(data, "Data"))
     line = '["L%d"] = { type = "Prefix", affix = "%s", "+(%d-%d) to maximum Life", statOrder = { 1 }, level = %d, group = "Life", weightKey = { "gloves", "default", }, weightVal = { 1, 0 }, x\n'

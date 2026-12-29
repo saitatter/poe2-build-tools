@@ -235,7 +235,7 @@ class StashPage(QWidget):
         self.views.addWidget(self.rows)
         left.addWidget(self.views, 1)
 
-        self.tiers = 0, {}  # when the file was written, {text of an item: its modifiers as the site described them}
+        self.tiers = 0, {}  # when the file was written, {text of an item: the item as the site sent it}
         self.card = Card(self, (
             (("again", "Search", "again", False, "Asks the trade site for the price of this item again.", self.search_again),
               ("mods", "Compare by", "filter", False, "Choose which modifiers and lowest rolls a similar item must have, then search with those.", self.choose_mods),
@@ -1043,7 +1043,7 @@ class StashPage(QWidget):
         item = kept or self.over
         if item and self.written:
             top = self.bar.parentWidget().height()  # the buttons and the progress stay free
-            self.card.show_at(self.where(item), bool(kept), QRect(0, top, self.width(), self.height() - top), item, self.shown_rows(item), self.zoom())
+            self.card.show_at(self.where(item), bool(kept), QRect(0, top, self.width(), self.height() - top), item, *self.shown_rows(item), self.zoom())
 
     def where(self, item):
         """The place of an item on this page, None when it is not to be seen."""
@@ -1068,12 +1068,15 @@ class StashPage(QWidget):
         return max(1.0, min(1.6, self.height() / 850))
 
     def shown_rows(self, item):
-        """What is written on the item, with the tiers and ranges of its modifiers."""
+        """What is written on the item, with the tiers and ranges of its modifiers, and how its frame looks."""
         file = affixes.file_of(self.base)
         changed = os.path.getmtime(file) if os.path.exists(file) else 0
         if changed != self.tiers[0]:
             self.tiers = changed, Market._load(file)
-        return affixes.rows(item["text"], self.tiers[1].get(bare(item["text"])))
+        sent = self.tiers[1].get(bare(item["text"]))
+        known = affixes.of_listing(sent) if sent else None
+        rows = affixes.rows(item["text"], known)
+        return rows, affixes.look(item, rows, known)
 
     def possible(self, item):
         """{tool: whether it can be used on this item now}"""
