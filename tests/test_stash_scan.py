@@ -282,7 +282,7 @@ with tempfile.TemporaryDirectory() as folder:
     class Site:
         league, calls, asked = "Test", [], []
 
-        def _get(self, url, payload=None, policy=None):
+        def get(self, url, payload=None, policy=None):
             self.calls.append(policy)
             self.asked.append(payload)
             return {"total": 1, "result": ["a"], "id": "q"} if policy == "search" else {"result": [entry]}
@@ -293,7 +293,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("items without a price are asked for too", site.asked[0]["query"]["filters"]["trade_filters"]["filters"]["sale_type"] == {"option": "any"})
     class Big(Site):
         """120 listings, two of each of the levels 1 to 60; a search names 50 at most."""
-        def _get(self, url, payload=None, policy=None):
+        def get(self, url, payload=None, policy=None):
             if policy == "fetch":
                 return {"result": [{"id": i} for i in url.split("/fetch/")[1].split("?")[0].split(",")]}
             levels = payload["query"]["filters"].get("type_filters", {}).get("filters", {}).get("ilvl", {"min": 0, "max": 100})
@@ -304,12 +304,12 @@ with tempfile.TemporaryDirectory() as folder:
     found, total = public_tabs.listings(Big(), "Me#1")
     check("more listings than one search names are all read", total == 120 and sorted(int(e["id"]) for e in found) == list(range(120)))
     shop = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
-    shop.divine, shop._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+    shop.divine, shop.rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
 
     class Pages(Big):
-        def _get(self, url, payload=None, policy=None):
+        def get(self, url, payload=None, policy=None):
             self.calls.append(url)
-            return super()._get(url, payload, policy)
+            return super().get(url, payload, policy)
 
     seen = {str(n): [1000 + n, None] for n in range(100)}
     pages, answers = Pages(), []
@@ -385,24 +385,24 @@ class Refusing:
     def divine(self):
         return 300.0
 
-    def _rate(self, currency):
+    def rate(self, currency):
         return 1.0
 
-    def _load(self, path):
-        return {}
 
-    def _save(self, path, data):
-        if path == triage.DETAILS:
-            self.seen.append([i["state"] for i in data["items"]])
+class Watched:
+    """The database, with nothing in it: only what the details say is noted."""
+    load = staticmethod(lambda path: {})
+    save = staticmethod(lambda path, data: path == triage.DETAILS and market.seen.append([i["state"] for i in data["items"]]))
 
 
 events, market = [], Refusing()
+kept_store, triage.store = triage.store, Watched
 kept_sleep = triage.time.sleep
 sales.FILE, history.FILE = (os.path.join(kept_data.name, name) for name in ("no sales", "no history"))
 triage.time.sleep = lambda seconds: None
 report_file, triage.REPORT = triage.REPORT, os.path.join(tempfile.gettempdir(), "triage_test_report.md")
 triage.triage([RING, RING.replace("Dire", "Other")], market=market, progress=events.append)
-triage.time.sleep = kept_sleep
+triage.time.sleep, triage.store = kept_sleep, kept_store
 events_of_two = list(events)
 with tempfile.TemporaryDirectory() as folder:  # a sale marked while a tab is priced
     kept_file, sales.FILE = sales.FILE, os.path.join(folder, "sales.json")
@@ -416,7 +416,7 @@ with tempfile.TemporaryDirectory() as folder:  # a sale marked while a tab is pr
             book().mark(RING, "sold", "2 chaos", 30.0)
             return Refusing.gear(self, item)
 
-        _load, _save, league = staticmethod(store.load), staticmethod(store.save), jobs.LocalMarket(rates).league
+        league = jobs.LocalMarket(rates).league
 
     kept_details, triage.DETAILS = triage.DETAILS, os.path.join(folder, "details.json")
     triage.triage([RING.replace("Dire", "Other") + "\n--------\nNote: ~price 5 exalted"], market=Selling(), progress=events.append)
@@ -547,16 +547,12 @@ with tempfile.TemporaryDirectory() as folder:
         def divine(self):
             return 300.0
 
-        def _get(self, *_, **__):
+        def get(self, *_, **__):
             raise market_module.MarketError("a test sends nothing")
-
-        def _save(self, path, data):
-            if path.startswith(folder):
-                store.save(path, data)
 
         def gear(self, item):
             self.asked.append(item["title"])
-            waiting.append([(i["title"], i["state"], i["likely"], i["worth"]) for i in self._load(triage.DETAILS)["items"]])
+            waiting.append([(i["title"], i["state"], i["likely"], i["worth"]) for i in store.load(triage.DETAILS)["items"]])
             return {"matches": 9, "how": "x", "low": 1.0, "typical": 1.0}
 
     saves, waiting = (triage.DETAILS, triage.REPORT, history.FILE, sales.FILE), []

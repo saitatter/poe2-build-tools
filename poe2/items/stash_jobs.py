@@ -2,7 +2,7 @@
 
 Every job is one of the command line programs in a process of its own, so nothing here needs an AI agent.
 """
-import json, os, queue, subprocess, threading, time
+import contextlib, json, os, queue, subprocess, threading, time
 
 from poe2.core import config, pob_engine, program, store
 from poe2.items.items import parse
@@ -187,10 +187,8 @@ class Board:
         self.state.update(news, beat=time.time())
         if self.state["beat"] - self.written >= 1 or not self.state["running"]:
             self.written = self.state["beat"]
-            try:
+            with contextlib.suppress(OSError):  # it is only told; the next sign comes in a second
                 store.save(BOARD, self.state)
-            except OSError:
-                pass  # it is only told; the next sign comes in a second
 
     def end(self, failed, says):
         self.post(running=False, failed=failed, says=says)
@@ -427,7 +425,7 @@ class LocalMarket(Market):
         super().__init__(settings().get("league") or config.LEAGUE)
         self.rates = rates
 
-    def _rate(self, currency):
+    def rate(self, currency):
         return 1.0 if currency == "exalted" else self.rates.get(currency)
 
 

@@ -251,7 +251,7 @@ class Plate(QWidget):
         pen.drawPath(inner)
         middle = high / 2
         for side in (1, -1):
-            at = lambda x: x * s if side == 1 else wide - x * s
+            at = lambda x, side=side: x * s if side == 1 else wide - x * s
             gem = QLinearGradient(0, middle - 9 * s, 0, middle + 9 * s)
             gem.setColorAt(0, QColor(bright).lighter(115))
             gem.setColorAt(1, QColor(dark))
@@ -284,12 +284,12 @@ def wrap(line, metrics, wide):
             else:
                 word.append((piece, colour, linked))
     out, long = [[]], 0.0
-    for word in filter(None, words + [word]):
-        step = metrics.horizontalAdvance(whole(plain(word)))
-        blank = plain(word).isspace()
+    for piece in filter(None, words + [word]):
+        step = metrics.horizontalAdvance(whole(plain(piece)))
+        blank = plain(piece).isspace()
         if long + step > wide and not blank and out[-1]:
             out, long = out + [[]], 0.0
         if out[-1] or not blank:
-            out[-1] += word
+            out[-1] += piece
             long += step
     return [some[:-1] if some and some[-1][0].isspace() else some for some in out]

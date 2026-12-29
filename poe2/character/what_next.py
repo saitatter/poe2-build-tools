@@ -114,7 +114,7 @@ def listed(name, budget, now=None, xml=None):
     """The upgrades of the last searches for this build that the budget allows. xml: the build, to leave out what was measured
     against an item that is no longer in it."""
     found = []
-    for slot, kept in store.load(pages.ROWS).items():
+    for kept in store.load(pages.ROWS).values():
         if (now or time.time()) - kept["time"] > FOUND_FOR or name not in (kept["build"], "working"):
             continue
         for row in kept["rows"]:
@@ -211,7 +211,7 @@ def value(engine, name, market, budget=None, conditions="", sometimes="", uptime
     try:
         known = market.ninja()
     except MarketError as error:
-        raise ValueError("no prices, so nothing can be compared: %s" % error)
+        raise ValueError("no prices, so nothing can be compared: %s" % error) from error
     found = parts(path, known, budget, asked)
     rows, crafts = [r for r in found if not r["kind"].startswith("craft")], [r for r in found if r["kind"].startswith("craft")]
     xml = builds.load(path)

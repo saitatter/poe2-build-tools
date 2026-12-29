@@ -131,7 +131,7 @@ def first_price(market, asked):
         values = []
         for entry in found.values():
             price = entry["listing"].get("price")
-            rate = price and market._rate(price["currency"])
+            rate = price and market.rate(price["currency"])
             if rate:
                 values.append(price["amount"] * rate)
         if len(values) >= 3:
@@ -187,7 +187,7 @@ def value(market, text):
         rows = []
         for entry in found.values():
             price = entry["listing"].get("price")
-            rate = price and market._rate(price["currency"])
+            rate = price and market.rate(price["currency"])
             if rate:
                 rows.append((price["amount"] * rate, "%g %s" % (price["amount"], price["currency"]),
                              "; ".join(m for f in ("fracturedMods", "explicitMods", "desecratedMods") for m in mods(entry["item"], f))))

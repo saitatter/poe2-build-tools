@@ -5,7 +5,7 @@ circle on empty ground marks the place itself. Right click an icon: no blast may
 The same click again takes a mark away. Shift + click: where the detonator is. Mouse wheel: zoom, middle button: move.
 The sliders make the lines, the numbers and the frames see-through; holding the space bar hides them all.
 """
-import hashlib, os, queue, threading
+import contextlib, hashlib, os, queue, threading
 from concurrent.futures import ProcessPoolExecutor
 
 from PIL import Image, ImageGrab
@@ -446,9 +446,7 @@ class ExpeditionPage(QWidget):
         self.loaded += 1
         self.clock.stop()
         if self.shown != dict(SHOWN) or store.exists(VIEW):
-            try:
+            with contextlib.suppress(OSError):  # only the sliders
                 store.save(VIEW, self.shown)
-            except OSError:
-                pass  # only the sliders
         if self.pool:
             self.pool.shutdown()  # without waiting, Python 3.8 can hang when the program ends

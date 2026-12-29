@@ -41,7 +41,7 @@ def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), m
         item, price = entry["item"], entry["listing"].get("price")
         if not price:
             continue
-        rate = market._rate(price["currency"])
+        rate = market.rate(price["currency"])
         properties = ["%s %s" % (clean(p["name"]), " ".join(str(v[0]) for v in p.get("values", []))) for p in item.get("properties", [])]
         lines.append("== %g %s%s | item level %s | %s" % (
             price["amount"], price["currency"], " (~%.0f ex)" % (price["amount"] * rate) if rate else "", item.get("ilvl"),

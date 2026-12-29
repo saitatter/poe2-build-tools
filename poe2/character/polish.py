@@ -19,7 +19,7 @@ def _download():
         with urllib.request.urlopen(request, timeout=30) as response:
             costs = forge_costs(response.read().decode("utf-8", "replace"))
     except OSError as error:
-        raise MarketError("no Verisium costs from poe2db.tw: %s" % error)
+        raise MarketError("no Verisium costs from poe2db.tw: %s" % error) from error
     if not costs:  # an empty answer must not be kept for a week
         raise MarketError("the Verisium page of poe2db.tw has changed")
     return costs
@@ -35,7 +35,7 @@ def forge_costs(page):
 
 def verisium(market):
     try:
-        return market._cached("runeforging costs", 24 * 7, _download)
+        return market.cached("runeforging costs", 24 * 7, _download)
     except MarketError:
         return {}
 
@@ -66,11 +66,14 @@ def rank(engine, xml, known, conditions="", costs=None):
         new = combined([lines[at] for lines in found], len(line) - size)
         dps, ehp, score = gains(new, old)
         kind = line[0]
-        name, step = {
-            "gem": lambda: ("%s to level %s" % (line[2], line[5]), ("level", line[2], line[5])),
-            "quality": lambda: ("%s to 20%% quality" % line[2], ("gear quality", line[1], "")),
-            "runeforge": lambda: (line[3], ("runeforge", line[1], line[4])),
-            "catalyst": lambda: ("%s Catalysts on %s" % (line[4], line[2]), ("catalyst", line[1], line[4]))}[kind]()
+        if kind == "gem":
+            name, step = "%s to level %s" % (line[2], line[5]), ("level", line[2], line[5])
+        elif kind == "quality":
+            name, step = "%s to 20%% quality" % line[2], ("gear quality", line[1], "")
+        elif kind == "runeforge":
+            name, step = line[3], ("runeforge", line[1], line[4])
+        else:
+            name, step = "%s Catalysts on %s" % (line[4], line[2]), ("catalyst", line[1], line[4])
         price, how = _price(line, known, costs or {})
         rows.append({"kind": kind, "name": name, "place": "%s %s" % (kind, line[2] if kind == "gem" else line[1]), "score": score,
                      "damage": sum(dps) / len(dps), "ehp": ehp, "price": price, "how": how if kind == "gem" else "%s: %s" % (line[1], how),

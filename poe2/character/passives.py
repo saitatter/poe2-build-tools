@@ -110,7 +110,7 @@ def pairs(tree, most=90):
                     found.append((estimate, new, removed, ids))
     found.sort(key=lambda f: (-f[0], f[1]["name"], len(f[3])))
     kept, seen = [], {}
-    for estimate, new, removed, ids in found:
+    for _, new, removed, ids in found:
         # a few ways to pay for each passive; those that cost spirit or attributes must not crowd out the ones that fit
         way = new["name"], all(map(tree.allowed, removed))
         if seen.get(way, 0) < 3:

@@ -140,7 +140,7 @@ class Refusing(FakeMarket):
     def __init__(self, patience, wait):
         self.patience, self.wait, self.sent = patience, wait, 0
 
-    def _get(self, url, body=None, policy=None):
+    def get(self, url, body=None, policy=None):
         self.sent += 1
         if self.sent == 2:
             raise RateLimited("trade site rate limit", self.wait)
@@ -188,14 +188,11 @@ fu.collect, kept_collect = (lambda *a: (_ for _ in ()).throw(fu.Unusable("no ski
 fu.search, kept_search = (lambda market, asked, log, failed, most: {"a": sold}), fu.search
 
 
-class Shop(FakeMarket):
-    _save = staticmethod(lambda path, data: None)
-
-
+kept_store, fu.store = fu.store, type("Nowhere", (), {"load": staticmethod(lambda path: {}), "save": staticmethod(lambda path, data: None)})
 kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
-text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=Shop())
+text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=FakeMarket())
 check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
-fu.collect, fu.search, fu.item_link = kept_collect, kept_search, kept_link
+fu.collect, fu.search, fu.item_link, fu.store = kept_collect, kept_search, kept_link, kept_store
 
 
 check("a quiver or jewel is not asked to repair a resistance", [fu.resists(k) for k in ("quiver", "jewel", "ring", "boots")] == [False, False, True, True])

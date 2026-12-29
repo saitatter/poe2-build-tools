@@ -95,7 +95,7 @@ def listings(market, account, say=lambda event: None, seen=None, got=lambda entr
                  "filters": {"trade_filters": {"filters": {"account": {"input": account}, "sale_type": {"option": "any"}}}}}
         if levels:
             query["filters"]["type_filters"] = {"filters": {"ilvl": {"min": levels[0], "max": levels[1]}}}
-        result = patient(lambda: market._get(url, {"query": query, "sort": {order[0]: order[1]}}, policy="search"))
+        result = patient(lambda: market.get(url, {"query": query, "sort": {order[0]: order[1]}}, policy="search"))
         ids.update(dict.fromkeys(result.get("result", [])))
         last = result.get("id") or last
         say({"phase": "listing", "done": len(ids), "total": max(total, result.get("total", 0))})
@@ -125,7 +125,7 @@ def listings(market, account, say=lambda event: None, seen=None, got=lambda entr
     for start in range(0, len(wanted), PAGE):
         say({"phase": "public", "done": len(found), "total": len(wanted)})
         asked = wanted[start:start + PAGE]
-        page = patient(lambda: market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(asked), last), policy="fetch"))
+        page = patient(lambda asked=asked: market.get("%s/fetch/%s?query=%s" % (TRADE, ",".join(asked), last), policy="fetch"))
         for name, entry in zip(asked, page["result"]):  # in the order asked; null for one that is gone by now
             if entry:
                 found[name] = entry
@@ -187,7 +187,7 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
     os.makedirs(folder, exist_ok=True)
     affixes.keep(open_path, {text_of(entry, known): entry["item"] for entry in entries}, partial)
     try:
-        rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
+        rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
     except MarketError:
         rates = {}
     same = stash_tab.same_item

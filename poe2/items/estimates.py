@@ -57,7 +57,7 @@ def ask(texts, seconds=120):
         done = subprocess.run([program(), "-I", WORKER, SOURCE, MODELS], input=json.dumps(texts).encode("utf-8"), stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=seconds, env=own, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise EstimateError(str(error))
+        raise EstimateError(str(error)) from error
     answers = [line for line in done.stdout.decode("utf-8", "replace").splitlines() if line.startswith("RESULT ")]
     if done.returncode or not answers:
         raise EstimateError((done.stderr.decode("utf-8", "replace").strip().splitlines() or ["no answer"])[-1])
@@ -85,7 +85,7 @@ def _download(url):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "poe2-price-helper"}), timeout=60) as reply:
             return reply.read()
     except OSError as error:  # HTTPError is one too
-        raise EstimateError("cannot download %s: %s" % (url, error))
+        raise EstimateError("cannot download %s: %s" % (url, error)) from error
 
 
 def _python():

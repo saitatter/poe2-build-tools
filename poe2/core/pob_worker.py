@@ -25,9 +25,9 @@ class Worker:
             pickle.dump((script, xml, args), self.process.stdin)
             self.process.stdin.flush()
             fine, text = pickle.load(self.process.stdout)
-        except (OSError, EOFError, pickle.UnpicklingError):
+        except (OSError, EOFError, pickle.UnpicklingError) as error:
             self.rest()
-            raise PobError("Path of Building ended while it worked on " + script)
+            raise PobError("Path of Building ended while it worked on " + script) from error
         if not fine:
             raise PobError(text)
         return text

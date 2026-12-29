@@ -102,7 +102,7 @@ def price_lines(items, slots, worn, market):
     lines, total = [], 0
     for (label, _, _, entry), slot in zip(items, slots):
         price = entry and entry["listing"].get("price")
-        rate = price and market and market._rate(price["currency"])
+        rate = price and market and market.rate(price["currency"])
         total += price["amount"] * rate if rate else 0
         lines.append("  %-12s %s, instead of %s%s" % (slot, label, worn[slot],
                                                       " | %g %s" % (price["amount"], price["currency"]) if price else ""))

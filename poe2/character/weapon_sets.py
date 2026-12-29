@@ -55,9 +55,9 @@ def weapons(engine, xml, market, budget):
         if not kind.slots.startswith("Weapon") or not store.exists(saved_file(name)):
             continue
         priced = []
-        for entry in (market._load(saved_file(name)).get("listings") or {}).values():
+        for entry in (store.load(saved_file(name)).get("listings") or {}).values():
             price = entry["listing"].get("price")
-            rate = price and market._rate(price["currency"])
+            rate = price and market.rate(price["currency"])
             if rate and price["amount"] * rate <= budget:
                 priced.append((price["amount"] * rate, entry))
         if not priced:

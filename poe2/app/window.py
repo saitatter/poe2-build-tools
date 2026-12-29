@@ -4,7 +4,7 @@ Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings
 FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed, and nothing is sent
 to the game: the program reads what you copied and where your mouse is. A second start brings the open window to the front.
 """
-import argparse, getpass, json, os, sys, time, traceback, zlib
+import argparse, contextlib, getpass, json, os, sys, time, traceback, zlib
 
 from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPalette
@@ -161,12 +161,10 @@ class Window(QMainWindow):
     def failed(self, kind, error, trace):
         """Without a console an error would not be seen anywhere."""
         text = "".join(traceback.format_exception(kind, error, trace))
-        try:
+        with contextlib.suppress(OSError):
             os.makedirs(os.path.dirname(LOG), exist_ok=True)
             with open(LOG, "a", encoding="utf-8") as f:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S\n") + text + "\n")
-        except OSError:
-            pass
         self.statusBar().showMessage("Something went wrong: %s: %s   (details in data/app.log)" % (kind.__name__, error), 20000)
 
     # -- opening and closing
@@ -185,11 +183,9 @@ class Window(QMainWindow):
 
     def closeEvent(self, event):
         place = self.normalGeometry() if self.isMaximized() else self.geometry()
-        try:
+        with contextlib.suppress(OSError):  # else it opens in the usual place
             stash_jobs.remember(window=[place.x(), place.y(), place.width(), place.height()], whole=self.isMaximized(), narrow=self.narrow,
                                 tab=self.stash.tab, list=self.stash.listing)
-        except OSError:
-            pass  # it opens in the usual place
         self.hide()  # what still has to end may take a moment
         self.stash.close_jobs()
         self.pages["sales"].session.close()

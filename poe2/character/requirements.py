@@ -105,7 +105,7 @@ def report(facts, known, market, level):
             lines.append("Ways to get %d %s:" % (need - have, FULL[attribute]))
             if not ways:
                 lines.append("  none with two runes and spare passives: a ring, amulet or armour with %s is needed" % FULL[attribute])
-            for count, runes, given in ways:
+            for _, runes, given in ways:
                 parts, dps, ehp = [], 0.0, 0.0
                 for rune in runes:
                     price = known.get(rune["new"].lower())

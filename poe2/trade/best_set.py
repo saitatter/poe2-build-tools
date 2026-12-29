@@ -28,7 +28,7 @@ def saved_listings(market, names, hours, now=None):
     """({kind: [entry]}, notes) of the searches that are recent enough and for this league."""
     found, notes, now = {}, [], now or time.time()
     for name in names:
-        saved = market._load(saved_file(name))
+        saved = store.load(saved_file(name))
         listings = list((saved.get("listings") or {}).values())
         if not listings or saved.get("league") != market.league:
             notes.append("%s: no saved search" % name)
@@ -50,7 +50,7 @@ def candidates(engine, xml, market, listings, budget):
         owners, own, mine = [], [], worn_runes(xml, name)
         for entry in entries:
             price = entry["listing"].get("price")
-            rate = price and market._rate(price["currency"])
+            rate = price and market.rate(price["currency"])
             if rate and price["amount"] * rate <= budget and not drawbacks(entry["item"]):
                 for runes, text in variants(entry["item"], name, mine):
                     owners.append((entry, price["amount"] * rate, runes))

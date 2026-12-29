@@ -424,15 +424,6 @@ check("damage first ignores a purely defensive step", [what_next.choose(tank, 0,
 class FakeMarket:
     league = "L"
 
-    def __init__(self):
-        self.saved = {}
-
-    def _load(self, path):
-        return self.saved
-
-    def _save(self, path, data):
-        self.saved = data
-
     def divine(self):
         return 300.0
 
@@ -574,7 +565,7 @@ class BaseMarket(FakeMarket):
     def ninja(self):
         return known
 
-    def _rate(self, currency):
+    def rate(self, currency):
         return {"exalted": 1.0, "chaos": 16.0, "divine": 300.0}.get(currency)
 
 

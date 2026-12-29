@@ -5,9 +5,9 @@ Usage: python -m poe2.items.triage [ITEMS_FILE] [--build NAME] [--min-sell EXALT
 Default items file: the newer of data/stash_items.txt (collect_items.py) and data/stash_raw.txt.
 The report is also saved to data/triage_report.md.
 """
-import argparse, json, os, re, sys, time
+import argparse, contextlib, json, os, re, sys, time
 
-from poe2.core import builds, cli, config
+from poe2.core import builds, cli, config, store
 from poe2.items import estimates
 from poe2.items.items import bare, parse, read_items
 from poe2.crafting import sell_plan
@@ -88,7 +88,7 @@ def promise(market, book, history, item, looks=None):
     found = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
     try:
         if found:  # the user thought about this price
-            guesses.append(float(found.group(1)) * (market._rate(found.group(2)) or 0))
+            guesses.append(float(found.group(1)) * (market.rate(found.group(2)) or 0))
         if item["rarity"] == "Unique":
             guesses.append((market.unique(item) or {}).get("typical") or 0)
         guesses.append(combos.promise(book, item))
@@ -221,7 +221,7 @@ def detail(market, book, item, verdict, why, craft, sells_at):
                      hits=[{"chance": chance, "name": combo.name, "needs": combos.words(combo)} for combo, chance in plan.finds])
     listed = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
     try:
-        rate = market._rate(listed.group(2)) if listed and market else None
+        rate = market.rate(listed.group(2)) if listed and market else None
     except MarketError:
         rate = None
     near = book and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
@@ -258,7 +258,7 @@ class Run:
         self.crafting = plan_cost is not None and engine and prices
         self.rows, self.details = {}, {}  # of the items that are done: (verdict, key to sort by, title, why, worth, state, craft first), what the app shows
         self.files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
-        self.old = {bare(d["text"]): d for path in dict.fromkeys(self.files) for d in (market._load(path).get("items", []) if save and prices else [])}
+        self.old = {bare(d["text"]): d for path in dict.fromkeys(self.files) for d in (store.load(path).get("items", []) if save and prices else [])}
 
     # -- the order
     def choose(self, reuse=True, max_searched=None):
@@ -297,7 +297,7 @@ class Run:
             return
         market, rows = self.market, self.rows
         try:
-            rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
+            rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
         except MarketError:
             rates = {}
         listed, left = {path: [] for path in (only or self.files)}, dict.fromkeys(self.files, 0)
@@ -312,7 +312,7 @@ class Run:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
             listed[file].append(dict(entry, state=state, likely="cheap" if n in self.likely and state != "done" else None))
         for path, entries in listed.items():
-            market._save(path, {"time": time.time(), "rates": rates, "problem": self.problem, "aged": getattr(market, "aged", None), "left": left[path], "items": entries})
+            store.save(path, {"time": time.time(), "rates": rates, "problem": self.problem, "aged": getattr(market, "aged", None), "left": left[path], "items": entries})
 
     # -- the work
     def work(self):
@@ -329,10 +329,8 @@ class Run:
         if self.progress:
             self.progress({"phase": "done", "done": len(self.items), "total": len(self.items)})
         if self.ledger and self.save:
-            try:
+            with contextlib.suppress(MarketError):  # no exchange rate now
                 sales.Ledger(self.market).record(self.items)  # read again: sales marked while this ran are not in the old one
-            except MarketError:
-                pass  # no exchange rate now
         if self.items:
             self.write()
 

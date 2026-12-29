@@ -26,7 +26,7 @@ def in_exalted(market, text):
     if not found:
         return None
     amount, parts, currency = found.groups()
-    rate = market._rate(SHORT.get(currency.strip(), currency.strip()))
+    rate = market.rate(SHORT.get(currency.strip(), currency.strip()))
     return float(amount) / float(parts or 1) * rate if rate and float(parts or 1) else None
 
 

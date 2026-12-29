@@ -4,7 +4,9 @@ Read-only: nothing here buys, lists or sends messages.
 
 | Module | MCP tool | What it does |
 |---|---|---|
-| `market.py` | `prices` | requests, rate limits, poe.ninja prices, trade site modifier ids |
+| `site.py` | | requests to the trade site: rate limits shared by all programs, saved answers |
+| `rates.py` | `prices` | what currency and uniques cost, from poe.ninja and the exchange |
+| `market.py` | | searches for similar gear, trade site modifier ids. A `Market` can also do what the two above do |
 | `listings.py` | | runs searches, makes links, turns a listing into text PoB can read |
 | `find_upgrades.py` | `find_upgrades` | searches one kind of item or base and equips every listing in PoB; tries rings in pairs |
 | `finish.py` | | listings and the worn item in their final form for `find_upgrades`: quality, catalysts, runes, instilled notable, runeforging |

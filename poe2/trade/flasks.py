@@ -1,6 +1,7 @@
 """Flasks and charms for find_upgrades. PoB's DPS does not include them, so nothing is ranked: they are compared by what PoB reads
 from them (amount recovered, duration, charges and charges per use)."""
 
+from poe2.core import store
 from poe2.core.measure import text_file
 from poe2.trade.listings import item_link, mods, quality, search, summary
 from poe2.trade.kinds import KINDS
@@ -67,7 +68,7 @@ def report(engine, xml, market, kind, budgets, level, options, raw, replay=False
         write = staticmethod(lambda text: text.strip() and lines.append(text.strip()))
         flush = staticmethod(lambda: None)
     if replay:
-        groups = market._load(raw).get("groups")
+        groups = store.load(raw).get("groups")
         if not groups:
             raise ValueError("no saved listings for " + kind)
     else:
@@ -82,7 +83,7 @@ def report(engine, xml, market, kind, budgets, level, options, raw, replay=False
         entries = {e["id"]: e for _, found in groups for e in found}
         if not entries:
             raise MarketError("\n".join(lines + ["no listings"]))
-        market._save(raw, {"groups": groups, "listings": entries})
+        store.save(raw, {"groups": groups, "listings": entries})
     values, mana = {}, kind == "mana flask"
     if kind != "charm":
         with text_file([flask_text(e["item"]) for _, found in groups for e in found]) as path:

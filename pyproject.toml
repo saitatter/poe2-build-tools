@@ -7,7 +7,11 @@ license = "AGPL-3.0-only"
 requires-python = ">=3.8"
 
 [tool.ruff.lint]
+extend-select = ["B", "SIM"]
 ignore = ["E401", "E402", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"t*/*.py" = ["SIM115"]  # short scripts
 
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]

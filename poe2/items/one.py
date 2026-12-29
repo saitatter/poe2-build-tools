@@ -57,8 +57,8 @@ def link(market, item, chosen=None):
 def search(market, item, chosen):
     """What the cheapest listings with the chosen modifiers ask."""
     wanted, how = query(market, item, chosen)
-    result = market._search(wanted)
-    values = market._prices(result)
+    result = market.search(wanted)
+    values = market.prices(result)
     if not values:
         return {"matches": 0, "how": how, "at": time.time()}
     return {"matches": result.get("total", len(values)), "how": how, "low": values[min(1, len(values) - 1)],
@@ -92,7 +92,7 @@ def price(market, text, min_sell, chosen=None):
 def keep(market, path, entry):
     """Writes the new price over that of the same item in the file of a tab."""
     try:
-        rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
+        rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
     except MarketError:
         rates = None  # it may ask the site, so not inside the transaction
     with store.transaction(path):

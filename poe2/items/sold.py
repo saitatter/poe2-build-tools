@@ -9,7 +9,7 @@ from poe2.core import store
 from poe2.items import public_tabs, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
 from poe2.trade import sales
-from poe2.trade.market import SITE
+from poe2.trade.site import SITE
 
 APART = 20 * 60    # seconds between two readings that count, and after the import: the history may be late
 READINGS = 2       # without a sale before an item that left the public tabs counts as taken back
@@ -39,7 +39,7 @@ def record(base, rates, answer, known=None, now=None):
     digest = (store.entry(SITE, "ninja " + league) or {}).get("value") or {}
     have = {row.get("sale") for row in ledger.rows}
     there, worth = {}, {}  # what lies in the tabs, and what it was found to be worth
-    for name, (path, prices) in stash_jobs.tabs(base).items():
+    for path, prices in stash_jobs.tabs(base).values():
         for row in stash_tab.read_scan(path) if os.path.exists(path) else []:
             there.setdefault(stash_tab.same_item(parse(row[4])), []).append((path, row[:2], row[4]))
         for item in store.load(prices or triage.DETAILS).get("items", []):

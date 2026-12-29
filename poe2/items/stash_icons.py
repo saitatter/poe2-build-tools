@@ -3,7 +3,7 @@
 They belong to Grinding Gear Games, so they are not part of this project: the first time the window is opened they are fetched from
 the address the trade site itself gives, and kept in data/icons.
 """
-import hashlib, os, threading, urllib.request
+import contextlib, hashlib, os, threading, urllib.request
 
 from poe2.core import config
 from poe2.trade.market import TRADE, Market, MarketError
@@ -50,7 +50,7 @@ def fetch(folder=FOLDER, market=None):
     if not wanted:
         return
     os.makedirs(folder, exist_ok=True)
-    for group in (market or Market())._get(TRADE + "/data/static", policy="data")["result"]:
+    for group in (market or Market()).get(TRADE + "/data/static", policy="data")["result"]:
         for entry in group["entries"]:
             if entry.get("id") in wanted and str(entry.get("image", "")).startswith("/"):
                 data = download(IMAGES + entry["image"])
@@ -62,10 +62,8 @@ def fetch(folder=FOLDER, market=None):
 def fetch_later(folder=FOLDER):
     """fetch() beside the window; without the pictures the prices keep their words."""
     def run():
-        try:
+        with contextlib.suppress(MarketError, OSError, ValueError, KeyError):
             fetch(folder)
-        except (MarketError, OSError, ValueError, KeyError):
-            pass
     if missing(folder):
         threading.Thread(target=run, daemon=True).start()
 

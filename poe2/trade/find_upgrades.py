@@ -17,7 +17,7 @@ Read-only: it only searches; buying is up to the player. Raw listings are kept i
 import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
 
-from poe2.core import builds, config, pob_engine
+from poe2.core import builds, config, pob_engine, store
 from poe2.trade import finish, flasks, report, uniques
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
 from poe2.trade.listings import drawbacks, item_link, mods, pob_text, query_link, search, summary
@@ -249,7 +249,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     """(listings, link to the weighted search) for the slot: saved ones if they answer the same question and are recent, or a new search."""
     raw = saved_file(name, options)
     options = {k: v for k, v in (options or {}).items() if v}
-    saved = market._load(raw)
+    saved = store.load(raw)
     age = (time.time() - saved.get("time", 0)) / 60
     same = saved.get("level") == level and saved.get("budgets") == budgets and saved.get("league") == market.league
     same = same and saved.get("options", {}) == options
@@ -305,7 +305,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
     # an unfinished search is kept for --replay but not reused as if it were complete
-    market._save(raw, {"time": 0 if failed else time.time(), "level": level, "budgets": budgets,
+    store.save(raw, {"time": 0 if failed else time.time(), "level": level, "budgets": budgets,
                        "league": market.league, "options": options, "weighted": link or None, "listings": listings})
     return listings, link or None
 
@@ -338,7 +338,7 @@ def best_pairs(engine, xml, name, results, owners, texts, budgets):
     One may bring back what the other loses, which no list of single items shows."""
     slots = KINDS[name].slots.split(",")
     old, promise = results[0, slots[0]], {}
-    for (index, slot), new in results.items():
+    for (index, _), new in results.items():
         if index:
             lost = sum(max(0, old[r] - new[r]) for r in ("fire", "cold", "lightning"))
             promise[index] = max(promise.get(index, -1e9), gains(new, old)[2] - 0.2 * lost)
@@ -375,7 +375,7 @@ def unranked(market, name, budgets, level, options, why):
     listings = search(market, asked, Log, failed, most=10)
     if not listings:
         raise MarketError("\n".join(lines + ["no listings"]))
-    market._save(saved_file(name, options), {"time": 0, "listings": listings})
+    store.save(saved_file(name, options), {"time": 0, "listings": listings})
     for entry in listings.values():
         if entry["listing"].get("price"):
             lines += [summary(entry), "      " + item_link(market, entry)]
@@ -396,8 +396,8 @@ def final_form(engine, xml, market, name, results, owners, budget):
         return ["\nThe final form of the items could not be compared: %s" % error]
 
 
-def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
-    """(report, [(price, score, slot, item name)] of the results shown that break nothing)."""
+def wanted_kind(engine, xml, name, options):
+    """(kind of item, options with the base): what is asked for by a slot, by a base, or by both."""
     if options and options.get("base"):
         kind, base = resolve(engine, xml, config.SKILLS[0], options["base"])
         if name and name != kind and resolve(engine, xml, config.SKILLS[0], name)[0] != kind:
@@ -408,28 +408,28 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
         if not name:
             raise ValueError("give a slot or a base")
         options = dict(options or {}, **({"base": base} if base else {}))
-    if options and (options.get("min_es") or options.get("min_ev")) and name not in ARMOUR:
+    if (options.get("min_es") or options.get("min_ev")) and name not in ARMOUR:
         raise ValueError("energy shield and evasion can only be asked for on armour")
-    market = market or Market()
-    budgets = sorted(budgets or config.BUDGETS)
-    level = level or int(ET.fromstring(xml).find("Build").get("level"))
-    if name in FLASKS:
-        return flasks.report(engine, xml, market, name, budgets, level, options, saved_file(name, options), replay), []
-    lines = []
-    try:
-        listings, weighted = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
-    except Unusable as error:
-        return unranked(market, name, budgets, level, options, error), []
+    return name, options
+
+
+def to_measure(xml, name, listings, market):
+    """([(listing, price, runes)], [item text], listings with a price): each listing as it is, and with runes in its sockets."""
     owners, texts, checked, mine = [], [], 0, worn_runes(xml, name)
     for entry in listings.values():
         price = entry["listing"].get("price")
-        rate = price and market._rate(price["currency"])
+        rate = price and market.rate(price["currency"])
         if rate:
             checked += 1
             for runes, text in variants(entry["item"], name, mine):
                 owners.append((entry, price["amount"] * rate, runes))
                 texts.append(text)
-    results, worn = measure(engine, xml, texts, KINDS[name].slots)
+    return owners, texts, checked
+
+
+def judge(name, results, owners):
+    """(good, flawed, refused): upgrades that break nothing, those that do, each (price, -score, index, slot, damage, EHP, numbers, broken),
+    and the best version of what is not offered as (score, price, listing, slot, why)."""
     offers, refused = {}, {}  # (listing, slot) -> its best version; what was left out and why
     for (index, slot), new in results.items():
         if not index:
@@ -453,66 +453,100 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
             row = (score, price, entry, slot, why + problems(new, results[0, slot]))
             if entry["id"] not in refused or score > refused[entry["id"]][0]:
                 refused[entry["id"]] = row
-    good = [row for _, row in offers.values() if not row[-1]]
-    flawed = [row for _, row in offers.values() if row[-1]]
-    whole = {owners[r[2] - 1][0]["id"] for r in good}
+    return [row for _, row in offers.values() if not row[-1]], [row for _, row in offers.values() if row[-1]], refused
+
+
+def offer_words(market, row, owner, old, worn):
+    """The lines about one offer. old: the numbers with the worn item; worn: its name."""
+    price, _, _, slot, dps, ehp, new, broken = row
+    entry, _, runes = owner
+    item, listing = entry["item"], entry["listing"]
+    lines = ["\n== %g %s (~%.0f ex): %s, %s | %s, instead of %s" % (
+        listing["price"]["amount"], listing["price"]["currency"], price, item.get("name") or "-", item["typeLine"], slot, worn)]
+    lines.append("  %s, EHP %+.1f%% | res %d/%d/%d chaos %d (%+d), life %+d%s%s%s" % (
+        ", ".join("%s %+.1f%%" % p for p in zip(config.SKILLS, dps)), ehp, new["fire"], new["cold"],
+        new["lightning"], new["chaos"], new["chaos"] - old["chaos"], new["life"] - old["life"],
+        ", move speed %+d%%" % (new["move"] - old["move"]) if abs(new["move"] - old["move"]) >= 1 else "",
+        ", charm slots %d -> %d" % (old["charmslots"], new["charmslots"])
+        if new["charmslots"] != old["charmslots"] else "",
+        " | BREAKS: " + ", ".join(broken) if broken else ""))
+    if new.get("equip") and not new["short"]:
+        lines.append("  %d attribute points short while putting it on, if its own attributes do not count then (players report "
+                     "this): fix_requirements finds a way" % new["equip"])
+    lines += ["  CAREFUL: " + text for text in cautions(new, old)]
+    if runes:
+        lines.append("  counted with %s in its sockets (not in the price; runes already there are destroyed)" % runes)
+    for field in ("enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods"):
+        lines += ["    %s%s" % ("(%s) " % field[:-4] if field != "explicitMods" else "", m) for m in mods(item, field)]
+    lines.append("    sockets %d%s | seller %s" % (len(item.get("sockets", [])), ", corrupted" if item.get("corrupted") else "",
+                                                   listing.get("account", {}).get("name")))
+    lines.append("    " + item_link(market, entry))
+    return lines
+
+
+def offer_row(market, row, owner, worn):
+    """The same offer for the page with the results."""
+    price, _, _, slot, dps, ehp, _, broken = row
+    entry, _, runes = owner
+    item, cost = entry["item"], entry["listing"]["price"]
+    return {"slot": slot, "old": worn, "name": item.get("name") or item["typeLine"], "base": item["typeLine"],
+            "price": "%g %s" % (cost["amount"], cost["currency"]), "ex": price, "dps": dps, "ehp": ehp, "runes": runes,
+            "broken": ", ".join(broken), "link": item_link(market, entry),
+            "mods": [m for f in ("implicitMods", "fracturedMods", "explicitMods", "desecratedMods") for m in mods(item, f)]}
+
+
+def pair_words(engine, xml, name, market, results, owners, texts, budgets, best):
+    """Two rings that are worth more together than the best single one of the same budget."""
+    single = lambda budget: max((score for price, score, _, _ in best if price <= budget), default=0)
+    lines = []
+    for price, score, dps, ehp, both in best_pairs(engine, xml, name, results, owners, texts, budgets):
+        if score < single(price) + 2:
+            continue
+        lines.append("\n== two together (~%.0f ex): %s, EHP %+.1f%%" % (price, ", ".join("%s %+.1f%%" % p for p in zip(config.SKILLS, dps)), ehp))
+        for slot, index in zip(KINDS[name].slots.split(","), both):
+            entry, cost, _ = owners[index - 1]
+            lines.append("  %s: ~%.0f ex | %s, %s | %s" % (slot, cost, entry["item"].get("name") or "-", entry["item"]["typeLine"], "; ".join(
+                m for f in ("implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods") for m in mods(entry["item"], f))))
+            lines.append("    " + item_link(market, entry))
+    return lines
+
+
+def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False, market=None, options=None):
+    """(report, [(price, score, slot, item name)] of the results shown that break nothing)."""
+    name, options = wanted_kind(engine, xml, name, options)
+    market = market or Market()
+    budgets = sorted(budgets or config.BUDGETS)
+    level = level or int(ET.fromstring(xml).find("Build").get("level"))
+    if name in FLASKS:
+        return flasks.report(engine, xml, market, name, budgets, level, options, saved_file(name, options), replay), []
+    lines = []
+    try:
+        listings, weighted = collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options)
+    except Unusable as error:
+        return unranked(market, name, budgets, level, options, error), []
+    owners, texts, checked = to_measure(xml, name, listings, market)
+    results, worn = measure(engine, xml, texts, KINDS[name].slots)
+    good, flawed, refused = judge(name, results, owners)
+    id_of = lambda row: owners[row[2] - 1][0]["id"]
+    whole = set(map(id_of, good))
     lines.append("Worn: " + "; ".join("%s: %s" % (s, w[0]) for s, w in worn.items()))
     lines.append("%d listings checked for level %d, %d upgrades, %d more that break something" % (
-        checked, level, len(whole), len({owners[r[2] - 1][0]["id"] for r in flawed} - whole)))
-
+        checked, level, len(whole), len(set(map(id_of, flawed)) - whole)))
     lines += [] if options.get("base") else one_kind(listings.values())
     chosen = steps(good)
     best = [(r[0], -r[1], r[3], owners[r[2] - 1][0]["item"].get("name") or "-") for r in chosen]
     if not chosen and flawed:
         lines.append("Nothing keeps resistances, attributes, spirit, speed and charms. Closest, only with other changes:")
         chosen = steps(flawed)[-2:]
-    rows = []
-    for price, score, index, slot, dps, ehp, new, broken in chosen:
-        entry, _, runes = owners[index - 1]
-        old, item, listing = results[0, slot], entry["item"], entry["listing"]
-        lines.append("\n== %g %s (~%.0f ex): %s, %s | %s, instead of %s" % (
-            listing["price"]["amount"], listing["price"]["currency"], price, item.get("name") or "-", item["typeLine"],
-            slot, worn[slot][0]))
-        lines.append("  %s, EHP %+.1f%% | res %d/%d/%d chaos %d (%+d), life %+d%s%s%s" % (
-            ", ".join("%s %+.1f%%" % p for p in zip(config.SKILLS, dps)), ehp, new["fire"], new["cold"],
-            new["lightning"], new["chaos"], new["chaos"] - old["chaos"], new["life"] - old["life"],
-            ", move speed %+d%%" % (new["move"] - old["move"]) if abs(new["move"] - old["move"]) >= 1 else "",
-            ", charm slots %d -> %d" % (old["charmslots"], new["charmslots"])
-            if new["charmslots"] != old["charmslots"] else "",
-            " | BREAKS: " + ", ".join(broken) if broken else ""))
-        if new.get("equip") and not new["short"]:
-            lines.append("  %d attribute points short while putting it on, if its own attributes do not count then (players report "
-                         "this): fix_requirements finds a way" % new["equip"])
-        lines += ["  CAREFUL: " + text for text in cautions(new, old)]
-        if runes:
-            lines.append("  counted with %s in its sockets (not in the price; runes already there are destroyed)" % runes)
-        for field in ("enchantMods", "runeMods", "implicitMods", "fracturedMods", "explicitMods", "craftedMods",
-                      "desecratedMods"):
-            lines += ["    %s%s" % ("(%s) " % field[:-4] if field != "explicitMods" else "", m)
-                      for m in mods(item, field)]
-        lines.append("    sockets %d%s | seller %s" % (len(item.get("sockets", [])),
-                                                       ", corrupted" if item.get("corrupted") else "",
-                                                       listing.get("account", {}).get("name")))
-        lines.append("    " + item_link(market, entry))
-        rows.append({"slot": slot, "old": worn[slot][0], "name": item.get("name") or item["typeLine"], "base": item["typeLine"],
-                     "price": "%g %s" % (listing["price"]["amount"], listing["price"]["currency"]), "ex": price,
-                     "dps": dps, "ehp": ehp, "runes": runes, "broken": ", ".join(broken),
-                     "link": item_link(market, entry), "mods": [m for f in ("implicitMods", "fracturedMods", "explicitMods",
-                                                                            "desecratedMods") for m in mods(item, f)]})
+    for row in chosen:
+        lines += offer_words(market, row, owners[row[2] - 1], results[0, row[3]], worn[row[3]][0])
     if name == "ring":
-        single = lambda budget: max((score for price, score, _, _ in best if price <= budget), default=0)
-        for price, score, dps, ehp, both in best_pairs(engine, xml, name, results, owners, texts, budgets):
-            if score >= single(price) + 2:
-                lines.append("\n== two together (~%.0f ex): %s, EHP %+.1f%%" % (price, ", ".join("%s %+.1f%%" % p for p in zip(config.SKILLS, dps)), ehp))
-                for slot, index in zip(KINDS[name].slots.split(","), both):
-                    entry, cost, _ = owners[index - 1]
-                    lines.append("  %s: ~%.0f ex | %s, %s | %s" % (slot, cost, entry["item"].get("name") or "-", entry["item"]["typeLine"], "; ".join(
-                        m for f in ("implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods") for m in mods(entry["item"], f))))
-                    lines.append("    " + item_link(market, entry))
+        lines += pair_words(engine, xml, name, market, results, owners, texts, budgets, best)
     lines += final_form(engine, xml, market, name, results, owners, budgets[-1])
-    lines += left_out(refused.values(), flawed, {owners[r[2] - 1][0]["id"] for r in chosen}, owners, market)
+    lines += left_out(refused.values(), flawed, set(map(id_of, chosen)), owners, market)
     lines.append("\nPoB numbers against a Pinnacle boss with %s off; use them to compare, not as real damage." % (
         config.DISABLED or "nothing"))
+    rows = [offer_row(market, row, owners[row[2] - 1], worn[row[3]][0]) for row in chosen]
     lines.append("Page with short links: " + report.update(label(name, options), config.BUILD, rows, config.SKILLS, weighted))
     return "\n".join(lines), best
 

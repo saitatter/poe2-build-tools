@@ -1,6 +1,6 @@
 """Trade site requests with the login made in Path of Building, sent by PoB's own code inside the headless engine.
 
-With a login the site accepts bigger queries, so one search by total value replaces several. Rate limits stay: market.py
+With a login the site accepts bigger queries, so one search by total value replaces several. Rate limits stay: site.py
 paces these requests like all others. The token stays in PoB's settings file and in the request; it is never printed.
 Read-only: only searches and downloads of listings are possible (see the address check in trade.lua).
 """
@@ -26,7 +26,7 @@ class Login:
                     text = self.engine.run("trade.lua", self.xml,
                                            dict(args, url=url, body=body, out=path.replace("\\", "/")))
             except PobError as error:
-                raise MarketError("PoB login: %s" % error)
+                raise MarketError("PoB login: %s" % error) from error
             for line in text.splitlines():
                 kind, _, rest = line.partition("\t")
                 if kind == "status":

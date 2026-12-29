@@ -15,10 +15,10 @@ def search(market, queries, log=sys.stderr, failed=None, most=20):
     while waiting:
         label, query, sort = waiting[0]
         try:
-            result = market._get(url, {"query": query, "sort": sort}, policy="search")
+            result = market.get(url, {"query": query, "sort": sort}, policy="search")
             ids = [i for i in result["result"][:most] if i not in found]
             for start in range(0, len(ids), 10):
-                data = market._get("%s/fetch/%s?query=%s" % (TRADE, ",".join(ids[start:start + 10]), result["id"]),
+                data = market.get("%s/fetch/%s?query=%s" % (TRADE, ",".join(ids[start:start + 10]), result["id"]),
                                    policy="fetch")
                 for entry in data["result"]:
                     if entry:

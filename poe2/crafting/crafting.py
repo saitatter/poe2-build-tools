@@ -141,7 +141,7 @@ def _download():
             text = response.read().decode("utf-8")
         return condense(json.loads(text[text.index("{"):].rstrip().rstrip(";")))
     except (OSError, ValueError, KeyError, TypeError) as error:
-        raise MarketError("no spawn weights from craftofexile.com: %s" % error)
+        raise MarketError("no spawn weights from craftofexile.com: %s" % error) from error
 
 
 def condense(data):
@@ -157,7 +157,7 @@ def condense(data):
 
 
 def spawn_weights(market, base):
-    data = market._cached("spawn weights", 24, _download)
+    data = market.cached("spawn weights", 24, _download)
     if base not in data["bases"]:
         raise ValueError("craftofexile.com has no spawn weights for " + base)
     return data["weights"][data["bases"][base]]

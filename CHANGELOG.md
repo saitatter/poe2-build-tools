@@ -39,9 +39,12 @@
 - Everything the tools remember is in one SQLite database, `data/poe2.db`, instead of about fifty JSON files. The files of older versions are taken
   over on the first start and moved to `data/backup/json files`. Close the app and restart the MCP server when updating. `config.json` stays a file.
 - Sorting items (`triage`) is split into choosing the order, pricing, saving and reporting.
+- `Market` is three parts: requests and their limits (`site.py`), currency and unique prices (`rates.py`), searches for gear (`market.py`). Ranking upgrades is
+  split into measuring, judging and describing.
 
 ### CI & Build
 - Every change of the app is built, started and installed on GitHub. A release has the installer, the portable zip and their checksums.
+- The checks of flake8-bugbear and flake8-simplify are on.
 
 ### Docs
 - The project is called poe2-tools; it was poe2-build-tools. The README begins with what the app does and how to start.

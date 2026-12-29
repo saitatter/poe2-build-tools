@@ -69,7 +69,7 @@ def dangers(found, mounted=False):
             v["Mana"] / drain, v["ManaPerSecondCost"], v["ManaRegenRecovery"],
             ". Damage is taken from mana before life, so an empty pool also costs %.0f%% of the EHP" % lost if lost >= 1 else ""),
             "a cheaper skill on bosses, mana leech or regeneration, less mana cost from supports"))
-    for name, life, mana, share in found["flask"]:
+    for name, _, mana, share in found["flask"]:
         if share:
             taken = mana * share / 100
             rows.append((3 + 100 * taken / max(1, v["Life"]) / 2, "%s takes %.0f life each time it is used (%d%% of the mana it gives)" % (name, taken, share),

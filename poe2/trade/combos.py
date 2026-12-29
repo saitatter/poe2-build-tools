@@ -199,7 +199,7 @@ def in_exalted(market, entries):
     values = []
     for entry in entries:
         price = entry["listing"].get("price")
-        rate = price and market._rate(price["currency"])
+        rate = price and market.rate(price["currency"])
         if rate:
             values.append(price["amount"] * rate)
     return sorted(values)
@@ -268,8 +268,8 @@ def pairs(cheap, dear, most=5):
     for pair, seen in high.items():
         lift = (seen / max(1, len(dear))) / ((low[pair] + 1) / (len(cheap) + 1))
         if seen >= 4 and lift >= 3:
-            quarter = lambda name: sorted(h[name] for h in dear if name in h and pair[0] in h and pair[1] in h)[seen // 4]
-            found.append((seen * lift, tuple((name, round(quarter(name), 1)) for name in pair), seen))
+            both = [have for have in dear if pair[0] in have and pair[1] in have]
+            found.append((seen * lift, tuple((name, round(sorted(have[name] for have in both)[seen // 4], 1)) for name in pair), seen))
     return [(needs, seen) for _, needs, seen in sorted(found, reverse=True)[:most]]
 
 
@@ -295,7 +295,7 @@ def learn(book, kind, log=sys.stderr):
         samples.append(rows)
     known = {frozenset(k for k, _ in c.needs) for c in book.combos.get(kind, [])}
     new = []
-    for needs, seen in pairs(*samples):
+    for needs, _ in pairs(*samples):
         name = "market: " + " + ".join(n.replace("#", "%g" % v) if n != "resistance" else "resistances" for n, v in needs)
         combo = Combo(kind, name, needs)
         try:

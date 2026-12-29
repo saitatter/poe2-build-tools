@@ -184,9 +184,8 @@ def mark(base, wanted, state, price=None, name=None, off=False):
         value = row and (row.get("got") if state == "sold" else row.get("asked") if state == "listed" else None)
     else:
         value = None
-    if off or state in LEFT:
-        if not stash_tab.take_out(tab.path, item["cell"], state):
-            raise ValueError("%s is not in the tab any more" % item["title"])
+    if (off or state in LEFT) and not stash_tab.take_out(tab.path, item["cell"], state):
+        raise ValueError("%s is not in the tab any more" % item["title"])
     return "%s: %s%s%s" % (item["title"], "mark removed" if state == "undo" else state, " for " + money(value, tab.rates) if value else "",
                            ", off the tab" if off or state in LEFT else "")
 

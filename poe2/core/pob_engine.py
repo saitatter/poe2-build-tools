@@ -591,7 +591,8 @@ def tidy(folder=None, age=24 * 3600):
 
 def load_build(path):
     """XML bytes from a PoB .xml file or a text file holding a PoB build code."""
-    data = open(path, "rb").read().strip()
+    with open(path, "rb") as f:
+        data = f.read().strip()
     if data.startswith(b"<"):
         return data
     data = data.replace(b"-", b"+").replace(b"_", b"/")
