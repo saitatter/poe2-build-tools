@@ -39,7 +39,7 @@ for _, place in ipairs(places) do
     local lines, level, limited = effect(rune)
     if #lines > 0 and level <= build.characterLevel and name ~= before[place] and not (limited and worn[name]) then
       put(place, name)
-      out(table.concat({ "augment", place, name, table.concat(lines, "; "), table.concat(unreadLines(item), "; "), buildNumbers() }, "\t"))
+      out(table.concat({ "augment", place, name, table.concat(lines, "; ") .. (limited and " (limited to 1: not in two sockets)" or ""), table.concat(unreadLines(item), "; "), buildNumbers() }, "\t"))
     end
   end
   put(place, before[place])

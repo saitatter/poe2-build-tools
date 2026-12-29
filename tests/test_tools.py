@@ -109,6 +109,7 @@ check("a cheap augment beats a dear one that gives little more", augments.best_v
 mine = augments.report("body", ["Old"], two, {"dear": 667, "cheap": 40}, owned=["Dear", "Wand Rune"])
 check("an owned augment is free, one that does not fit is named", "owned | Dear" in mine.split("BEST FOR ITS PRICE")[1].split("\n")[0]
       and "Do not fit this item or are worn already: wand rune" in mine)
+check("gains of two sockets are not to be added", "do not add up" in text)
 check("augments PoB cannot count are listed apart", "judge the text" in text and "Silent" in text.split("judge the text")[1])
 
 row = dict.fromkeys(measure.FIELDS, 75)

@@ -71,7 +71,8 @@ def report(slot, sockets, rows, known, conditions="", max_price=None, most=10, o
         lines += ["PoB does not calculate these; judge the text:"] + ["  ~%.0f ex | %s | %s" % (price(r), r["name"], r["effect"]) for r in silent]
     lines += ["Do not fit this item or are worn already: " + ", ".join(unknown)] if unknown else []
     lines += ["Damage is per skill: %s." % ", ".join(config.SKILLS),
-              "An augment is lost when another one is put in its socket. Mana is not part of the score.", legend(conditions, "", 0)]
+              "An augment is lost when another one is put in its socket. Mana is not part of the score.",
+              "Each line changes one socket only: the gains of two lines do not add up, and one augment may not go in twice.", legend(conditions, "", 0)]
     return "\n".join(lines)
 
 

@@ -7,6 +7,7 @@
 - Price check over the game: with **Price on Ctrl+C** on, a panel shows the copied item as the game draws it, its price and the cheapest listings; click modifiers to search by them, set lowest rolls, search again or open the trade site. It can be dragged, and Ctrl+Shift+D switches it on and off. The same item copied again shows the last answer without a new search.
 
 ### Fixes
+- The rune list marks augments that go in only once and says that the gains of two sockets do not add up.
 - An item with few listings is no longer priced too high: the price comes from the cheapest quarter, not from the middle of the first ten.
 - The price check says a price in divine and chaos at the rates of that search, not at those saved with the open stash tab.
 - Unique flasks, charms and other uniques outside the gear slots get a price; before, they were only marked to be checked by hand.
