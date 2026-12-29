@@ -190,6 +190,17 @@ def in_group(item, group):
     return kinds is None or item["verdict"] in kinds
 
 
+# -- items an import did not find any more
+def left_file(base):
+    """Beside the scan file of Tab 1: what left the public tabs and is not settled yet."""
+    return os.path.join(os.path.dirname(base), "left_public.json")
+
+
+def same_item(item):
+    """Equal for the same item in two imports. Not by the class: older imports wrote it wrong. item: from items.parse"""
+    return item["title"], item["ilvl"], tuple(item["mods"])
+
+
 # -- items that left the tab: their block stays in the list, marked "gone", so that they can be brought back
 MARKER = re.compile(r"^===== (\S+) (\d+),(\d+)( \d+x\d+)? =====$")
 

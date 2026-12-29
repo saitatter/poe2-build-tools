@@ -40,6 +40,11 @@ def options():
     return dict(DEFAULTS, **_read(OPTIONS))
 
 
+def remember(**kept):
+    """How the window was left: its place, tab and view, beside the options."""
+    _write(OPTIONS, dict(_read(OPTIONS), **kept))
+
+
 def settings():
     """config.json as it is now; the programs that the buttons start read it again every time."""
     return _read(CONFIG)
@@ -96,7 +101,12 @@ def save_account(account):
 
 
 def price_command(path, chosen, details=None):
-    return (["poe2.items.triage", path, "--progress", "--min-sell", "%g" % chosen["min_sell"]]
+    """path: the scan file, or [(scan file, file of its prices)] to price several tabs together."""
+    if isinstance(path, list):
+        what = [part for files in path for part in ("--tab",) + tuple(files)]
+    else:
+        what = [path]
+    return (["poe2.items.triage"] + what + ["--progress", "--min-sell", "%g" % chosen["min_sell"]]
             + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"])
             + (["--details", details] if details else []))
 
@@ -165,15 +175,15 @@ def ask_to_stop():
 
 def board_words(state):
     names = {"price": "pricing", "import": "importing the public tabs", "public": "importing the public tabs", "plan": "planning crafting"}
-    where = " %s (%d of %d)" % (state["step"], state["at"] + 1, len(state["steps"])) if len(state["steps"]) > 1 else " " + state["step"] if state["kind"] == "price" else ""
+    where = " %d tabs together" % len(state["steps"]) if len(state["steps"]) > 1 else " " + "".join(state["steps"]) if state["kind"] == "price" else ""
     return "%s%s | %s" % (names.get(state["kind"], state["kind"]), where, state["words"])
 
 
 class Board:
     def __init__(self, by, kind, steps, name=None):
-        """by: who started it; steps: the names of what it does one after the other; name: the id, when another process announced it."""
+        """by: who started it; steps: the tabs it works on, or the name of what it does; name: the id, when another process announced it."""
         now = time.time()
-        self.state = {"id": name or "%d-%d" % (os.getpid(), now * 1000), "by": by, "kind": kind, "steps": list(steps), "step": (list(steps) or [""])[0], "at": 0,
+        self.state = {"id": name or "%d-%d" % (os.getpid(), now * 1000), "by": by, "kind": kind, "steps": list(steps),
                       "done": 0, "total": 0, "words": "starting", "began": now, "beat": now, "running": True, "failed": False, "says": ""}
         self.written = 0
         self.post()
@@ -224,6 +234,9 @@ def price_note(value, rates):
 
 
 # -- several tabs
+ALL = "All tabs"  # the view of the window with the items of every tab
+
+
 def tabs(path):
     """{name: (scan file, file of its prices)}: the tab of the command line first, then those saved beside it."""
     folder = os.path.join(os.path.dirname(path), "tabs")
@@ -237,7 +250,7 @@ def tabs(path):
 def new_tab(path, name):
     """Makes an empty tab of this name and returns the name."""
     name = "".join(c for c in name if c.isalnum() or c in " -_").strip()[:30]
-    if not name or name in tabs(path):
+    if not name or name in tabs(path) or name == ALL:
         raise ValueError("give a name that no tab has yet, of letters and numbers")
     folder = os.path.join(os.path.dirname(path), "tabs")
     os.makedirs(folder, exist_ok=True)

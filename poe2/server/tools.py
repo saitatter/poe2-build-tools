@@ -568,11 +568,11 @@ TOOLS = {
                   "price it, import, set options and mark sales without an agent. It shows the last collected tab with a price on every item; "
                   "what is collected there is priced with triage_items file=data/stash_open.txt and plan=true.", schema({})),
     "stash": (stash, "The user's stash tabs as data, without the window: read, price, import and mark them. Tab 1 is the one collected by hand, 'public ...' those imported from "
-              "the trade site. tabs: a line per tab. items: a table (filter with show, find, min_worth). item: everything known about one, with its text for sell_plan, "
+              "the trade site. tabs: a line per tab. items: a table (filter with show, find, min_worth). todo: what to list, reprice, or settle as sold, the most money first. item: everything known about one, with its text for sell_plan, "
               "price_item or compare_item. price: prices one tab, or all with something unpriced, IN THE BACKGROUND with the options of the window; import: reads the public tabs again in the background "
               "and says what is no longer there (sold or moved: ask the user before marking). status, stop: of that job. mark: what the user says happened to an item. "
               "Only the user sells or lists: this writes to files in data/ only, and an open window follows by itself.",
-              schema({"action": {"type": "string", "enum": ["tabs", "items", "item", "price", "import", "status", "stop", "mark"], "description": "default tabs"},
+              schema({"action": {"type": "string", "enum": ["tabs", "items", "item", "todo", "price", "import", "status", "stop", "mark"], "description": "default tabs"},
                       "tab": text_property("Name of a tab; default all"),
                       "item": text_property("For item and mark: the ref from items, as 'public 19@0,10', or words only one item has"),
                       "show": {"type": "string", "enum": ["all", "waiting", "unlisted", "listed", "overpriced", "underpriced", "uncertain", "marked", "equip", "craft", "sell",
@@ -582,7 +582,7 @@ TOOLS = {
                       "min_worth": {"type": "number", "description": "Least estimate in exalted"},
                       "limit": {"type": "integer", "description": "Most rows, default 40"},
                       "state": {"type": "string", "enum": ["listed", "sold", "withdrawn", "undo", "salvaged", "disenchanted", "removed", "back"],
-                                "description": "For mark. salvaged, disenchanted and removed take it off the tab; back returns the last one taken off (of tab, default Tab 1)"},
+                                "description": "For mark. salvaged, disenchanted and removed take it off the tab; for an item that an import no longer found: sold, or removed when it was not sold; back returns the last one taken off (of tab, default Tab 1)"},
                       "price": text_property("For mark listed or sold, e.g. '2 chaos'"),
                       "off": {"type": "boolean", "description": "With sold: also take it off the tab"}})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "

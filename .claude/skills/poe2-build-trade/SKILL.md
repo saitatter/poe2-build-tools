@@ -50,6 +50,7 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 
 ## Triage (what to sell, keep, break down)
 - Items: the user runs `collect-items.bat` and presses Ctrl+C on each item (clipboard is only read). PoE2 has no stash API.
+- "What should I do with my stash": `stash` with `action=todo`.
 - Questions about the stash (what to list, what is priced wrong, what an item is worth): use `stash`, not the window. `items` with
   `show=unlisted|overpriced|underpriced|uncertain`, `item` for one (its text goes into `sell_plan` or `compare_item`), `import` to read the public
   tabs again, `price` to price in the background; ask `status` now and then instead of waiting. What an import no longer finds is sold or

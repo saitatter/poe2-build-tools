@@ -58,6 +58,12 @@ class History:
         self.added = []
         self.market._save(FILE, self.kept)
 
+    def like(self, item):
+        """What the items of this kind that share at least half of its modifiers were listed for (the median), or None. For the order only."""
+        mine = {text for text, _ in shape(item["mods"])}
+        near = [r["price"]["typical"] for r in self.rows if mine and r["class"] == item["class"] and 2 * len(mine & {t for t, _ in r["shape"]}) >= len(mine)]
+        return statistics.median(near) if near else None
+
     def estimate(self, item):
         """A price without a search, marked with "history", or None when the trade site has to be asked."""
         if item["rarity"] not in ("Rare", "Magic") or item["corrupted"] or not item["mods"]:

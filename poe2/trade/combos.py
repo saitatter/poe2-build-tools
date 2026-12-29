@@ -243,6 +243,18 @@ def chance(book, item, worth=None, least=30):
     return None
 
 
+def promise(book, item):
+    """What the item may bring by the saved combination prices, in exalted: the price of one it has, a tenth of one it nearly has."""
+    if item["corrupted"] or item["unidentified"] or item["rarity"] not in ("Rare", "Magic") or item["class"] not in book.combos:
+        return 0.0
+    have, best = have_of(item), 0.0
+    for combo in book.combos[item["class"]]:
+        price = book.price(combo) or 0
+        parts = sorted(share(combo, have))
+        best = max(best, price if fits(combo, have) else price / 10 if len(parts) > 1 and parts[1] >= 1 else 0)
+    return best
+
+
 # -- learning new ones
 def pairs(cheap, dear, most=5):
     """[(needs, times seen on expensive items)]: pairs of modifiers typical of the expensive items. cheap, dear: [{modifier: value}]"""

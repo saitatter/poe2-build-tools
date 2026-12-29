@@ -366,7 +366,7 @@ with tempfile.TemporaryDirectory() as folder:
         window.open_tab("Tab 1")
         window.open_tab(jobs.new_tab(window.base, "Rings"))
         check("a new tab starts empty", window.tab == "Rings" and window.items == [] and not problems)
-        check("the tabs are side by side, the open one marked", list(window.tab_buttons) == ["Tab 1", "Rings"]
+        check("the tabs are side by side, the open one marked", list(window.tab_buttons) == [jobs.ALL, "Tab 1", "Rings"]
               and window.tab_buttons["Rings"].look[0] == m.TAB_ON and window.tab_buttons["Tab 1"].look[0] == m.TAB)
         window.tab_buttons["Tab 1"].invoke()
         check("a click on a tab opens it", window.tab == "Tab 1" and len(window.items) > 0)
@@ -430,6 +430,66 @@ with tempfile.TemporaryDirectory() as folder:
         check("only GGG's image server is asked for pictures", stash_icons.download("https://example.com/x.png") is None)
         window.open_tab("Tab 1")
 
+        window.open_tab(jobs.ALL)
+        root.update()
+        places = [window.rows.item(r, "values")[3] for r in window.rows.get_children()]
+        check("all tabs are one list, each item with its tab", len(places) == len(window.items) and set(places) == {"Tab 1", "public 19"}
+              and str(window.shape["state"]) == "disabled" and not problems)
+        there = next(i for i in window.items if i["home"][0] == "public 19")
+        window.gone(there, "removed")
+        check("an item taken off in the list leaves its own tab", "public 19" not in {i["home"][0] for i in window.items} and stash_tab.gone(there["home"][1]))
+        window.bring_back()
+        there = next(i for i in window.items if i["home"][0] == "public 19")
+        window.show_in_tab(there)
+        root.update()
+        check("and is shown in its tab", window.tab == "public 19" and window.pinned["title"] == there["title"] and window.canvas.winfo_manager() and not problems)
+        window.find.set("ring")
+        window.field.event_generate("<Return>") if window.field.focus_get() == window.field else window.open_tab(jobs.ALL)
+        check("a search goes on in all tabs", window.tab == jobs.ALL and any(window.shown(i) for i in window.items))
+        window.let_go()
+        check("Escape empties the search first", window.find.get() == "")
+        window.open_tab("Tab 1")
+        window.next_tab(1)
+        after = window.tab
+        window.next_tab(-1)
+        check("Ctrl+Tab goes through the tabs", after == list(window.tab_buttons)[2] and window.tab == "Tab 1")
+        window.pinned = window.items[0]  # at 2,0; the others are at 2,1 and 0,2
+        key = types.SimpleNamespace(widget=window.canvas)
+        window.step(key, (0, 1))
+        right = window.pinned["cell"][:2]
+        window.step(key, (0, -1))
+        check("the arrows go to the next item", tuple(right) == (2, 1) and tuple(window.pinned["cell"][:2]) == (2, 0))
+        window.step(types.SimpleNamespace(widget=window.field), (0, 1))
+        check("but not while a search is typed", tuple(window.pinned["cell"][:2]) == (2, 0))
+        window.let_go()
+        check("then Escape lets go of the item", window.pinned is None and not problems)
+
+        jobs._write(stash_tab.left_file(window.base), {"items": [{"title": "Sold Loop, Ruby Ring", "text": RING.replace("Dire", "Sold"), "tab": "public 19", "asked": 30.0, "time": 0}]})
+        window.to_do()
+        root.update()
+        lines = len(window.todo.lines)
+        window.todo.lines[0].buttons["sold"].invoke()
+        window.asking_price.done()
+        row = sales.Ledger(jobs.LocalMarket(window.rates)).find(RING.replace("Dire", "Sold"))
+        check("what is gone is confirmed as sold from the to do window", row and row["state"] == "sold" and row["got"] == 30 and len(window.todo.lines) == lines - 1 and not problems)
+        listing = next((line for line in window.todo.lines if "done" in line.buttons), None)
+        listing.buttons["note"].invoke()
+        copied_note = root.clipboard_get()
+        listing.buttons["done"].invoke()
+        check("a price is copied and marked as listed there, and the line goes", copied_note.startswith("~price ") and len(window.todo.lines) < lines - 1  # two equal items are one
+              and any(i["mark"] and i["mark"]["state"] == "listed" for i in window.items) and not problems)
+        window.todo.destroy()
+        jobs._write(sales.FILE, {})
+        window.read()
+
+        window.left_as()
+        kept_place = jobs.options()
+        window.open_tab("Rings")
+        window.restore()
+        check("the window remembers its place and tab, beside the settings", window.tab == "Tab 1" and "place" in kept_place and kept_place["min_sell"] == jobs.DEFAULTS["min_sell"])
+        check("a place on a screen that is gone is not used", os.name != "nt" or not m.on_screen(1000, 700, 90000, 50) and m.on_screen(1000, 700, 40, 20))
+        window.open_tab("Tab 1")
+
         history_file = os.path.join(folder, "wealth.json")
         for when, tab, value in ((100, "a", 10.0), (200, "b", 5.0), (300, "a", 1.0)):
             jobs.snapshot(history_file, tab, value, when)
@@ -477,7 +537,7 @@ with tempfile.TemporaryDirectory() as folder:
         beside = jobs.Board("an agent", "price", ["Tab 1", "Rings"])
         beside.post(done=1, total=4, words="1 of 4 done")
         window.follow()
-        check("a job of an agent is shown, and no second one starts", "an agent: pricing Tab 1 (1 of 2)" in window.doing.get() and window.start("price", ["x"]) is False
+        check("a job of an agent is shown, and no second one starts", "an agent: pricing 2 tabs together" in window.doing.get() and window.start("price", ["x"]) is False
               and [str(window.actions[n]["state"]) for n in ("Price items", "Price all tabs", "Collect a tab", "Stop")] == ["disabled"] * 3 + ["normal"])
         window.open_tab("Rings")
         window.open_tab("Tab 1")

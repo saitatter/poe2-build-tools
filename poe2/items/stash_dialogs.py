@@ -10,6 +10,9 @@ SWITCHES = (("craft", "When pricing, also check whether crafting first pays"), (
             ("reuse_history", "Use learned prices where possible, so the trade site is asked less"))
 
 
+MOST_LINES = 60  # in the to do window
+
+
 def centred(top, root, size=None):
     """Puts a small window over the middle of the main one, not in the corner of the screen. size: (width, height), else what it needs."""
     top.update_idletasks()
@@ -156,6 +159,66 @@ def wealth_window(root, listed, sold, divine, colours):
             canvas.create_text(80 + 320 * n, 25, anchor="w", fill=colour, text="%s: %.3g %s" % (name, series[-1][1] / per if series else 0, unit))
     centred(top, root)
     top.canvas = canvas
+    return top
+
+
+def to_do_window(root, rows, words, titles, act, colours):
+    """What to do with the items, a line each with its buttons. rows(): stash.to_do(); words(row): the line under the name; titles: {"do": heading};
+    act(row, what) with what "show", "note", "done", "sold" or "not"; the list is written again after it. Open it once: top.fill() refreshes."""
+    import tkinter as tk
+    back, panel, ink, quiet, gold = colours
+    top = tk.Toplevel(root)
+    top.title("To do")
+    top.configure(background=back)
+    slide = tk.Scrollbar(top)
+    slide.pack(side="right", fill="y")
+    canvas = tk.Canvas(top, background=back, highlightthickness=0, yscrollcommand=slide.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    slide.configure(command=canvas.yview)
+    top.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-1 if event.delta > 0 else 1, "units"))
+    top.bind("<Escape>", lambda _: top.destroy())
+    top.lines = []
+
+    def run(row, what):
+        act(row, what)
+        if top.winfo_exists() and what not in ("show", "note"):
+            top.fill()
+
+    def fill():
+        canvas.delete("all")
+        for child in canvas.winfo_children():
+            child.destroy()
+        top.lines, inside, last = [], tk.Frame(canvas, background=back), None
+        found = rows()
+        for row in found[:MOST_LINES]:
+            if row["do"] == "sold?" and last != "sold?":
+                tk.Label(inside, text="NOT IN YOUR PUBLIC TABS ANY MORE", background=back, foreground=gold, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
+            elif row["do"] != "sold?" and last in (None, "sold?"):
+                tk.Label(inside, text="PRICES, THE MOST MONEY FIRST", background=back, foreground=gold, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=10, pady=(10, 2))
+            last = row["do"]
+            line = tk.Frame(inside, background=panel)
+            line.pack(fill="x", padx=8, pady=2)
+            text = tk.Frame(line, background=panel)
+            text.pack(side="left", fill="x", expand=True, padx=8, pady=4)
+            tk.Label(text, text=row["title"], background=panel, foreground=ink, font=("Segoe UI", 10, "bold"), anchor="w", width=58).pack(anchor="w")
+            tk.Label(text, text="%s: %s | %s" % (titles[row["do"]], words(row), row["tab"]), background=panel, foreground=quiet, anchor="w").pack(anchor="w")
+            choices = (("Sold for...", "sold"), ("Not sold", "not")) if row["do"] == "sold?" else (("Show", "show"), ("Copy note", "note"), ("Done, it is listed", "done"))
+            line.buttons = {what: tk.Button(line, text=label, relief="flat", background=back, foreground=ink, activebackground=gold, padx=8, cursor="hand2",
+                                            command=lambda row=row, what=what: run(row, what)) for label, what in choices}
+            for button in line.buttons.values():
+                button.pack(side="left", padx=(0, 6), pady=6)
+            top.lines.append(line)
+        if not found or len(found) > MOST_LINES:
+            tk.Label(inside, text="%d more, after these" % (len(found) - MOST_LINES) if found else "Nothing to do: what is worth selling is listed near its estimate, or not priced yet.",
+                     background=back, foreground=quiet).pack(padx=16, pady=16)
+        canvas.create_window(0, 0, window=inside, anchor="nw")
+        inside.update_idletasks()
+        canvas.configure(scrollregion=canvas.bbox("all"))
+        top.wide = inside.winfo_reqwidth()
+
+    top.fill = fill
+    fill()
+    centred(top, root, (top.wide + 24, 560))
     return top
 
 

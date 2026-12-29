@@ -5,18 +5,21 @@ No AI agent is needed, and nothing is sent to the game. Collect a tab: you press
 and Ctrl+C on each item; this window only reads the clipboard and where the mouse is. Price items asks the trade site slowly and fills
 in one item after the other, Import character refreshes the build, Settings edits config.json.
 
+"All tabs" lists the items of every tab; To do names what to list, reprice or confirm as sold.
+Keys: Ctrl+F search (Enter: in all tabs), arrows the next item, Ctrl+Tab the next tab, Escape lets go of the item and the search.
+
 For one item: Open on trade, choose the modifiers it is compared by, search it again, or copy the price note for the game.
 Price check: every item you copy with Ctrl+C is priced, also one that is in no tab. Tabs are kept side by side.
 
 Hover: details of the item. Click: keep them on screen, click again to let go. With an item kept you can plan crafting for it and
 mark it as listed, sold or withdrawn; rules are learned from what really sold (python -m poe2.trade.sales rules).
 """
-import argparse, json, os, subprocess, sys, tempfile, time, webbrowser
+import argparse, json, os, re, subprocess, sys, tempfile, time, webbrowser
 
 from PIL import Image
 
 from poe2.core import config
-from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
+from poe2.items import one, stash, stash_dialogs, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_paint import BACK, COLOURS, MUTED, PRICE, RARITY, TEXT, box_of, font, item_at, paint, tab_picture, words_picture
 from poe2.items.stash_tab import GROUPS, LEGEND, SAYS, details, in_group, listed_price, load, matches, money, total, unsure
@@ -82,7 +85,7 @@ class Window:
         self.wealth_file = os.path.join(os.path.dirname(path), "wealth.json")
         self.single, self.waiting_single, self.checking, self.checked = None, None, False, None
         self.icon_folder, self.icons, self.small = os.path.join(os.path.dirname(path), "icons"), {}, {}
-        self.listing, self.sorted_by, self.listening = False, ("price", True), False
+        self.listing, self.sorted_by, self.listening, self.pictures = False, ("price", True), False, {}
         self.hand, self.copied = None, None  # collecting by hand, and the clipboard seen last
         root.title(TITLE)
         root.configure(background=BACK)
@@ -97,10 +100,8 @@ class Window:
         self.actions = {}
         for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"),
                                            ("Price all tabs", self.price_all, FIELD, TEXT), ("Import listings", self.import_listings, FIELD, TEXT),
-                                           ("Stop", self.stop, FIELD, TEXT),
-                                           ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
-                                           ("Price check", self.price_check, FIELD, TEXT), ("Wealth", self.wealth, FIELD, TEXT),
-                                           ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
+                                           ("Stop", self.stop, FIELD, TEXT), ("Price check", self.price_check, FIELD, TEXT),
+                                           ("To do", self.to_do, FIELD, TEXT), ("More", self.more, FIELD, TEXT)):
             self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(6, 0), pady=8)
         self.status = tk.StringVar()
         work = tk.Frame(root, background=PANEL)
@@ -118,8 +119,9 @@ class Window:
         view.pack(side="top", fill="x")
         tk.Label(view, text="Search", background=PANEL, foreground=MUTED).pack(side="left", padx=(8, 4), pady=(0, 8))
         self.find = tk.StringVar()
-        tk.Entry(view, textvariable=self.find, width=22, background=FIELD, foreground=TEXT, insertbackground=TEXT, relief="flat").pack(
-            side="left", ipady=4, pady=(0, 8))
+        self.field = tk.Entry(view, textvariable=self.find, width=22, background=FIELD, foreground=TEXT, insertbackground=TEXT, relief="flat")
+        self.field.pack(side="left", ipady=4, pady=(0, 8))
+        self.field.bind("<Return>", lambda _: self.find.get().strip() and self.open_tab(stash_jobs.ALL))
         self.find.trace_add("write", lambda *_: self.redraw())
         self.shape = button(view, "Show as list", self.toggle_list, side="left", padx=8, pady=(0, 8))
         self.total = tk.Label(view, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11))
@@ -169,9 +171,9 @@ class Window:
         # on Windows tk 8.6.9 paints every row in the theme's colour unless its own "not selected" entry is taken out
         inherited = [state for state in style.map("Treeview", "foreground") if state[:2] != ("!disabled", "!selected")]
         style.map("Stash.Treeview", background=[("selected", FIELD)], foreground=inherited)
-        self.rows = ttk.Treeview(self.list, style="Stash.Treeview", columns=("item", "class", "verdict"), show="tree headings", selectmode="browse")
+        self.rows = ttk.Treeview(self.list, style="Stash.Treeview", columns=("item", "class", "verdict", "tab"), displaycolumns=("item", "class", "verdict"), show="tree headings", selectmode="browse")
         # the price is the first column: the only one that can hold the icon of the orb
-        for column, key, width in (("#0", "price", 210), ("item", "item", 320), ("class", "class", 130), ("verdict", "verdict", 160)):
+        for column, key, width in (("#0", "price", 180), ("item", "item", 270), ("class", "class", 130), ("verdict", "verdict", 160), ("tab", "tab", 90)):
             self.rows.heading(column, text=key.title(), command=lambda key=key: self.sort_by(key))
             self.rows.column(column, width=width, anchor="w")
         along = ttk.Scrollbar(self.list, command=self.rows.yview)
@@ -180,21 +182,43 @@ class Window:
         self.rows.pack(side="left", fill="both", expand=True)
         self.rows.bind("<<TreeviewSelect>>", self.picked)
         self.rows.bind("<Button-3>", self.context_row)
+        self.rows.bind("<Double-Button-1>", lambda _: self.show_in_tab())
+        self.todo = None  # the to do window
+        for keys, what in (("<Control-f>", self.to_search), ("<Escape>", self.let_go), ("<Control-Tab>", lambda _: self.next_tab(1)),
+                           ("<Control-Shift-Tab>", lambda _: self.next_tab(-1))):
+            root.bind(keys, what)
+        for key, step in (("Left", (0, -1)), ("Right", (0, 1)), ("Up", (-1, 0)), ("Down", (1, 0))):
+            root.bind("<%s>" % key, lambda event, step=step: self.step(event, step))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.watch()
 
     # -- what is on disk
+    def homes(self):
+        """[(name, scan file, file of its prices)] of the tabs that are shown: the open one or all."""
+        if self.tab != stash_jobs.ALL:
+            return [(self.tab, self.path, self.file)]
+        return [(name, path, prices or self.files[1]) for name, (path, prices) in stash_jobs.tabs(self.base).items()]
+
     def saved(self):
         from poe2.items.stash_grid import picture_beside
-        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in (self.path, self.file, picture_beside(self.path), stash_jobs.sales.FILE)]  # sales: an agent marks them too
+        files = [p for _, path, prices in self.homes() for p in (path, prices, picture_beside(path))] + [stash_jobs.sales.FILE]  # an agent marks sales too
+        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in files]
 
     def read(self):
         try:
-            items, rates, notes = load(self.path, self.file)
+            items, rates, notes, left = [], {}, [], []
+            for home in self.homes():
+                inside, known, said = load(*home[1:])
+                items += [dict(item, home=home) for item in inside]
+                rates, notes = rates if rates.get("divine") else known, notes + said
+                left += [entry + (home[1],) for entry in stash_tab.gone(home[1])]
+            if self.tab == stash_jobs.ALL:
+                notes = []  # the list says it for each item
+                picture, grid = getattr(self, "picture", None), getattr(self, "grid", None)
+            else:
+                picture, grid = tab_picture(self.path, items, self.given)
             stash_jobs.learn(items, rates)
-            left = stash_tab.gone(self.path)
-            picture, grid = tab_picture(self.path, items, self.given)
-            self.left = left
+            self.left = sorted(left)
         except (OSError, ValueError, KeyError) as error:
             self.notes = ["cannot read the scan: %s" % error]
             return False
@@ -203,7 +227,7 @@ class Window:
                 item["state"] = "waiting" if item["state"] == "working" else item["state"]
         if self.checked:
             stash_jobs.learn([self.checked], rates)
-        same = lambda old: next((i for i in items if old and (i["cell"], i["text"]) == (old["cell"], old["text"])), None)
+        same = lambda old: next((i for i in items if old and (i["cell"], i["text"], i["home"][0]) == (old["cell"], old["text"], old.get("home", ("",))[0])), None)
         self.items, self.rates, self.notes, self.picture, self.grid = items, rates, notes, picture, grid
         self.pinned, self.over = same(self.pinned), same(self.over)
         return True
@@ -234,7 +258,7 @@ class Window:
     def pricing(self):
         """Whether this tab is being priced, by the window or beside it."""
         beside = self.outside
-        return bool(self.job and self.job.kind == "price" or beside and beside["kind"] == "price" and beside["step"] == self.tab)
+        return bool(self.job and self.job.kind == "price" or beside and beside["kind"] == "price" and (self.tab == stash_jobs.ALL or self.tab in beside["steps"]))
 
     def start(self, kind, command):
         if self.job:
@@ -254,6 +278,8 @@ class Window:
             return
         if self.hand:
             return self.collected()
+        if self.tab == stash_jobs.ALL:
+            return self.say("open the tab to collect first, or a new one with +")
         self.checking = False
         self.hand = stash_hand.Collector(self.path, (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
         self.copied, self.stamp, self.pinned = stash_hand.clipboard_change(), None, None
@@ -322,12 +348,14 @@ class Window:
         self.message = stash_jobs.imported_words(found)
 
     def price(self):
+        if self.tab == stash_jobs.ALL:
+            return self.price_all()
         if not self.items:
             return self.say("nothing to price: scan the stash first")
         self.start("price", stash_jobs.price_command(self.path, stash_jobs.options(), self.file))
 
     def price_all(self):
-        """Every tab with items that are not priced yet, one after the other, beside the window: the tabs can be looked at meanwhile."""
+        """Every tab with items that are not priced yet, together, beside the window: the tabs can be looked at meanwhile."""
         if self.job or self.hand or self.single:
             return
         try:
@@ -414,7 +442,7 @@ class Window:
 
     def controls(self):
         job = self.job
-        for name in ("Price items", "Price all tabs", "Import character", "Import listings"):
+        for name in ("Price items", "Price all tabs", "Import listings"):
             self.actions[name].configure(state="disabled" if job or self.hand or self.outside else "normal")
         self.actions["Collect a tab"].configure(state="disabled" if job or self.outside else "normal", text="Done collecting" if self.hand else "Collect a tab")
         self.actions["Stop"].configure(state="normal" if job or self.outside else "disabled")
@@ -453,9 +481,9 @@ class Window:
         self.asking_price = stash_dialogs.price_window(self.root, "%s for" % state.title(), item["title"], suggested, self.rates,
                                                        lambda price: self.marked(item, state, price) and leaves and self.gone(item, "sold"))
 
-    def marked(self, item, state, price=None):
+    def marked(self, item, state, price=None, rates=None):
         try:
-            stash_jobs.mark(self.rates, item, state, price)
+            stash_jobs.mark(rates or self.rates, item, state, price)
         except ValueError as error:
             return self.say(str(error))
         self.read()
@@ -486,6 +514,8 @@ class Window:
             menu.add_command(label="Take it off the tab", command=lambda: self.gone(item, "removed"))
             menu.add_separator()
             menu.add_command(label="Listed for...", command=lambda: self.note("listed", item))
+            if self.tab == stash_jobs.ALL:
+                menu.add_command(label="Show it in its tab", command=lambda: self.show_in_tab(item))
             if item.get("mark"):
                 menu.add_command(label="Withdrawn", command=lambda: self.note("withdrawn", item))
         if self.left:
@@ -493,18 +523,18 @@ class Window:
         return menu
 
     def gone(self, item, how):
-        if stash_tab.take_out(self.path, item["cell"], how):
+        if stash_tab.take_out(item["home"][1], item["cell"], how):
             self.pinned = self.over = None
             self.reread("%s: %s, off the tab" % (item["title"], how))
 
     def bring_back(self):
         if not self.left:
             return
-        _, how, cell = self.left[-1]
-        if not stash_tab.bring_back(self.path):
+        _, how, cell, path = self.left[-1]
+        if not stash_tab.bring_back(path):
             return
         self.reread("brought back")
-        item = next((i for i in self.items if tuple(i["cell"][:2]) == cell[:2]), None)
+        item = next((i for i in self.items if tuple(i["cell"][:2]) == cell[:2] and i["home"][1] == path), None)
         if how == "sold" and item and item.get("mark"):  # it was not sold after all
             self.marked(item, "undo")
 
@@ -572,8 +602,8 @@ class Window:
             with os.fdopen(handle, "w", encoding="utf-8") as f:
                 f.write(content)
             files.append(name)
-        inside = any(i["text"] == item["text"] for i in self.items)
-        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], self.file if inside else None))
+        inside = next((i["home"][2] for i in self.items if i["text"] == item["text"]), None)  # the file its price is written in
+        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], inside))
         self.single_of = inside, [f for f in files if f], item["text"]
         self.say("searching the trade site for %s" % item.get("title", "the copied item"))
 
@@ -626,7 +656,9 @@ class Window:
         value = item and ((item.get("learned") or {}).get("price") or item.get("worth"))
         if value is None:
             return
-        note = stash_jobs.price_note(value, self.rates)
+        self.copy_text(stash_jobs.price_note(value, self.rates))
+
+    def copy_text(self, note):
         self.root.clipboard_clear()
         self.root.clipboard_append(note)
         self.say("copied \"%s\": paste it in the price field of the item" % note)
@@ -635,10 +667,13 @@ class Window:
     def open_tab(self, name):
         if self.job or self.hand or self.single:
             return self.say("wait until what is running has ended")
-        found = stash_jobs.tabs(self.base)
-        path, prices = found[name]
-        self.tab, self.path, self.file = name, path, prices or self.files[1]
+        if name == stash_jobs.ALL:
+            self.tab = name
+        else:
+            path, prices = stash_jobs.tabs(self.base)[name]
+            self.tab, self.path, self.file = name, path, prices or self.files[1]
         self.fill_tabs()
+        self.lay()
         self.pinned = self.over = self.checked = None
         self.stamp, self.message = None, ""
         if self.read():
@@ -647,7 +682,7 @@ class Window:
 
     def fill_tabs(self):
         """One button for each tab, in the look of the game's stash tabs, and "+" for a new one."""
-        names = list(stash_jobs.tabs(self.base))
+        names = [stash_jobs.ALL] + list(stash_jobs.tabs(self.base))
         if names != list(self.tab_buttons):
             for child in self.tab_row.winfo_children():
                 child.destroy()
@@ -689,13 +724,110 @@ class Window:
         self.chart = stash_dialogs.wealth_window(self.root, listed, sold, self.rates.get("divine"), (BACK, TEXT, GOLD, COLOURS["SELL"]))
 
     # -- the list
+    def as_list(self):
+        return self.listing or self.tab == stash_jobs.ALL  # there is no picture of all tabs together
+
     def toggle_list(self):
         self.listing = not self.listing
-        shown, hidden = (self.list, self.canvas) if self.listing else (self.canvas, self.list)
+        self.lay()
+        self.redraw()
+
+    def lay(self):
+        """Shows the list or the picture."""
+        everything = self.tab == stash_jobs.ALL
+        shown, hidden = (self.list, self.canvas) if self.as_list() else (self.canvas, self.list)
         hidden.pack_forget()
         shown.pack(side="left", fill="both", expand=True)
-        self.shape.configure(text="Show the picture" if self.listing else "Show as list")
+        self.rows.configure(displaycolumns=("item", "tab", "class", "verdict") if everything else ("item", "class", "verdict"))
+        self.shape.configure(text="Show the picture" if self.as_list() else "Show as list", state="disabled" if everything else "normal")
+
+    def show_in_tab(self, item=None):
+        """Opens the tab an item of the list is in, with the item kept."""
+        item = item or self.pinned
+        if not item or self.tab != stash_jobs.ALL:
+            return
+        self.open_tab(item["home"][0])
+        if self.tab != stash_jobs.ALL:  # not while something runs
+            self.keep(next((i for i in self.items if (i["cell"], i["text"]) == (item["cell"], item["text"])), None))
+
+    # -- keys
+    def to_search(self, _=None):
+        self.field.focus_set()
+        self.field.select_range(0, "end")
+        return "break"
+
+    def let_go(self, _=None):
+        if self.find.get():
+            self.find.set("")
+        else:
+            self.checked = None
+            self.keep(None)
+        self.root.focus_set()
+
+    def next_tab(self, by):
+        names = list(self.tab_buttons)
+        self.open_tab(names[(names.index(self.tab) + by) % len(names)])
+        return "break"
+
+    def step(self, event, step):
+        """An arrow key: the nearest item in that direction. The search field and the list have their own use for the arrows."""
+        if self.as_list() or event.widget in (self.field, self.rows):
+            return
+        middle = lambda item: (item["cell"][0] + item["cell"][2] / 2, item["cell"][1] + item["cell"][3] / 2)
+        found = [i for i in self.items if self.shown(i)]
+        if self.pinned:
+            row, column = middle(self.pinned)
+            away = {id(i): (middle(i)[0] - row, middle(i)[1] - column) for i in found}
+            along = lambda i: away[id(i)][0] * step[0] + away[id(i)][1] * step[1]
+            aside = lambda i: abs(away[id(i)][0] * step[1]) + abs(away[id(i)][1] * step[0])
+            found = sorted((i for i in found if along(i) > 0.25), key=lambda i: along(i) + 2 * aside(i))
+        if found:
+            self.checked = None
+            self.keep(found[0])
+
+    def keep(self, item):
+        self.pinned = item
         self.redraw()
+        self.tell()
+
+    # -- what to do
+    def to_do(self):
+        if self.todo and self.todo.winfo_exists():
+            self.todo.fill()
+            return self.todo.lift()
+        self.todo = stash_dialogs.to_do_window(self.root, lambda: stash.to_do(self.base, self.files[1]), stash.to_do_words, stash.TO_DO, self.settle, (BACK, PANEL, TEXT, MUTED, GOLD))
+
+    def settle(self, row, what):
+        if what == "show":
+            self.open_tab(row["tab"])
+            if self.tab == row["tab"]:
+                self.keep(next((i for i in self.items if (i["cell"], i["text"]) == (row["item"]["cell"], row["item"]["text"])), None))
+        elif what == "note":
+            self.copy_text(stash_jobs.price_note(row["price"], row["rates"]))
+        elif what == "done":
+            self.marked(row["item"], "listed", "%.2f exalted" % row["price"], row["rates"])
+        elif what == "not":
+            stash.settle(self.base, row["left"], False)
+        else:
+            def sold(price):
+                try:
+                    stash.settle(self.base, row["left"], True, price, row["rates"])
+                except ValueError as error:
+                    return self.say(str(error))
+                self.todo.fill()
+            self.asking_price = stash_dialogs.price_window(self.todo, "Sold for", row["title"], row["price"], row["rates"], sold)
+
+    def more(self):
+        """What is needed now and then."""
+        import tkinter as tk
+        self.menu = menu = tk.Menu(self.root, tearoff=False)
+        free = "disabled" if self.job or self.hand or self.outside else "normal"
+        menu.add_command(label="Import character", command=self.refresh, state=free)
+        menu.add_command(label="Sales and rules", command=self.history)
+        menu.add_command(label="Wealth", command=self.wealth)
+        menu.add_command(label="Settings", command=lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")))
+        button = self.actions["More"]
+        menu.post(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
     def sort_by(self, key):
         self.sorted_by = key, not self.sorted_by[1] if self.sorted_by[0] == key else key == "price"
@@ -703,12 +835,15 @@ class Window:
 
     def fill_list(self):
         key, down = self.sorted_by
-        order = {"item": lambda i: i["title"].lower(), "class": lambda i: i["class"], "price": lambda i: i["worth"] or -1,
+        order = {"tab": lambda i: i["home"][0], "item": lambda i: i["title"].lower(), "class": lambda i: i["class"], "price": lambda i: i["worth"] or -1,
                  "verdict": lambda i: SAYS[i["verdict"]]}[key]
         found = sorted((n for n, item in enumerate(self.items) if self.shown(item)), key=lambda n: order(self.items[n]), reverse=down)
         self.rows.delete(*self.rows.get_children())
         from PIL import ImageTk
-        icons, self.pictures = self.panel_icons(), []
+        icons = self.panel_icons()
+        if len(self.pictures) > 1000:
+            self.pictures = {}
+        letters = font(14)
         for n in found:
             item = self.items[n]
             price = money(item["worth"], self.rates, True) + ("?" if unsure(item) else "") if item["worth"] is not None else "no price"
@@ -716,10 +851,12 @@ class Window:
             shown = {"text": price + listed}
             if icons:  # number and icon, as on the picture
                 parts = [(price, RARITY.get(item["rarity"], TEXT)), (listed, COLOURS["EQUIP"])]
-                self.pictures.append(ImageTk.PhotoImage(words_picture(parts, self.orbs(), font(14)), master=self.root))
-                shown = {"image": self.pictures[-1]}
+                drawn = tuple(parts), len(icons)
+                if drawn not in self.pictures:  # many items have the same price, and a search writes the list at every key
+                    self.pictures[drawn] = ImageTk.PhotoImage(words_picture(parts, self.orbs(), letters), master=self.root)
+                shown = {"image": self.pictures[drawn]}
             self.rows.insert("", "end", iid=str(n), tags=(item["rarity"],),
-                             values=(item["title"], item["class"], SAYS[item["verdict"]].capitalize()), **shown)
+                             values=(item["title"], item["class"], SAYS[item["verdict"]].capitalize(), item["home"][0]), **shown)
         for rarity, colour in RARITY.items():
             self.rows.tag_configure(rarity, foreground=colour)
         kept = next((n for n in found if self.items[n] is self.pinned), None)
@@ -766,12 +903,12 @@ class Window:
     def show(self):
         from PIL import ImageTk
         self.due = None
-        if self.listing:
+        if self.as_list():
             return self.fill_list()
         size = self.canvas.winfo_width(), self.canvas.winfo_height()
-        if self.stamp is None and not hasattr(self, "picture") or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
+        if getattr(self, "picture", None) is None or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
             return
-        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned, [cell for _, _, cell in self.left], self.orbs())
+        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned, [entry[2] for entry in self.left], self.orbs())
         self.photo = ImageTk.PhotoImage(view, master=self.root)
         self.canvas.delete("all")
         self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
@@ -844,13 +981,46 @@ class Window:
         for key, possible in (("page", searchable), ("mods", searchable and not busy), ("again", searchable and not busy), ("note", priced)):
             self.tools[key].configure(state="normal" if possible else "disabled")
 
+    def restore(self):
+        """The place, tab and view the window was closed with."""
+        kept = stash_jobs.options()
+        if kept.get("tab") in list(self.tab_buttons):
+            self.open_tab(kept["tab"])
+        if kept.get("list"):
+            self.toggle_list()
+        place = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", str(kept.get("place", "")))
+        if place and on_screen(*map(int, place.groups())):
+            self.root.geometry(kept["place"])
+        if kept.get("whole") and os.name == "nt":
+            self.root.state("zoomed")
+
+    def left_as(self):
+        whole = self.root.state() == "zoomed"
+        if whole:
+            self.root.state("normal")
+            self.root.update_idletasks()
+        try:
+            stash_jobs.remember(place=self.root.geometry(), whole=whole, tab=self.tab, list=self.listing)
+        except OSError:
+            pass  # it opens in the usual place
+
     def close(self):
+        self.left_as()
         if self.single:
             self.single.stop()
         if self.job:
             self.job.stop()
             self.board.end(True, "the window was closed; what was priced is kept")
         self.root.destroy()
+
+
+def on_screen(width, height, x, y):
+    """Whether the title bar of a window at this place could be reached: a screen may be gone since."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    left, top, across, down = (ctypes.windll.user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))  # all screens together
+    return left <= x + width / 2 <= left + across and top - 10 <= y <= top + down - 60
 
 
 def already_open():
@@ -887,7 +1057,10 @@ def main():
     root = tk.Tk()
     root.minsize(1000, 620)
     root.geometry("%dx%d+40+20" % (min(root.winfo_screenwidth() - 80, 1500), min(root.winfo_screenheight() - 120, 1080)))
-    stash_icons.fetch_later(Window(root, path, args.image).icon_folder)
+    window = Window(root, path, args.image)
+    if path == OPEN and not args.image:
+        window.restore()
+    stash_icons.fetch_later(window.icon_folder)
     root.mainloop()
 
 

@@ -90,25 +90,77 @@ with tempfile.TemporaryDirectory() as folder:
     jobs.subprocess.Popen = lambda command, **more: real([sys.executable, "-u"] + command[3:], **more)
     good, bad = program("say(phase='pricing', done=1, total=2, searches=1, item='x')\n"), program("print('it broke'); raise SystemExit(1)\n")
     board = jobs.Board("a test", "price", ["Tab 1", "public 1"])
-    ended = stash_run.run(board, base, [("Tab 1", [good]), ("public 1", [good])], pause=0.02)
+    ended = stash_run.run(board, base, [good], pause=0.02)
     state = jobs.last_board()
-    check("the steps run one after the other and what they did is told", ended and not state["running"] and state["says"] == "Tab 1: 2 items priced; public 1: 1 items priced, 1 not")
+    check("when it ended each tab is told of", ended and not state["running"] and state["says"] == "Tab 1: 2 items priced; public 1: 1 items priced, 1 not")
     check("the value of each tab is kept for the chart", [p["tab"] for p in jobs._read(os.path.join(folder, "wealth.json"))["points"]] == ["Tab 1", "public 1"])
-    ended = stash_run.run(jobs.Board("a test", "price", ["Tab 1", "public 1"]), base, [("Tab 1", [bad]), ("public 1", [good])], pause=0.02)
-    check("a failure ends it with the reason", not ended and jobs.last_board()["failed"] and jobs.last_board()["says"] == "Tab 1 failed: it broke")
+    ended = stash_run.run(jobs.Board("a test", "price", ["Tab 1", "public 1"]), base, [bad], pause=0.02)
+    check("a failure ends it with the reason", not ended and jobs.last_board()["failed"] and jobs.last_board()["says"] == "pricing failed: it broke")
     board, began = jobs.Board("a test", "price", ["Tab 1"]), time.time()
     jobs.ask_to_stop()
-    check("a job stops when it is asked to", not stash_run.run(board, base, [("Tab 1", [program("time.sleep(30)\n")])], pause=0.02) and time.time() - began < 10
-          and "stopped at Tab 1" in jobs.last_board()["says"])
+    check("a job stops when it is asked to", not stash_run.run(board, base, [program("time.sleep(30)\n")], pause=0.02) and time.time() - began < 10
+          and "stopped" in jobs.last_board()["says"])
     jobs.subprocess.Popen = real
+
+    # several tabs priced together
+    class Site(jobs.LocalMarket):
+        asked = []
+
+        def __init__(self):
+            super().__init__({"divine": 300.0, "chaos": 15.0})
+            self.cache = {}
+
+        def divine(self):
+            return 300.0
+
+        def ninja(self):
+            return {"chaos": 15.0}
+
+        def remembers(self, name):
+            return False
+
+        def gear(self, item):
+            self.asked.append(item["title"].split(" ")[0])
+            return {"matches": 50, "how": "x", "low": 5.0, "typical": 9.0}
+
+    from poe2.trade import history
+    history.FILE, triage.REPORT = os.path.join(folder, "history.json"), os.path.join(folder, "report.md")
+    two = [os.path.join(folder, n) for n in ("a.json", "b.json")]
+    texts = [ring("Low"), ring("High", "~price 2 divine"), ring("Mid", "~price 3 chaos")]
+    events = []
+    triage.triage(texts, market=Site(), progress=events.append, details_file=[two[0], two[1], two[0]], reuse=False)
+    kept = [jobs._read(path) for path in two]
+    check("the most promising items of all tabs are searched first", Site.asked == ["High", "Mid", "Low"])
+    check("and each price is written in the file of its tab", [[(i["title"].split(" ")[0], i["worth"], i["state"]) for i in k["items"]] for k in kept]
+          == [[("Low", 9.0, "done"), ("Mid", 9.0, "done")], [("High", 9.0, "done")]] and [k["left"] for k in kept] == [0, 0])
+    command = jobs.price_command([("a", "1"), ("b", "2")], jobs.options())
+    check("the program gets every tab with its file", command[1:7] == ["--tab", "a", "1", "--tab", "b", "2"])
 
     # the import
     listed = lambda name, tab="1": {"listing": {"stash": {"name": tab, "x": 0, "y": 0}}, "item": {
         "name": name + " Loop", "typeLine": "Ruby Ring", "baseType": "Ruby Ring", "rarity": "Rare", "ilvl": 80, "frameType": 2, "explicitMods": ["+30 to maximum Life"]}}
     known = {"Ruby Ring": "Rings"}
-    check("what is gone since the last import is named", public_tabs.changes(base, [listed("Plain")], known) == (["New Loop, Ruby Ring"], []))
-    check("an item in another tab is not gone", public_tabs.changes(base, [listed("Plain"), listed("New", "2")], known) == ([], []))
-    check("a tab the site does not show is named, not its items", public_tabs.changes(base, [listed("Plain", "2")], known) == ([], ["public 1"]))
+
+    def changes(entries):
+        left, missing = public_tabs.changes(base, entries, known)
+        return [e["title"] for e in left], missing
+
+    check("what is gone since the last import is named", changes([listed("Plain")]) == (["New Loop, Ruby Ring"], []))
+    check("an item in another tab is not gone", changes([listed("Plain"), listed("New", "2")]) == ([], []))
+    check("and leaves the list of what to settle when it is there again", stash.unsettled(base) == [])
+    changes([listed("New")])
+    changes([listed("New")])
+    said = ask("todo").splitlines()
+    kinds = [line.split(" | ")[0] for line in said]
+    check("what to do starts with what may be sold, named once", kinds.count(stash.TO_DO["sold?"]) == 1 and kinds[0] == stash.TO_DO["sold?"] and "Plain" in said[0]
+          and set(kinds[1:]) == {stash.TO_DO[k] for k in ("list", "lower", "raise")})
+    ask("mark", item="Plain", state="sold", price="3 chaos")
+    check("a sale of an item that is gone is settled", stash.unsettled(base) == [] and sales.Ledger(jobs.LocalMarket({})).rows[-1]["got"] == 45)
+    changes([listed("New")])
+    ask("mark", item="Plain", state="undo")
+    ask("mark", item="Plain", state="removed")
+    check("or as not sold, without a sale", stash.unsettled(base) == [] and not any(r["state"] == "sold" for r in sales.Ledger(jobs.LocalMarket({})).rows))
+    check("a tab the site does not show is named, not its items", changes([listed("Plain", "2")]) == ([], ["public 1"]))
     text = jobs.imported_words({"got": 1, "total": 1, "tabs": {"public 1": 1}, "left": ["New Loop, Ruby Ring"], "missing": []})
     check("and the message says so", "sold or moved: New Loop, Ruby Ring" in text)
     os.makedirs(os.path.join(folder, "Data", "Bases"))

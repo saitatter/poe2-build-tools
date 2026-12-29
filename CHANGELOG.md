@@ -3,9 +3,14 @@
 ## Unreleased
 
 ### Features
+- Pricing several tabs works on all of them together and searches the items first that are likely to be worth the most.
+- "To do" in the stash window lists what to put up for sale, what is priced too high or too low, and what left the public tabs since the
+  last import, to be confirmed as sold with a click. The `stash` tool has the same list as `todo`.
+- "All tabs" shows the items of every tab in one list; Enter in the search field searches there, a double click opens the item in its tab.
+- The stash window has keys (Ctrl+F, arrows, Ctrl+Tab, Escape), remembers its place and tab, and keeps rare buttons under "More".
 - `stash` gives an agent the stash tabs as data, without the window: tables filtered by what is unlisted, over- or underpriced, everything
   known about one item, and marks for what was sold. Pricing and importing run in the background and can be followed and stopped.
-- "Price all tabs" prices every tab with unpriced items, one after the other, while the tabs stay open to look at. The window also shows
+- "Price all tabs" prices every tab with unpriced items while the tabs stay open to look at. The window also shows
   what an agent is running, and never runs a second job beside it.
 - An import of the public tabs says what is no longer there since the last one, which was probably sold.
 - A tab without a screenshot, such as an imported one, is drawn like the game's stash: navy behind items, ornamented empty places
@@ -102,6 +107,7 @@
 ### Fixes
 - Imported items are priced again: the current Path of Building lists its bases in another way, so most of them had a class that no
   price search knew. Import once more to correct tabs that were imported before.
+- The list of the stash window follows typing in the search field without delay.
 - Narrow items show the icon of the orb instead of a squeezed name.
 - An import says when it is waiting for the limit of the trade site, and fetches the pictures of the items several at a time.
 - A sale or listing marked in the stash window while a tab is being priced is no longer lost when the pricing ends.

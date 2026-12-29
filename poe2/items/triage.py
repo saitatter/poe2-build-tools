@@ -10,7 +10,7 @@ import argparse, json, os, re, sys, time
 from poe2.core import builds, cli, config
 from poe2.items.items import bare, parse, read_items
 from poe2.crafting import sell_plan
-from poe2.trade import combos, price_item, sales
+from poe2.trade import combos, price_item, rolls, sales
 from poe2.trade.history import History
 from poe2.trade.uses import Uses
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
@@ -74,6 +74,26 @@ def crafting_base(item):
 def urgency(item):
     """Which items are asked about first when there are more than one call may search for."""
     return (0 if item["fractured"] or price_item.exceptional(item) else 1 if item["rarity"] in ("Rare", "Unique") else 2 if item["rarity"] == "Magic" else 3)
+
+
+def promise(market, book, history, item):
+    """About what an item may be worth in exalted, from what is known without a search. Only for the order: the trade site allows few
+    searches, so the items that can matter most come first."""
+    if item["unidentified"]:
+        return 0.0
+    guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)]]
+    found = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
+    try:
+        if found:  # the user thought about this price
+            guesses.append(float(found.group(1)) * (market._rate(found.group(2)) or 0))
+        if item["rarity"] == "Unique":
+            guesses.append((market.unique(item) or {}).get("typical") or 0)
+        guesses.append(combos.promise(book, item))
+    except MarketError:
+        pass  # no exchange rate now
+    guesses.append(history.like(item) or 0)
+    low = rolls.weak(item)
+    return max(guesses) + 0.5 * sum(mod not in low for mod in item["mods"])
 
 
 def saved(market, item):
@@ -218,7 +238,8 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     """reuse: take prices from the history where it can, so that fewer searches are made.
     plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
     progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
-    and the details for stash_map are saved after every item."""
+    and the details for stash_map are saved after every item.
+    details_file: where they are kept; a list with one file per item when the items come from several tabs."""
     market = market or Market()
     items = [parse(t) for t in texts]
     found, problem = {}, None
@@ -241,37 +262,46 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
                 except MarketError:
                     pass
         needy = [n for n in needy if n not in known]
-    asked = set(sorted(needy, key=lambda n: urgency(items[n]))[:max_searched])
+    hope = {n: promise(market, book, history, items[n]) for n in needy}
+    asked = set(sorted(needy, key=lambda n: -hope[n])[:max_searched])
     ledger = sales.Ledger(market) if prices else None
     uses = (uses or Uses(market)) if prices else None
     crafting = plan_cost is not None and engine and prices
     # what needs no request first, then the items that matter most
-    order = sorted(range(len(items)), key=lambda n: (n in needy, urgency(items[n])))
+    order = sorted(range(len(items)), key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
     rows, details = {}, {}
-    details_file = details_file or DETAILS
-    old = {bare(d["text"]): d for d in (market._load(details_file).get("items", []) if save and prices else [])}
+    files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
+    old = {bare(d["text"]): d for path in dict.fromkeys(files) for d in (market._load(path).get("items", []) if save and prices else [])}
 
-    def write(current=None):
+    def write(current=None, only=None):
+        """only: the files in which something changed; without it all of them."""
         if not (save and prices):
             return
         try:
             rates = {"divine": market.divine(), "chaos": market._rate("chaos")}
         except MarketError:
             rates = {}
-        listed = []
+        listed, left = {path: [] for path in (only or files)}, dict.fromkeys(files, 0)
         for n, item in enumerate(items):
+            left[files[n]] += n not in rows or rows[n][5] != "done"
+            if files[n] not in listed:
+                continue
             entry = details.get(n) or old.get(bare(item["text"]))
             state = rows[n][5] if n in rows else "working" if n == current else "waiting"
             if entry is None:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
-            listed.append(dict(entry, state=state))
-        left = len(needy) - len(asked) + len(items) - len(rows)
-        market._save(details_file, {"time": time.time(), "rates": rates, "problem": problem, "left": left, "items": listed})
+            listed[files[n]].append(dict(entry, state=state))
+        for path, entries in listed.items():
+            market._save(path, {"time": time.time(), "rates": rates, "problem": problem, "left": left[path], "items": entries})
 
+    if progress and len(set(files)) > 1:
+        write()
+    before = None  # the file of the item that was just done
     for count, n in enumerate(order):
         item, state = items[n], "done"
         if progress:
-            write(n)
+            write(n, {files[n], before or files[n]})
+            before = files[n]
             progress({"phase": "pricing", "item": item["title"], "done": count, "total": len(items),
                       "searches": sum(1 for m in order[count:] if m in needy), "saved": len(known)})
         # after a refusal stop searching the trade site; currency prices still come from the digest
@@ -380,11 +410,18 @@ def main():
     options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST", help="also try whether crafting first pays")
     options.add_argument("--no-history", action="store_true", help="search every item, do not take prices from the history")
     options.add_argument("--details", help="for stash_map: the file of the tab, instead of the one that belongs to the items file")
+    options.add_argument("--tab", nargs=2, action="append", metavar=("FILE", "DETAILS"), help="for stash_map: a tab and the file of its prices, instead of the "
+                         "items file; give it once per tab: the most promising items of all of them are priced first")
     options.add_argument("--progress", action="store_true", help="for stash_map: report every item, wait out the trade limits")
     args = options.parse_args()
     if args.plan is not None and (args.no_prices or args.no_upgrades):
         options.error("--plan needs prices and Path of Building")
-    texts = read_items(os.path.abspath(args.file))
+    details = args.details or details_of(args.file)
+    if args.tab:
+        read = [(text, prices) for path, prices in args.tab for text in read_items(path)]
+        texts, details = [text for text, _ in read], [prices for _, prices in read]
+    else:
+        texts = read_items(os.path.abspath(args.file))
     if not texts:
         sys.exit("no items in " + args.file)
     engine = xml = None
@@ -396,7 +433,7 @@ def main():
             print(PROGRESS + json.dumps(event), flush=True)
         market.on_wait = lambda seconds: seconds > 3 and report({"phase": "limit", "wait": seconds})
     cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=args.plan, progress=report,
-                          reuse=not args.no_history, details_file=args.details or details_of(args.file)))
+                          reuse=not args.no_history, details_file=details))
 
 if __name__ == "__main__":
     main()

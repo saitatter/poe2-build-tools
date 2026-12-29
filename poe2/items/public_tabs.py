@@ -140,16 +140,24 @@ def tab_name(entry):
 
 
 def changes(open_path, entries, known):
-    """(titles of the items that are not in the public tabs any more, public tabs that the site no longer shows). Ask before save()."""
-    same = lambda item: (item["title"], item["ilvl"], tuple(item["mods"]))  # not the class: older imports wrote it wrong
+    """(the items that are not in the public tabs any more, public tabs that the site no longer shows). Ask before save().
+    What left is kept until the user says whether it was sold (stash_tab.left_file); what is there again is taken off that list."""
+    same = stash_tab.same_item
     now = {same(parse(text_of(entry, known))) for entry in entries}
     shown, left, missing = {tab_name(entry) for entry in entries}, [], []
-    for name, (path, _) in stash_jobs.tabs(open_path).items():
+    for name, (path, prices) in stash_jobs.tabs(open_path).items():
         if name.startswith("public "):
             if name not in shown:
                 missing.append(name)
                 continue
-            left += [item["title"] for item in (parse(row[4]) for row in stash_tab.read_scan(path)) if same(item) not in now]
+            rates = triage.Market._load(prices).get("rates", {})
+            for item in (parse(row[4]) for row in stash_tab.read_scan(path)):
+                if same(item) not in now:
+                    left.append({"title": item["title"], "text": item["text"], "tab": name, "asked": stash_tab.noted(item["note"], rates), "time": time.time()})
+    file = stash_tab.left_file(open_path)
+    waiting = [e for e in triage.Market._load(file).get("items", []) if same(parse(e["text"])) not in now]
+    known = {same(parse(e["text"])) for e in waiting}
+    triage.Market._save(file, {"items": waiting + [e for e in left if same(parse(e["text"])) not in known]})
     return left, missing
 
 
@@ -202,7 +210,7 @@ def main():
         # only a complete answer can say what is gone
         left, missing = changes(os.path.abspath(args.open), entries, bases()) if entries and len(entries) >= total else ([], [])
         tabs = save(market, os.path.abspath(args.open), entries, bases(), say=say)
-        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": left, "missing": missing})
+        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": [e["title"] for e in left], "missing": missing})
         return ""
     cli.run(run)
 
