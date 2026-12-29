@@ -36,6 +36,7 @@
 - The installed app keeps saved calculations in its data folder instead of beside its programs.
 - Path of Building no longer leaves an empty folder in the temporary files at every start; old ones are removed.
 - `rebuild_guide` uses the Path of Building folder from the settings, and names a stage that the planner does not have.
+- A second start on a busy computer waits longer for the open window before it opens one of its own.
 
 ### Refactors
 - Everything the tools remember is in one SQLite database, `data/poe2.db`, instead of about fifty JSON files. The files of older versions are taken

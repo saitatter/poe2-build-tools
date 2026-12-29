@@ -237,7 +237,7 @@ def show_open(page, file, name=None):
     """Asks an open window to come to the front with this page. False when there is none."""
     socket = QLocalSocket()
     socket.connectToServer(name or server_name())
-    if not socket.waitForConnected(300):
+    if not socket.waitForConnected(3000):  # without a window this fails at once; a busy computer may need longer than a moment
         return False
     if os.name == "nt":
         import ctypes
