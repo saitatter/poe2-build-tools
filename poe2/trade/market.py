@@ -475,12 +475,18 @@ class Market:
         cached = self.cache.get(self._key(name))
         return bool(cached and self._fresh(cached))
 
+    def forget(self, name):
+        """The next remember() of this name asks again."""
+        self.cache.pop(self._key(name), None)
+
     def remember(self, name, load):
         """The price kept under this name, or the one load() finds, which is kept for some hours."""
         key = self._key(name)
         if self.remembers(name):
             return self.cache[key]["price"]
         price = load()
+        if price:
+            price = dict(price, at=time.time())  # when it was asked: stash_map says how old a price is
         self.cache = {k: v for k, v in self._load(CACHE).items() if self._fresh(v)}
         self.cache[key] = {"time": time.time(), "price": price}
         self._save(CACHE, self.cache)

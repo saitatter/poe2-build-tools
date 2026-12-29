@@ -5,17 +5,21 @@ No AI agent is needed, and nothing is sent to the game. Collect a tab: you press
 and Ctrl+C on each item; this window only reads the clipboard and where the mouse is. Price items asks the trade site slowly and fills
 in one item after the other, Import character refreshes the build, Settings edits config.json.
 
+For one item: Open on trade, choose the modifiers it is compared by, search it again, or copy the price note for the game.
+Price check: every item you copy with Ctrl+C is priced, also one that is in no tab. Tabs are kept side by side.
+
 Hover: details of the item. Click: keep them on screen, click again to let go. With an item kept you can plan crafting for it and
 mark it as listed, sold or withdrawn; rules are learned from what really sold (python -m poe2.trade.sales rules).
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, time, webbrowser
 
 from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import config
-from poe2.items import stash_dialogs, stash_hand, stash_jobs
+from poe2.items import one, stash_dialogs, stash_hand, stash_jobs
 from poe2.items.items import is_item, parse
 from poe2.items.triage import DETAILS
+from poe2.trade.market import Market, MarketError
 
 TITLE = "Stash prices"
 OPEN = os.path.join(config.ROOT, "data", "stash_open.txt")
@@ -182,6 +186,25 @@ def item_at(items, grid, scale, at, x, y):
 
 
 # -- the details
+def age(seconds):
+    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            number = int(seconds // size)
+            return "%d %s%s ago" % (number, word, "" if number == 1 else "s")
+    return "just now"
+
+
+LEGEND = [("head", "WHAT THE MARKS MEAN"), ("plain", "Green frame: sell. Purple: craft first. Blue: better than what you wear."),
+          ("plain", "Orange: check by hand. Brown: salvage or disenchant. Grey: little value."),
+          ("plain", "A question mark after a price: few listings, or far apart."), ("plain", "no price: nothing was found, not worth nothing.")]
+
+
+def matches(item, wanted):
+    """Whether the words typed in the search field are in the name, class or modifiers of the item."""
+    have = " ".join((item["title"], item["class"], item["text"])).lower()
+    return all(word in have for word in wanted.lower().split())
+
+
 def details(item, rates):
     """[(style, text)] about one item. Styles: title, head, big, plain, good, bad, quiet"""
     cost = lambda value: money(value, rates)
@@ -198,6 +221,8 @@ def details(item, rates):
     out.append(("head", "PRICE"))
     if worth is not None:
         out.append(("good", "Ask about " + cost(worth)))
+        if price.get("at"):
+            out.append(("quiet", "Searched " + age(time.time() - price["at"])))
         if price.get("history"):
             out.append(("quiet", "Not searched now: " + price["how"]))
         elif price.get("matches"):
@@ -315,6 +340,10 @@ class Window:
         self.stamp, self.due, self.job, self.progress, self.message, self.plans, self.written = None, None, None, None, "", {}, None
         self.asking = None  # the item a plan is asked for
         self.left = []  # items marked as no longer in the tab
+        self.base, self.tab, self.files = path, "Tab 1", (path, details_file)  # the tab of the command line, and the file of its prices
+        self.wealth_file = os.path.join(os.path.dirname(path), "wealth.json")
+        self.single, self.waiting_single, self.checking, self.checked = None, None, False, None
+        self.listing, self.sorted_by, self.listening = False, ("price", True), False
         self.hand, self.copied = None, None  # collecting by hand, and the clipboard seen last
         root.title(TITLE)
         root.configure(background=BACK)
@@ -329,10 +358,10 @@ class Window:
         self.actions = {}
         for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Stop", self.stop, FIELD, TEXT),
                                            ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
+                                           ("Price check", self.price_check, FIELD, TEXT), ("Wealth", self.wealth, FIELD, TEXT),
                                            ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
             self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(8, 0), pady=8)
         self.status = tk.StringVar()
-        tk.Label(actions, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11)).pack(side="left", padx=12)
         work = tk.Frame(root, background=PANEL)
         work.pack(side="top", fill="x")
         ttk.Style(root).configure("Stash.Horizontal.TProgressbar", background=GOLD, troughcolor=FIELD)
@@ -344,6 +373,20 @@ class Window:
         tabs.pack(side="top", fill="x")
         self.buttons = {name: button(tabs, name, lambda name=name: self.choose(name), side="left", padx=(8 if name == "All" else 0, 6), pady=(0, 8))
                         for name, _ in GROUPS}
+        view = tk.Frame(root, background=PANEL)
+        view.pack(side="top", fill="x")
+        self.tab_box = ttk.Combobox(view, values=list(stash_jobs.tabs(self.base)), state="readonly", width=16)
+        self.tab_box.set(self.tab)
+        self.tab_box.pack(side="left", padx=(8, 6), pady=(0, 8))
+        self.tab_box.bind("<<ComboboxSelected>>", lambda _: self.open_tab(self.tab_box.get()))
+        self.new = button(view, "New tab...", self.new_tab, side="left", pady=(0, 8))
+        tk.Label(view, text="Search", background=PANEL, foreground=MUTED).pack(side="left", padx=(12, 4), pady=(0, 8))
+        self.find = tk.StringVar()
+        tk.Entry(view, textvariable=self.find, width=22, background=FIELD, foreground=TEXT, insertbackground=TEXT, relief="flat").pack(
+            side="left", ipady=4, pady=(0, 8))
+        self.find.trace_add("write", lambda *_: self.redraw())
+        self.shape = button(view, "Show as list", self.toggle_list, side="left", padx=8, pady=(0, 8))
+        tk.Label(view, textvariable=self.status, background=PANEL, foreground=GOLD, font=("Segoe UI", 11)).pack(side="left", padx=8, pady=(0, 8))
         side = tk.Frame(root, background=PANEL, width=430)
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
@@ -352,6 +395,11 @@ class Window:
         marks.pack(side="bottom", fill="x", padx=12)
         self.marks = {state: button(marks, text, lambda state=state: self.note(state), side="left", expand=True, fill="x", padx=2)
                       for state, text in (("listed", "Listed for..."), ("sold", "Sold for..."), ("withdrawn", "Withdrawn"), ("undo", "Undo"))}
+        tools = tk.Frame(side, background=PANEL)
+        tools.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
+        self.tools = {key: button(tools, text, command, side="left", expand=True, fill="x", padx=2)
+                      for key, text, command in (("page", "Open on trade", self.open_page), ("mods", "Modifiers...", self.choose_mods),
+                                                 ("again", "Search again", self.search_again), ("note", "Copy note", self.copy_note))}
         slide = tk.Scrollbar(side)
         slide.pack(side="right", fill="y")
         self.words = tk.Text(side, wrap="word", background=PANEL, foreground=TEXT, relief="flat", borderwidth=0, padx=14, pady=10, cursor="arrow",
@@ -369,6 +417,22 @@ class Window:
         self.canvas.bind("<Button-1>", self.pin)
         self.canvas.bind("<Button-3>", self.context)
         self.canvas.bind("<MouseWheel>", lambda event: self.words.yview_scroll(-1 if event.delta > 0 else 1, "pages"))
+        self.list = tk.Frame(root, background=BACK)
+        style = ttk.Style(root)
+        style.configure("Stash.Treeview", background=BACK, fieldbackground=BACK, foreground=TEXT, rowheight=24, font=("Segoe UI", 10))
+        # on Windows tk 8.6.9 paints every row in the theme's colour unless its own "not selected" entry is taken out
+        inherited = [state for state in style.map("Treeview", "foreground") if state[:2] != ("!disabled", "!selected")]
+        style.map("Stash.Treeview", background=[("selected", FIELD)], foreground=inherited)
+        self.rows = ttk.Treeview(self.list, style="Stash.Treeview", columns=("item", "class", "price", "verdict"), show="headings", selectmode="browse")
+        for key, width in (("item", 340), ("class", 140), ("price", 110), ("verdict", 200)):
+            self.rows.heading(key, text=key.title(), command=lambda key=key: self.sort_by(key))
+            self.rows.column(key, width=width, anchor="w")
+        along = ttk.Scrollbar(self.list, command=self.rows.yview)
+        self.rows.configure(yscrollcommand=along.set)
+        along.pack(side="right", fill="y")
+        self.rows.pack(side="left", fill="both", expand=True)
+        self.rows.bind("<<TreeviewSelect>>", self.picked)
+        self.rows.bind("<Button-3>", self.context_row)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.watch()
 
@@ -390,6 +454,8 @@ class Window:
         if not (self.job and self.job.kind == "price"):  # left behind by a pricing that was stopped
             for item in items:
                 item["state"] = "waiting" if item["state"] == "working" else item["state"]
+        if self.checked:
+            stash_jobs.learn([self.checked], rates)
         same = lambda old: next((i for i in items if old and (i["cell"], i["text"]) == (old["cell"], old["text"])), None)
         self.items, self.rates, self.notes, self.picture, self.grid = items, rates, notes, picture, grid
         self.pinned, self.over = same(self.pinned), same(self.over)
@@ -427,24 +493,35 @@ class Window:
             return
         if self.hand:
             return self.collected()
+        self.checking = False
         self.hand = stash_hand.Collector(self.path, (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
         self.copied, self.stamp, self.pinned = stash_hand.clipboard_change(), None, None
         self.say("In the game, with the stash open: press PrintScreen (for the picture), then Ctrl+C on each item.")
         self.listen()
 
     def listen(self):
-        """One change of the clipboard is one key press of the user; it is read once."""
-        if not self.hand:
+        """One change of the clipboard is one key press of the user; it is read once. Runs while collecting or price checking."""
+        if self.listening:
+            return
+        if not (self.hand or self.checking):
             return
         change = stash_hand.clipboard_change()
         if change != self.copied:
             content = stash_hand.clipboard()
             if content is not None:  # otherwise another program holds it: try again
                 self.copied = change
-                said = self.hand.take(content, stash_hand.cursor())
-                if said:
-                    self.say(said)
-        self.root.after(100, self.listen)
+                if self.hand:
+                    said = self.hand.take(content, stash_hand.cursor())
+                    if said:
+                        self.say(said)
+                elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
+                    self.price_one({"text": content.replace("\r\n", "\n").strip()})
+        self.listening = True
+        self.root.after(100, self.listen_again)
+
+    def listen_again(self):
+        self.listening = False
+        self.listen()
 
     def collected(self):
         hand, self.hand, self.stamp = self.hand, None, None
@@ -457,14 +534,14 @@ class Window:
     def price(self):
         if not self.items:
             return self.say("nothing to price: scan the stash first")
-        self.start("price", stash_jobs.price_command(self.path, stash_jobs.options()))
+        self.start("price", stash_jobs.price_command(self.path, stash_jobs.options(), self.file))
 
     def refresh(self):
         self.start("import", stash_jobs.import_command())
 
     def ask(self):
         """sell_plan for the kept item: it loads Path of Building and waits for the limits of the trade site."""
-        item = self.pinned
+        item = self.current()
         if not item or self.job:
             return
         handle, name = tempfile.mkstemp(suffix=".txt")
@@ -482,6 +559,7 @@ class Window:
             self.controls()
 
     def follow(self):
+        self.follow_single()
         job = self.job
         if not job:
             return
@@ -494,6 +572,9 @@ class Window:
 
     def finished(self, job):
         self.stamp = None  # read the files again, also to settle items left as "working"
+        if job.kind == "price" and not job.failed and self.read():
+            selling = sum(i["worth"] for i in self.items if i["verdict"] in ("SELL", "CRAFT") and i["worth"])
+            stash_jobs.snapshot(self.wealth_file, self.tab, selling)
         if job.kind == "price":
             self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
         elif job.kind == "import":
@@ -512,6 +593,7 @@ class Window:
             self.actions[name].configure(state="disabled" if job or self.hand else "normal")
         self.actions["Collect a tab"].configure(state="disabled" if job else "normal", text="Done collecting" if self.hand else "Collect a tab")
         self.actions["Stop"].configure(state="normal" if job else "disabled")
+        self.actions["Price check"].configure(state="disabled" if self.hand else "normal", text="Stop price check" if self.checking else "Price check")
         if job and job.kind == "price":
             share = 100 * self.progress.done / self.progress.total if self.progress.total else 0
             self.bar.configure(mode="determinate", value=share)
@@ -521,7 +603,7 @@ class Window:
             self.bar.step(8)
             self.doing.set({"import": "importing the character",
                             "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
-        elif self.hand:
+        elif self.hand or self.checking or self.single:
             self.bar.configure(mode="determinate", value=0)
             self.doing.set(self.message)
         else:
@@ -532,7 +614,7 @@ class Window:
 
     # -- sales
     def note(self, state, item=None, leaves=False):
-        item = item or self.pinned
+        item = item or self.current()
         if not item:
             return
         if state not in ("listed", "sold"):
@@ -601,6 +683,186 @@ class Window:
         self.stamp, self.message = self.saved(), message
         self.choose(self.group)
 
+    # -- one item
+    def current(self):
+        return self.pinned or self.checked
+
+    def open_page(self, chosen=None):
+        item = self.current()
+        if not item:
+            return
+        try:
+            webbrowser.open(one.link(Market(), parse(item["text"]), chosen))
+        except (MarketError, OSError) as error:
+            self.say(str(error))
+
+    def choose_mods(self):
+        item = self.current()
+        if not item:
+            return
+        try:
+            choices = one.choices(Market(), parse(item["text"]))
+        except (MarketError, OSError) as error:
+            return self.say(str(error))
+        if not choices:
+            return self.say("the trade site cannot search for any modifier of this item")
+        self.asking_mods = stash_dialogs.mods_window(self.root, item["title"], choices, lambda chosen: self.price_one(item, chosen),
+                                                     lambda chosen: self.open_page(chosen))
+
+    def search_again(self):
+        item = self.current()
+        if item:
+            self.price_one(item)
+
+    def price_one(self, item, chosen=None):
+        """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits."""
+        if self.single:
+            self.waiting_single = item, chosen
+            return
+        files = []
+        for content in (item["text"], None if chosen is None else json.dumps(chosen)):
+            if content is None:
+                files.append(None)
+                continue
+            handle, name = tempfile.mkstemp(suffix=".txt")
+            with os.fdopen(handle, "w", encoding="utf-8") as f:
+                f.write(content)
+            files.append(name)
+        inside = any(i["text"] == item["text"] for i in self.items)
+        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], self.file if inside else None))
+        self.single_of = inside, [f for f in files if f]
+        self.say("searching the trade site for %s" % item.get("title", "the copied item"))
+
+    def follow_single(self):
+        job = self.single
+        if not job:
+            return
+        inside, files = self.single_of
+        for event in job.events():
+            if event["phase"] == "limit":
+                self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
+            elif event["phase"] == "result":
+                entry = event["item"]
+                if inside:
+                    self.read()
+                    self.stamp = self.saved()
+                else:
+                    self.pinned, self.checked = None, entry
+                    stash_jobs.learn([entry], self.rates)
+                self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.rates) if entry["worth"] is not None else "no price")
+                self.choose(self.group)
+        if job.over:
+            self.single = None
+            if job.failed:
+                self.message = "no price: " + job.last_line()
+            for name in files:
+                os.remove(name)
+            if self.waiting_single:
+                (item, chosen), self.waiting_single = self.waiting_single, None
+                self.price_one(item, chosen)
+        self.controls()
+
+    def price_check(self):
+        """While on, every item copied with Ctrl+C is priced."""
+        if self.hand:
+            return
+        self.checking = not self.checking
+        if self.checking:
+            self.copied = stash_hand.clipboard_change()  # not what was copied before
+            self.say("price check: hover an item in the game and press Ctrl+C")
+            self.listen()
+        else:
+            self.say("price check is off")
+
+    def copy_note(self):
+        item = self.current()
+        value = item and ((item.get("learned") or {}).get("price") or item.get("worth"))
+        if value is None:
+            return
+        note = stash_jobs.price_note(value, self.rates)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(note)
+        self.say("copied \"%s\": paste it in the price field of the item" % note)
+
+    # -- tabs
+    def open_tab(self, name):
+        if self.job or self.hand or self.single:
+            self.tab_box.set(self.tab)
+            return self.say("wait until what is running has ended")
+        found = stash_jobs.tabs(self.base)
+        path, prices = found[name]
+        self.tab, self.path, self.file = name, path, prices or self.files[1]
+        self.tab_box.configure(values=list(found))
+        self.tab_box.set(name)
+        self.pinned = self.over = self.checked = None
+        self.stamp, self.message = None, ""
+        if self.read():
+            self.stamp = self.saved()
+        self.choose(self.group)
+
+    def new_tab(self):
+        from tkinter import simpledialog
+        if self.job or self.hand or self.single:
+            return self.say("wait until what is running has ended")
+        name = simpledialog.askstring("New tab", "A name for the tab:", parent=self.root)
+        if name is None:
+            return
+        try:
+            self.open_tab(stash_jobs.new_tab(self.base, name))
+        except (ValueError, OSError) as error:
+            self.say(str(error))
+
+    def wealth(self):
+        rows = stash_jobs.sales.Ledger(stash_jobs.LocalMarket(self.rates)).rows
+        listed, sold = stash_jobs.wealth(self.wealth_file, rows)
+        self.chart = stash_dialogs.wealth_window(self.root, listed, sold, self.rates.get("divine"), (BACK, TEXT, GOLD, COLOURS["SELL"]))
+
+    # -- the list
+    def toggle_list(self):
+        self.listing = not self.listing
+        shown, hidden = (self.list, self.canvas) if self.listing else (self.canvas, self.list)
+        hidden.pack_forget()
+        shown.pack(side="left", fill="both", expand=True)
+        self.shape.configure(text="Show the picture" if self.listing else "Show as list")
+        self.redraw()
+
+    def sort_by(self, key):
+        self.sorted_by = key, not self.sorted_by[1] if self.sorted_by[0] == key else key == "price"
+        self.redraw()
+
+    def fill_list(self):
+        key, down = self.sorted_by
+        order = {"item": lambda i: i["title"].lower(), "class": lambda i: i["class"], "price": lambda i: i["worth"] or -1,
+                 "verdict": lambda i: SAYS[i["verdict"]]}[key]
+        found = sorted((n for n, item in enumerate(self.items) if self.shown(item)), key=lambda n: order(self.items[n]), reverse=down)
+        self.rows.delete(*self.rows.get_children())
+        for n in found:
+            item = self.items[n]
+            price = money(item["worth"], self.rates, True) + ("?" if unsure(item) else "") if item["worth"] is not None else "no price"
+            self.rows.insert("", "end", iid=str(n), values=(item["title"], item["class"], price, SAYS[item["verdict"]].capitalize()),
+                             tags=(item["rarity"],))
+        for rarity, colour in RARITY.items():
+            self.rows.tag_configure(rarity, foreground=colour)
+        kept = next((n for n in found if self.items[n] is self.pinned), None)
+        if kept is not None:
+            self.rows.selection_set(str(kept))
+
+    def picked(self, _=None):
+        chosen = self.rows.selection()
+        item = self.items[int(chosen[0])] if chosen else None
+        if item and item is not self.pinned:
+            self.pinned, self.checked = item, None
+            self.tell()
+
+    def context_row(self, event):
+        row = self.rows.identify_row(event.y)
+        if row:
+            self.rows.selection_set(row)
+            self.picked()
+        menu = self.menu_for(self.items[int(row)] if row else None)
+        if menu.index("end") is not None:
+            menu.tk_popup(event.x_root, event.y_root)
+
     def history(self):
         stash_dialogs.text_window(self.root, "Sales and rules", stash_jobs.history(self.rates), (BACK, TEXT))
 
@@ -616,7 +878,7 @@ class Window:
         self.tell()
 
     def shown(self, item):
-        return in_group(item, self.group)
+        return in_group(item, self.group) and matches(item, self.find.get())
 
     def redraw(self):
         if self.due is None:
@@ -625,6 +887,8 @@ class Window:
     def show(self):
         from PIL import ImageTk
         self.due = None
+        if self.listing:
+            return self.fill_list()
         size = self.canvas.winfo_width(), self.canvas.winfo_height()
         if self.stamp is None and not hasattr(self, "picture") or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
             return
@@ -655,15 +919,16 @@ class Window:
 
     def pin(self, event):
         item = self.under(event)
+        self.checked = None
         self.pinned = None if item is self.pinned else item
         self.redraw()
         self.tell()
 
     def tell(self):
-        """Writes the panel: the kept item, else the one under the mouse."""
-        item = self.pinned or self.over
+        """Writes the panel: the kept item, else the price checked one, else the one under the mouse."""
+        item = self.current() or self.over
         parts = details(item, self.rates) if item else [("title", "Point at an item"), ("quiet", "Click keeps it here. Mouse wheel: scroll this text.")] + [
-            (("quiet", "\nPrices are what sellers ask, not sales."))]
+            ("quiet", "\nPrices are what sellers ask, not sales.")] + LEGEND
         if item and item["text"] in self.plans:
             parts[3:3] = [("head", "CRAFTING PLAN, ASKED NOW"), ("plain", self.plans[item["text"]])]
         if parts != self.written:  # writing the same again would scroll back to the top
@@ -679,15 +944,23 @@ class Window:
         self.planning()
 
     def planning(self):
-        item = self.pinned
+        item = self.current()
         can = bool(item) and not self.job and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
         self.plan.configure(state="normal" if can else "disabled", background=GOLD if can else FIELD,
                             text="Planning..." if self.job and self.job.kind == "plan" else "Plan crafting for this item" if item else "Click an item to plan crafting")
         for state, button in self.marks.items():
             possible = bool(item) and (state != "undo" or bool(item.get("mark")))
             button.configure(state="normal" if possible else "disabled")
+        searchable = bool(item) and not item["unidentified"]
+        priced = bool(item) and (item.get("worth") is not None or bool((item.get("learned") or {}).get("price")))
+        # a tab that is being priced is written by that job
+        busy = self.single is not None or bool(self.job and self.job.kind == "price" and item is self.pinned)
+        for key, possible in (("page", searchable), ("mods", searchable and not busy), ("again", searchable and not busy), ("note", priced)):
+            self.tools[key].configure(state="normal" if possible else "disabled")
 
     def close(self):
+        if self.single:
+            self.single.stop()
         if self.job:
             self.job.stop()
         self.root.destroy()

@@ -75,6 +75,90 @@ def price_window(root, title, name, value, rates, chosen):
     return top
 
 
+def mods_window(root, name, choices, search, page):
+    """Which modifiers to compare by. choices: [(modifier, value or None, ticked)]; search(chosen) and page(chosen) get
+    [(modifier, lowest value or None)]."""
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+    top = tk.Toplevel(root)
+    top.title("Modifiers to search for")
+    top.resizable(False, False)
+    top.transient(root)
+    ttk.Label(top, text=name).grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(10, 4))
+    ttk.Label(top, text="at least").grid(row=0, column=1, sticky="e", padx=10)
+    rows = []
+    for number, (mod, value, ticked) in enumerate(choices, 1):
+        on = tk.BooleanVar(top, ticked)
+        ttk.Checkbutton(top, text=mod, variable=on).grid(row=number, column=0, sticky="w", padx=10, pady=1)
+        entry = ttk.Entry(top, width=8)
+        if value is not None:
+            entry.insert(0, "%g" % value)
+            entry.grid(row=number, column=1, sticky="e", padx=10, pady=1)
+        rows.append((mod, on, entry))
+
+    def chosen():
+        picked = []
+        for mod, on, entry in rows:
+            if on.get():
+                text = entry.get().strip().replace(",", ".")
+                picked.append((mod, float(text) if text else None))
+        return picked
+
+    def run(then, close):
+        try:
+            picked = chosen()
+        except ValueError:
+            return messagebox.showerror("Modifiers", "A lowest value has to be a number.", parent=top)
+        if not picked:
+            return messagebox.showerror("Modifiers", "Tick at least one modifier.", parent=top)
+        if close:
+            top.destroy()
+        then(picked)
+
+    buttons = ttk.Frame(top)
+    buttons.grid(row=len(choices) + 1, column=0, columnspan=2, sticky="e", padx=10, pady=10)
+    for text, then, close in (("Search", search, True), ("Open on trade", page, False)):
+        ttk.Button(buttons, text=text, command=lambda then=then, close=close: run(then, close)).pack(side="left", padx=4)
+    ttk.Button(buttons, text="Close", command=top.destroy).pack(side="left")
+    centred(top, root)
+    top.rows, top.chosen, top.run = rows, chosen, run
+    return top
+
+
+def wealth_window(root, listed, sold, divine, colours):
+    """Two lines over time: what the priced tabs ask together, and everything sold so far. listed, sold: [(time, exalted)]"""
+    import time, tkinter as tk
+    back, ink, first, second = colours
+    top = tk.Toplevel(root)
+    top.title("Wealth")
+    canvas = tk.Canvas(top, width=900, height=460, background=back, highlightthickness=0)
+    canvas.pack()
+    points = listed + sold
+    unit, per = ("div", divine) if divine and max((v for _, v in points), default=0) >= divine else ("ex", 1.0)
+    if not points:
+        canvas.create_text(450, 230, fill=ink, text="Nothing yet: price a tab, and mark what you sell.")
+    else:
+        start, end = min(t for t, _ in points), max(t for t, _ in points)
+        high = max(v for _, v in points) / per or 1
+        at = lambda t, v: (70 + 800 * ((t - start) / (end - start) if end > start else 0.5), 400 - 340 * v / per / high)
+        for share in (0, 0.5, 1):
+            y = 400 - 340 * share
+            canvas.create_line(70, y, 870, y, fill="#2a2d34")
+            canvas.create_text(62, y, anchor="e", fill=ink, text="%.3g %s" % (high * share, unit))
+        for moment, side in ((start, "w"), (end, "e")):
+            canvas.create_text(at(moment, 0)[0], 420, anchor=side, fill=ink, text=time.strftime("%d %b %H:%M", time.localtime(moment)))
+        for n, (name, series, colour) in enumerate((("asked for the tabs, as last priced", listed, first), ("sold so far", sold, second))):
+            spots = [at(t, v) for t, v in series]
+            if len(spots) > 1:
+                canvas.create_line(*[c for spot in spots for c in spot], fill=colour, width=2)
+            for x, y in spots:
+                canvas.create_oval(x - 3, y - 3, x + 3, y + 3, fill=colour, outline="")
+            canvas.create_text(80 + 320 * n, 25, anchor="w", fill=colour, text="%s: %.3g %s" % (name, series[-1][1] / per if series else 0, unit))
+    centred(top, root)
+    top.canvas = canvas
+    return top
+
+
 def settings_window(root, saved):
     """saved(): called after the settings are written."""
     import tkinter as tk

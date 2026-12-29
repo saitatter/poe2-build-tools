@@ -205,7 +205,7 @@ def table(market, rows):
 
 
 def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
-           save=True, plan_cost=None, progress=None, reuse=True, uses=None):
+           save=True, plan_cost=None, progress=None, reuse=True, uses=None, details_file=None):
     """reuse: take prices from the history where it can, so that fewer searches are made.
     plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
     progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
@@ -239,7 +239,8 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     # what needs no request first, then the items that matter most
     order = sorted(range(len(items)), key=lambda n: (n in needy, urgency(items[n])))
     rows, details = {}, {}
-    old = {d["text"]: d for d in (market._load(DETAILS).get("items", []) if progress else [])}
+    details_file = details_file or DETAILS
+    old = {d["text"]: d for d in (market._load(details_file).get("items", []) if progress else [])}
 
     def write(current=None):
         if not (save and prices):
@@ -256,7 +257,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
             listed.append(dict(entry, state=state))
         left = len(needy) - len(asked) + len(items) - len(rows)
-        market._save(DETAILS, {"time": time.time(), "rates": rates, "problem": problem, "left": left, "items": listed})
+        market._save(details_file, {"time": time.time(), "rates": rates, "problem": problem, "left": left, "items": listed})
 
     for count, n in enumerate(order):
         item, state = items[n], "done"
@@ -369,6 +370,7 @@ def main():
     options.add_argument("--no-prices", action="store_true")
     options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST", help="also try whether crafting first pays")
     options.add_argument("--no-history", action="store_true", help="search every item, do not take prices from the history")
+    options.add_argument("--details", help="for stash_map: the file of the tab, instead of %s" % os.path.basename(DETAILS))
     options.add_argument("--progress", action="store_true", help="for stash_map: report every item, wait out the trade limits")
     args = options.parse_args()
     if args.plan is not None and (args.no_prices or args.no_upgrades):
@@ -385,7 +387,7 @@ def main():
             print(PROGRESS + json.dumps(event), flush=True)
         market.on_wait = lambda seconds: seconds > 3 and report({"phase": "limit", "wait": seconds})
     cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=args.plan, progress=report,
-                          reuse=not args.no_history))
+                          reuse=not args.no_history, details_file=args.details))
 
 if __name__ == "__main__":
     main()

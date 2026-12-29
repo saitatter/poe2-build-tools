@@ -81,9 +81,10 @@ def _number(name, text):
 
 
 # -- the programs
-def price_command(path, chosen):
+def price_command(path, chosen, details=None):
     return (["poe2.items.triage", path, "--progress", "--min-sell", "%g" % chosen["min_sell"]]
-            + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"]))
+            + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"])
+            + (["--details", details] if details else []))
 
 
 def import_command():
@@ -127,6 +128,65 @@ class Job:
     def stop(self):
         if self.process.poll() is None:
             self.process.kill()
+
+
+# -- one item
+def one_command(item_file, chosen=None, details=None):
+    """chosen: the file with the modifiers to search for; details: the file of the tab to write the price in."""
+    command = ["poe2.items.one", item_file, "--min-sell", "%g" % options()["min_sell"]]
+    return command + (["--mods", chosen] if chosen else []) + (["--details", details] if details else [])
+
+
+def price_note(value, rates):
+    """The note that lists an item for about this many exalted, to paste in the game."""
+    for orb, name in (("divine", "divine"), ("chaos", "chaos")):
+        rate = rates.get(orb)
+        if rate and value >= 0.95 * rate:
+            return "~price %g %s" % (round(value / rate, 1), name)
+    return "~price %d exalted" % max(1, round(value))
+
+
+# -- several tabs
+def tabs(path):
+    """{name: (scan file, file of its prices)}: the tab of the command line first, then those saved beside it."""
+    folder = os.path.join(os.path.dirname(path), "tabs")
+    found = {"Tab 1": (path, None)}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith(".txt"):
+            found[name[:-4]] = (os.path.join(folder, name), os.path.join(folder, name[:-4] + ".json"))
+    return found
+
+
+def new_tab(path, name):
+    """Makes an empty tab of this name and returns the name."""
+    name = "".join(c for c in name if c.isalnum() or c in " -_").strip()[:30]
+    if not name or name in tabs(path):
+        raise ValueError("give a name that no tab has yet, of letters and numbers")
+    folder = os.path.join(os.path.dirname(path), "tabs")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, name + ".txt"), "w").close()
+    return name
+
+
+# -- what it all is worth over time
+def snapshot(path, tab, value, now=None):
+    """Keeps what the items to sell of one tab ask for together, after it was priced."""
+    kept = _read(path).get("points", [])
+    kept.append({"time": now or time.time(), "tab": tab, "value": value})
+    _write(path, {"points": kept[-2000:]})
+
+
+def wealth(path, rows):
+    """([(time, value of all tabs as last priced)], [(time, everything sold until then)]) in exalted. rows: of the sales ledger."""
+    latest, listed = {}, []
+    for point in _read(path).get("points", []):
+        latest[point["tab"]] = point["value"]
+        listed.append((point["time"], sum(latest.values())))
+    sold, total = [], 0.0
+    for row in sorted((r for r in rows if r.get("state") == "sold"), key=lambda r: r["ended"]):
+        total += row["got"]
+        sold.append((row["ended"], total))
+    return listed, sold
 
 
 def clock(seconds):

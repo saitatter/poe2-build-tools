@@ -127,6 +127,22 @@ with tempfile.TemporaryDirectory() as folder:
     check("without a picture the items are laid out, each once", [i[:4] for i in hand.items] == [(0, 0, 1, 1), (0, 1, 1, 1), (0, 2, 1, 1)])
 
 # the window with the prices
+def refused(call):
+    try:
+        call()
+    except ValueError as error:
+        return str(error)
+
+
+class Quiet:
+    """The parts of the market that need no search."""
+    league = "Test"
+
+    def filters(self, item):
+        return [("explicit.stat_life", 30.0) for mod in item["mods"] if "Life" in mod], []
+
+
+fake = Quiet()
 import json, time, types
 
 from poe2.items import stash_jobs as jobs, stash_map as m, triage
@@ -248,6 +264,71 @@ with tempfile.TemporaryDirectory() as folder:
         window.menu_for(None).invoke(0)
         check("and they can be brought back, a sale with its mark", [i["title"] for i in window.items] == before and not stash_hand.gone(scan_file)
               and not sales.Ledger(jobs.LocalMarket(window.rates)).rows and not problems)
+
+        check("a price note is in the nearest orb", [jobs.price_note(v, rates) for v in (5, 30, 450)]
+              == ["~price 5 exalted", "~price 2 chaos", "~price 1.5 divine"])
+        window.pin_item = window.items[0]
+        window.pinned = window.items[0]
+        window.choose("All")
+        window.tools["note"].invoke()
+        check("the note is copied for the game", root.clipboard_get() == jobs.price_note(window.items[0]["worth"], window.rates))
+        window.find.set("copied nothing")
+        check("the search field hides what does not match", not any(window.shown(i) for i in window.items))
+        window.find.set("ruby ring")
+        check("and keeps what does", any(window.shown(i) for i in window.items))
+        window.find.set("")
+        window.toggle_list()
+        root.update()
+        prices = [next(i for i in window.items if i["title"] == window.rows.item(row, "values")[0])["worth"] or -1 for row in window.rows.get_children()]
+        check("the list has every item, the dearest first", len(prices) == len(window.items) and prices == sorted(prices, reverse=True))
+        window.toggle_list()
+
+        opened = []
+        kept_market, kept_open, m.Market = m.Market, m.webbrowser.open, lambda: fake
+        m.webbrowser.open = opened.append
+        window.tools["page"].invoke()
+        window.tools["mods"].invoke()
+        picked = window.asking_mods.chosen()
+        window.asking_mods.destroy()
+        check("the trade page and the modifiers to choose need no search", opened and "trade2/search/poe2/" in opened[0] and "?q=" in opened[0]
+              and picked and picked[0][0] == "+30 to maximum Life" and picked[0][1] == 24 and not problems)
+        m.Market, m.webbrowser.open = kept_market, kept_open
+
+        # a job of one item: its answer is shown, also for an item that is in no tab
+        entry = dict(known, text=RING.replace("Dire", "Lone"), title="Lone Loop, Ruby Ring", worth=45.0, price={"typical": 45.0, "at": time.time() - 7200}, state="done")
+        script = 'import json; print("PROGRESS " + json.dumps({"phase": "result", "item": %s}), flush=True)' % "json.loads(%r)" % json.dumps(entry)
+        real, asked_for = jobs.subprocess.Popen, []
+        jobs.subprocess.Popen = lambda command, **more: asked_for.append(command) or real([sys.executable, "-u", "-c", script], **more)
+        window.pinned = None
+        stash_hand.clipboard_change, stash_hand.cursor = lambda: copies[0], lambda: (0, 0)
+        stash_hand.clipboard = lambda: entry["text"]
+        window.price_check()
+        copies[0] += 1
+        until = time.time() + 10
+        while time.time() < until and not (window.checked and not window.single):
+            root.update()
+        check("an item copied during a price check is priced and shown", window.checked and window.current()["title"] == "Lone Loop, Ruby Ring"
+              and "Searched 2 hours ago" in window.words.get("1.0", "end") and "--details" not in asked_for[0] and not problems)
+        window.price_check()
+        jobs.subprocess.Popen = real
+        stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
+        window.checked = None
+
+        window.open_tab("Tab 1")
+        window.open_tab(jobs.new_tab(window.base, "Rings"))
+        check("a new tab starts empty", window.tab == "Rings" and window.items == [] and not problems)
+        check("two tabs cannot have the same name", bool(refused(lambda: jobs.new_tab(window.base, "Rings"))))
+        window.open_tab("Tab 1")
+        check("and the first tab is still there", len(window.items) > 0)
+
+        history_file = os.path.join(folder, "wealth.json")
+        for when, tab, value in ((100, "a", 10.0), (200, "b", 5.0), (300, "a", 1.0)):
+            jobs.snapshot(history_file, tab, value, when)
+        listed, sold = jobs.wealth(history_file, [{"state": "sold", "ended": 250, "got": 3.0}, {"state": "listed", "ended": 0, "got": 9}])
+        check("wealth adds the last price of every tab, and the sales", [v for _, v in listed] == [10.0, 15.0, 6.0] and sold == [(250, 3.0)])
+        window.wealth()
+        check("the wealth chart opens", window.chart.winfo_exists() and window.chart.canvas.find_all())
+        window.chart.destroy()
 
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 

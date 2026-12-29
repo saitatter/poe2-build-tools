@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Features
+- The stash window prices one item: open its search on the trade site, choose the modifiers to compare by, search again, copy
+  the price note for the game. "Price check" prices every item you copy. Prices say how long ago they were searched.
+- Several tabs side by side, a sortable list beside the picture, a search field, a chart of wealth over time and a legend.
 - A right click on an item in the stash window marks it salvaged, disenchanted, sold or taken off; it leaves the tab there and
   can be brought back.
 - The stash window has filters for what to salvage and what to disenchant.
