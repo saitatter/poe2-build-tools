@@ -577,6 +577,8 @@ seller.prices = {price_item.base_key(locked): found_as_base, price_item.base_key
 verdict, why, worth = triage.judge(seller, locked, None, 2.0, True)
 check("the triage sells a fractured item as a base", (verdict, worth) == ("SELL", 330.0) and "1.1 div" in why)
 check("and a blank Exceptional one", triage.judge(seller, shoes, None, 2.0, True)[::2] == ("SELL", 33.0))
+flask = items.parse("Item Class: Life Flasks\nRarity: Unique\nBlood of the Warrior\nGargantuan Life Flask\n--------\nItem Level: 40\n--------\n90% less Life Recovered")
+check("a unique flask is priced, though flasks have no search category", triage.judge(seller, flask, None, 2.0, True)[::2] == ("SELL", 5.0))
 check("the ones that are bought as bases are asked about first", sorted([items.parse(BELT % 30), locked], key=triage.urgency)[0] is locked)
 text = "\n".join(triage.table(seller, [("SELL", "A | B", 33.0, "no", "x"), ("CHECK", "C", None, "-", "y")]))
 try:

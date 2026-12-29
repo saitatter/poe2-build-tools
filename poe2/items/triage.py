@@ -109,7 +109,9 @@ def saved(market, item):
 
 def worth_pricing(item):
     # a jewel is worth what its modifiers are: one is enough, and the item level says nothing
-    return item["class"] in CATEGORIES and (item["rarity"] in ("Rare", "Unique") or item["rarity"] == "Magic" and (
+    if item["rarity"] == "Unique":  # searched by name: also flasks, charms and what else has no category
+        return True
+    return item["class"] in CATEGORIES and (item["rarity"] == "Rare" or item["rarity"] == "Magic" and (
         bool(item["mods"]) if item["class"] == "Jewels" else len(item["mods"]) >= 2 and item["ilvl"] >= MIN_BASE_ILVL))
 
 
@@ -149,7 +151,7 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
     if item["unidentified"]:
         return "CHECK", "unidentified: identify it first", None
 
-    stack = market.stackable(item) if price_it is not False and item["class"] not in CATEGORIES else None
+    stack = market.stackable(item) if price_it is not False and item["class"] not in CATEGORIES and item["rarity"] != "Unique" else None
     if stack:
         text = "%s%s" % (amount(market, stack["total"]),
                          " (%d x %s)" % (item["stack"], amount(market, stack["each"])) if item["stack"] > 1 else "")

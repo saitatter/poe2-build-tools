@@ -6,6 +6,7 @@
 - Price check over the game: with **Price on Ctrl+C** on, the price of a copied item shows beside the mouse, and Ctrl+Shift+D switches it on and off.
 
 ### Fixes
+- Unique flasks, charms and other uniques outside the gear slots get a price; before, they were only marked to be checked by hand.
 - A stash tab that was taken away comes back also after the folder of the program was moved or renamed.
 
 ## v0.1.0 (2026-12-29)
