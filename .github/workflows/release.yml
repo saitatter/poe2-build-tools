@@ -1,71 +1,63 @@
 name: Release
 
+# The tag comes from tools/release.py, pushed with the login of a person who may change main. So the token of GitHub Actions
+# is enough here, and nothing is public before the installer has been tried.
+on:
+  push:
+    tags:
+      - "v*"
+
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
-on:
-  workflow_dispatch:
-
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  verify:
-    uses: ./.github/workflows/tests.yml
-    permissions:
-      contents: read
-
-  release:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
+  check:
     runs-on: ubuntu-latest
     outputs:
-      released: ${{ steps.semantic-release.outputs.released || 'false' }}
-      tag: ${{ steps.semantic-release.outputs.tag }}
-      version: ${{ steps.semantic-release.outputs.version }}
-      commit_sha: ${{ steps.semantic-release.outputs.commit_sha }}
-
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          persist-credentials: false
+      - name: The tag is on main and names the version of the project
+        id: version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          test "v$version" = "$GITHUB_REF_NAME"
+          python3 tools/release.py --notes "$GITHUB_REF_NAME"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Semantic release
-        id: semantic-release
-        uses: python-semantic-release/python-semantic-release@v10.7.0
-        with:
-          changelog: true
-          github_token: ${{ secrets.RELEASE_PAT || github.token }}
-          git_committer_name: github-actions[bot]
-          git_committer_email: 41898282+github-actions[bot]@users.noreply.github.com
-          build: false
+  verify:
+    needs: check
+    uses: ./.github/workflows/tests.yml
 
   package:
-    needs: release
-    if: needs.release.outputs.released == 'true'
+    needs: check
     uses: ./.github/workflows/package.yml
-    permissions:
-      contents: read
     with:
-      ref: ${{ needs.release.outputs.commit_sha }}
-      version: ${{ needs.release.outputs.version }}
+      ref: ${{ github.sha }}
+      version: ${{ needs.check.outputs.version }}
 
-  upload:
-    needs: [release, package]
+  publish:
+    needs: [verify, package]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           name: poe2-tools-windows-x64
           path: dist
-
-      - name: Upload the release files
+      - name: Publish the release with its files
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cd dist
-          sha256sum -- * > SHA256SUMS.txt
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber -- *
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          python3 tools/release.py --notes "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

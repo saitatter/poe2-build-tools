@@ -25,8 +25,10 @@ and `data/current_gear.txt`; say in the PR whether you ran it.
 - `.claude/skills/`: how an assistant should use the tools.
 - `data/` and `builds/` hold local files.
 
-Releases are prepared by the manual Release workflow on `main`: it runs the tests, puts what is under `Unreleased`
-beneath the new version, and builds the installer and the portable zip. The Package workflow builds and starts the same
+`python tools/release.py` shows the next version and its notes; with `--push` it puts what is under `Unreleased` beneath
+the new version, commits and tags that, and sends both to GitHub with your own login. The tag starts the Release workflow,
+which runs the tests, builds and tries the installer and only then publishes. If it fails for a reason outside the code,
+run it again on GitHub. The Package workflow builds and starts the same
 files for each change of the app. To build them yourself: `python -m pip install pyinstaller`, then
 `pyinstaller --noconfirm packaging/poe2-tools.spec`.
 

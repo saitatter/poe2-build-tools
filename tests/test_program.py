@@ -108,5 +108,17 @@ for name, tree in trees.items():
 print("\n".join(missing), end="\n" if missing else "")
 check("what a module takes from another one is there", len(trees) > 90 and not missing)
 
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import release
+written = "# Changelog\n\n## Unreleased\n\n## v1.2.0 (2026-01-02)\n\n### Fixes\n- One\n  goes on.\n- Two\n\n## v1.1.0 (2026-01-01)\n- Old\n"
+check("the notes of a release are its part of the changelog", release.notes(written, "v1.2.0") == "### Fixes\n- One goes on.\n- Two\n"
+      and release.notes(written, "v1.1.0") == "- Old\n")
+for tag in ("v1.2", "Unreleased"):
+    try:
+        release.notes(written, tag)
+        check("a version without notes is refused", False)
+    except ValueError:
+        check("a version without notes is refused", True)
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

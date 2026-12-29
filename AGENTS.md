@@ -7,7 +7,7 @@
 - Update `CHANGELOG.md` under `Unreleased` in the same commit, using Features,
   Fixes, Refactors, Docs or CI & Build. Describe the user-visible effect briefly.
 - Use plain text without emoji in documentation, release notes and messages.
-- Release through the Release workflow on `main`; never bump versions, publish,
+- Release with `python tools/release.py --push` on `main`; never bump versions, publish,
   push, rewrite history or replace tags unless the user requests it.
 - Prefer rebase merges for PRs with several focused commits; squash a PR only
   when it represents one change.

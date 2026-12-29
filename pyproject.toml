@@ -16,6 +16,7 @@ ignore = ["E401", "E402", "E731", "E741"]
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
 commit_parser = "conventional"
+commit_author = { env = "GIT_COMMIT_AUTHOR" }  # tools/release.py names you
 commit_message = "chore(release): {version}\n\nRecord the reviewed changelog and package version."
 tag_format = "v{version}"
 allow_zero_version = true

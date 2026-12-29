@@ -48,6 +48,7 @@
 
 ### CI & Build
 - Every change of the app is built, started and installed on GitHub. A release has the installer, the portable zip and their checksums.
+- `python tools/release.py --push` makes a release. No personal token has to be kept on GitHub, and nothing is public before the installer was tried.
 - The checks of flake8-bugbear and flake8-simplify are on.
 
 ### Docs
