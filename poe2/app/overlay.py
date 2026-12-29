@@ -1,4 +1,4 @@
-"""The price of a copied item over the game, and the key that turns price checking on and off.
+"""Short words over the game, and the key that turns price checking on and off. The price itself is in price_panel.py.
 
 The window takes no focus and lets every click through, so the game is played on under it. It shows over a game in
 "Windowed Fullscreen" or in a window, not in exclusive fullscreen. Nothing is sent to the game: the key is one that Windows
@@ -16,15 +16,7 @@ KEYS = "Ctrl+Shift+D"  # turns price checking on and off, also while the game ha
 MODIFIERS, KEY = 0x0002 | 0x0004 | 0x4000, ord("D")  # Ctrl, Shift, once for each press
 WM_HOTKEY = 0x0312
 WIDE, ASIDE = 320, 24
-AWAY, LONGEST = 150, 20.0  # an answer goes when the mouse has moved this far, or after this many seconds
-
-
-def name_of(text):
-    """The name of a copied item: the lines between its rarity and the first rule."""
-    lines = text.split("\n")
-    start = next((n + 1 for n, line in enumerate(lines) if line.startswith("Rarity:")), 0)
-    end = next((n for n in range(start, len(lines)) if lines[n].startswith("---")), len(lines))
-    return ", ".join(lines[start:end]) or "the copied item"
+AWAY, LONGEST = 150, 6.0  # the words go when the mouse has moved this far, or after this many seconds
 
 
 class Overlay(QLabel):
@@ -37,14 +29,13 @@ class Overlay(QLabel):
         self.setWordWrap(True)
         self.setFixedWidth(WIDE)
         self.setStyleSheet("background: %s; color: %s; border: 1px solid %s; padding: 8px 10px" % (PANEL, TEXT, EDGE))
-        self.anchor, self.answered, self.left = QPoint(), False, 0.0
+        self.anchor, self.left = QPoint(), 0.0
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.watch)
 
-    def show_words(self, title, body, at=None, answered=True):
-        """body: rich text. at: where the mouse was, None to stay where it is. answered: it may go by itself now."""
-        if at is not None or not self.isVisible():
-            self.anchor = at if at is not None else QCursor.pos()
+    def show_words(self, title, body, at):
+        """body: rich text. at: where the mouse is."""
+        self.anchor = at
         self.setText("<p style='color:%s; font-weight:600; margin:0'>%s</p>%s" % (GOLD, html.escape(title), body))
         self.adjustSize()
         screen = QGuiApplication.screenAt(self.anchor) or QGuiApplication.primaryScreen()
@@ -55,14 +46,12 @@ class Overlay(QLabel):
         if y + self.height() > room.bottom():
             y = self.anchor.y() - ASIDE - self.height()
         self.move(max(room.left(), x), max(room.top(), y))
-        self.answered, self.left = answered, LONGEST
+        self.left = LONGEST
         self.show()
         self.raise_()
         self.clock.start(100)
 
     def watch(self):
-        if not self.answered:
-            return
         self.left -= 0.1
         if self.left <= 0 or (QCursor.pos() - self.anchor).manhattanLength() > AWAY:
             self.dismiss()

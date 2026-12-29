@@ -5,12 +5,16 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QInputDialog
 
-from poe2.app import dialogs, stash_shown
-from poe2.app.overlay import KEYS, Overlay, name_of
+from poe2.app import dialogs
+from poe2.app.overlay import KEYS, Overlay
+from poe2.app.price_panel import PricePanel
 from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
 from poe2.trade.market import Market, MarketError
+
+
+KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
 
 class Work:
@@ -23,7 +27,9 @@ class Work:
         self.asking, self.imported = None, None  # the item a plan was asked for; what the import found
         self.single, self.single_of, self.waiting_single = None, None, None
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
-        self.peek, self.watched = Overlay(), None  # the price over the game, and the copied item it waits for
+        self.peek, self.watched = Overlay(), None  # short words over the game, and the copied item whose price is waited for
+        self.panel = PricePanel(self.search_chosen, self.open_chosen)
+        self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
 
@@ -78,9 +84,7 @@ class Work:
             if said:
                 self.say(said)
         elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
-            self.watched = content.replace("\r\n", "\n").strip()
-            self.peek.show_words(name_of(self.watched), "<p>Searching the trade site...</p>", QCursor.pos(), answered=False)
-            self.price_one({"text": self.watched})
+            self.price_copied(content.replace("\r\n", "\n").strip())
 
     def collected(self):
         hand, self.hand, self.page.stamp = self.hand, None, None
@@ -276,10 +280,11 @@ class Work:
         if item:
             self.price_one(item)
 
-    def price_one(self, item, chosen=None):
-        """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits."""
+    def price_one(self, item, chosen=None, fresh=True):
+        """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits.
+        fresh=False: a price that was searched in the last hours will do."""
         if self.single:
-            self.waiting_single = item, chosen
+            self.waiting_single = item, chosen, fresh
             return
         files = []
         for content in (item["text"], None if chosen is None else json.dumps(chosen)):
@@ -291,7 +296,7 @@ class Work:
                 f.write(content)
             files.append(name)
         inside = next((i["home"][2] for i in self.page.items if i["text"] == item["text"]), None)  # the file its price is written in
-        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], inside))
+        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], inside, fresh))
         self.single_of = inside, [f for f in files if f], item["text"]
         self.say("searching the trade site for %s" % item.get("title", "the copied item"))
 
@@ -304,9 +309,10 @@ class Work:
             if event["phase"] == "limit":
                 self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
                 if asked == self.watched:
-                    self.peek.show_words(name_of(asked), "<p>%s</p>" % self.message.capitalize(), answered=False)
+                    self.panel.say(self.message.capitalize())
             elif event["phase"] == "result":
                 entry = event["item"]
+                self.answers[asked] = time.time(), entry
                 if inside:
                     self.page.read()
                     self.page.stamp = self.page.saved()
@@ -326,21 +332,58 @@ class Work:
             if job.failed:
                 self.message = "no price: " + job.last_line()
                 if asked == self.watched:
-                    self.peek.show_words(name_of(asked), "<p>%s</p>" % html.escape(self.message))
+                    self.panel.say(html.escape(self.message))
             for name in files:
                 os.remove(name)
             if self.waiting_single:
-                (item, chosen), self.waiting_single = self.waiting_single, None
-                self.price_one(item, chosen)
+                waiting, self.waiting_single = self.waiting_single, None
+                self.price_one(*waiting)
         self.controls()
 
+    def price_copied(self, text):
+        """An item copied during a price check: the answer of a moment ago is shown again, else it is searched once."""
+        self.peek.dismiss()
+        same = text == self.panel.item_text
+        if same:
+            self.panel.open()  # as it was left, with its ticks
+        else:
+            self.panel.show_item(text, self.choices_of(text))
+        known = self.answers.get(text)
+        if known and time.time() - known[0] < KEPT:
+            self.watched = None
+            if not same:
+                self.panel.show_price(known[1], self.page.rates)
+            return
+        self.watched = text
+        running = self.single and self.single_of[2] == text
+        if not (running or self.waiting_single and self.waiting_single[0]["text"] == text):
+            self.panel.say("Searching the trade site...")
+            self.price_one({"text": text}, fresh=False)
+
     def show_over(self, entry):
-        """The short card of a price checked item, over the game."""
-        known = next((i for i in self.page.items if i["text"] == entry["text"]), None) or dict(entry)
-        if "learned" not in known:
-            stash_jobs.learn([known], self.page.rates)
-        self.peek.show_words(entry["title"], stash_shown.words(known, self.page.rates, False, None, 1.0, self.page.icon_folder, self.page.orbs()))
+        """The price of a price checked item, in the panel over the game."""
+        self.panel.show_price(entry, entry.get("rates") or self.page.rates)  # a tab keeps the rates of its own day
         self.watched = None
+
+    def choices_of(self, text):
+        """What the item can be searched by; nothing when the trade site does not answer."""
+        try:
+            return one.choices(Market(), parse(text))
+        except (MarketError, OSError):
+            return []
+
+    def search_chosen(self, text, chosen):
+        if not chosen and parse(text)["rarity"] != "Unique":
+            return self.panel.say("Tick at least one modifier.")
+        self.watched = text
+        self.panel.say("Searching the trade site...")
+        self.price_one({"text": text}, chosen or None)
+
+    def open_chosen(self, text, chosen):
+        try:
+            webbrowser.open(one.link(Market(), parse(text), chosen or None))
+        except (MarketError, OSError) as error:
+            self.panel.say(html.escape(str(error)))
 
     def hotkey(self):
         """The key that turns price checking on and off from inside the game: what happened is shown there."""
@@ -361,11 +404,13 @@ class Work:
         if not self.checking:
             self.watched = None
             self.peek.dismiss()
+            self.panel.hide()
         self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
 
     def close(self):
         self.ears.stop()
         self.peek.dismiss()
+        self.panel.hide()
         if self.hand:
             self.hand.finish()
         if self.single:

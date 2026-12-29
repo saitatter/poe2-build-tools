@@ -259,7 +259,8 @@ with tempfile.TemporaryDirectory() as folder:
     page.work.collect()
     check("and shows it", until(lambda: [i["title"] for i in page.items] == ["Copied Loop, Ruby Ring"]))
     page.open_tab("Tab 1")
-    result = dict(KNOWN, text=RING.replace("Dire", "Lone"), title="Lone Loop, Ruby Ring", worth=45.0, price={"typical": 45.0, "at": time.time() - 7200}, state="done")
+    offer = {"amount": 45, "currency": "exalted", "ilvl": 80, "seller": "Some<b>one#1", "listed": "2026-12-01T10:00:00Z"}
+    result = dict(KNOWN, text=RING.replace("Dire", "Lone"), title="Lone Loop, Ruby Ring", worth=45.0, price={"typical": 45.0, "at": time.time() - 7200, "offers": [offer]}, state="done")
     real, commands = jobs.subprocess.Popen, []
 
     def acting(script):
@@ -268,12 +269,35 @@ with tempfile.TemporaryDirectory() as folder:
 
     acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
     stash_hand.clipboard = lambda: result["text"]
-    page.work.peek.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    for over in (page.work.peek, page.work.panel):
+        over.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    page.work.choices_of = lambda text: [("+30 to maximum Life", 24.0, True)]
     page.work.price_check()
     copies[0] += 1
     check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
           and "Searched 2 hours ago" in said() and "--details" not in commands[0])
-    check("its price is also shown over the game", page.work.peek.isVisible() and "Lone Loop" in page.work.peek.text() and "Ask about" in page.work.peek.text())
+    panel = page.work.panel
+    check("its price is also shown over the game", panel.isVisible() and "Lone Loop" in panel.text() and "about " in panel.text() and "maximum Life" in panel.text())
+    check("with the listings, the seller's name as plain words", "45 ex" in panel.listings.text() and "Some&lt;b&gt;one#1" in panel.listings.text())
+    line = panel.rows[0][1]
+    panel.toggle(line)
+    unticked = panel.chosen()
+    panel.toggle(line)
+    check("a click on a modifier ticks and unticks it", unticked == [] and panel.chosen() == [("+30 to maximum Life", 24.0)])
+    check("and it says what to ask, in whole orbs", "List it for 3 chaos" in panel.value.text() and panel.note == "~price 3 chaos")
+    page.work.show_over(dict(result, rates={"divine": 45.0}))
+    check("a price is said in orbs at the rates of its search, not those of the tab", "about 1.0 div" in panel.value.text() and panel.note == "~price 1 divine")
+    page.work.show_over(result)
+    before = len(commands)
+    copies[0] += 1
+    page.work.listen()
+    check("the same item again shows the answer without a search", len(commands) == before and not page.work.single and "about " in panel.text() and "--kept" in commands[-1])
+    searched = []
+    page.work.price_one = lambda item, chosen=None: searched.append(chosen)
+    panel.lower(1.0)
+    panel.run(panel.search)
+    del page.work.price_one
+    check("the ticked modifiers and lowest rolls are searched again", searched == [[("+30 to maximum Life", 30.0)]])
     page.work.hotkey()
     check("the key switches price checking off and says so", not page.work.checking and "Price check off" in page.work.peek.text())
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept

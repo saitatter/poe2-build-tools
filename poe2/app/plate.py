@@ -104,11 +104,23 @@ def plain(pieces):
 class Plate(QWidget):
     def __init__(self):
         super().__init__()
+        self.marked, self.clicked = set(), None  # numbers of lines in "placed" that are lit up; clicked(number) when a line is clicked
         self.names, self.parts, self.rarity, self.scale, self.placed, self.head, self.rules = [], [], "", 1.0, [], 0, []
         self.runic, self.sign = False, ""
 
     def text(self):
         return "\n".join(self.names + [" ".join(filter(None, (side, plain(line), plain(tier)))) for part in self.parts for side, line, tier, _ in part])
+
+    def lines(self):
+        """[(text, top, height)] of each modifier or property as it was laid out."""
+        return [(" ".join(plain(line).strip() for line in broken), y, 20 * self.scale * len(broken)) for y, broken, *_ in self.placed]
+
+    def mousePressEvent(self, event):
+        spot = event.position().y()
+        hit = next((n for n, (_, y, high) in enumerate(self.lines()) if y <= spot < y + high), None)
+        if hit is None or not self.clicked:
+            return event.ignore()  # for whoever is around it, to drag by
+        self.clicked(hit)
 
     def letters(self, size):
         font = QFont(game_font() or "Palatino Linotype")
@@ -161,8 +173,10 @@ class Plate(QWidget):
             small.setFamily("Segoe UI") if any("~" in plain(tier) for _, _, _, tier, _, _ in self.placed) else None  # its "~" looks like a minus
         slanted = self.letters(16)
         slanted.setItalic(True)
-        for y, broken, side, tier, band, flavour in self.placed:
+        for number, (y, broken, side, tier, band, flavour) in enumerate(self.placed):
             high = 20 * s
+            if number in self.marked:
+                pen.fillRect(QRectF(34 * s, y, wide - 68 * s, high * len(broken)), QColor(150, 140, 120, 60))
             ends = picture("hovermodbgabyss") if band == BANDS["desecrated"] else None
             if ends:
                 half = min(wide / 2, ends.width() / 2 * s / AS_IN_GAME)

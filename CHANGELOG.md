@@ -3,9 +3,12 @@
 ## Unreleased
 
 ### Features
-- Price check over the game: with **Price on Ctrl+C** on, the price of a copied item shows beside the mouse, and Ctrl+Shift+D switches it on and off.
+- The price to ask is a whole number of the largest orb that comes close to the value, so 2.7 divine is asked in chaos and not as a decimal.
+- Price check over the game: with **Price on Ctrl+C** on, a panel shows the copied item as the game draws it, its price and the cheapest listings; click modifiers to search by them, set lowest rolls, search again or open the trade site. It can be dragged, and Ctrl+Shift+D switches it on and off. The same item copied again shows the last answer without a new search.
 
 ### Fixes
+- An item with few listings is no longer priced too high: the price comes from the cheapest quarter, not from the middle of the first ten.
+- The price check says a price in divine and chaos at the rates of that search, not at those saved with the open stash tab.
 - Unique flasks, charms and other uniques outside the gear slots get a price; before, they were only marked to be checked by hand.
 - A stash tab that was taken away comes back also after the folder of the program was moved or renamed.
 

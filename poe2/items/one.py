@@ -1,10 +1,10 @@
 """One item: its price now, a search with the modifiers chosen by hand, and the page of that search on the trade site.
 
-Usage: python -m poe2.items.one ITEM_FILE [--mods FILE] [--details FILE]
+Usage: python -m poe2.items.one ITEM_FILE [--mods FILE] [--details FILE] [--kept]
 --mods: [[modifier, lowest value or null], ...] to search for instead of the usual choice. --details: the file of a stash
-tab in which the price of this item is written. The last line is what the app reads.
+tab in which the price of this item is written. --kept: a price searched in the last hours is used, without a search. The last line is what the app reads.
 """
-import argparse, json, time
+import argparse, contextlib, json, time
 
 from poe2.core import cli, store
 from poe2.items import triage
@@ -12,7 +12,7 @@ from poe2.items.items import bare, parse
 from poe2.trade import rolls
 from poe2.trade.history import History
 from poe2.trade.listings import query_link
-from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
+from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited, asking
 
 SHARE = 0.8  # a similar item may roll this much lower
 
@@ -58,18 +58,21 @@ def search(market, item, chosen):
     """What the cheapest listings with the chosen modifiers ask."""
     wanted, how = query(market, item, chosen)
     result = market.search(wanted)
-    values = market.prices(result)
+    offers = []
+    values = market.prices(result, offers)
     if not values:
         return {"matches": 0, "how": how, "at": time.time()}
-    return {"matches": result.get("total", len(values)), "how": how, "low": values[min(1, len(values) - 1)],
-            "typical": values[len(values) // 2], "at": time.time()}
+    total = result.get("total", len(values))
+    return {"matches": total, "how": how, "offers": offers, "low": values[min(1, len(values) - 1)],
+            "typical": asking(values, total), "at": time.time()}
 
 
-def price(market, text, min_sell, chosen=None):
-    """The entry of the window for this item, searched now."""
+def price(market, text, min_sell, chosen=None, fresh=True):
+    """The entry of the window for this item, searched now; fresh=False: unless its price is still kept."""
     item = parse(text)
     if chosen is None:
-        market.forget(market.gear_key(item))
+        if fresh:
+            market.forget(market.gear_key(item))
         verdict, why, value = triage.judge(market, item, None, min_sell, True)
         # asked for by hand: a price also for what a whole tab would not be searched for
         if item.get("price") is None and value is None and item["class"] in CATEGORIES and not item["unidentified"]:
@@ -86,7 +89,10 @@ def price(market, text, min_sell, chosen=None):
         verdict, why = "SELL" if worth >= min_sell else "KEEP", "; ".join(filter(None, [(item.get("price") or {}).get("how")]))
     elif chosen is not None:
         verdict, why = "CHECK", "no listing with the chosen modifiers"
-    return dict(triage.detail(market, None, dict(item, worth=worth), verdict, why, None, 1), state="done")
+    rates = {}
+    with contextlib.suppress(MarketError):  # the rates of this search, to say its price in orbs
+        rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
+    return dict(triage.detail(market, None, dict(item, worth=worth), verdict, why, None, 1), state="done", rates=rates)
 
 
 def keep(market, path, entry):
@@ -113,6 +119,7 @@ def main():
     options.add_argument("file")
     options.add_argument("--mods")
     options.add_argument("--details")
+    options.add_argument("--kept", action="store_true")
     options.add_argument("--min-sell", type=float, default=2.0)
     args = options.parse_args()
     with open(args.file, encoding="utf-8-sig") as f:
@@ -129,7 +136,7 @@ def main():
     def run():
         while True:
             try:
-                entry = price(market, text, args.min_sell, chosen)
+                entry = price(market, text, args.min_sell, chosen, not args.kept)
                 break
             except RateLimited as error:
                 say({"phase": "limit", "wait": error.wait})

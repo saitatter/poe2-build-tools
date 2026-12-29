@@ -212,19 +212,30 @@ def imported_words(event):
 
 
 # -- one item
-def one_command(item_file, chosen=None, details=None):
-    """chosen: the file with the modifiers to search for; details: the file of the tab to write the price in."""
+def one_command(item_file, chosen=None, details=None, fresh=True):
+    """chosen: the file with the modifiers to search for; details: the file of the tab to write the price in; fresh: search again,
+    also when its price of the last hours is kept."""
     command = ["poe2.items.one", item_file, "--min-sell", "%g" % options()["min_sell"]]
-    return command + (["--mods", chosen] if chosen else []) + (["--details", details] if details else [])
+    return command + (["--mods", chosen] if chosen else []) + (["--details", details] if details else []) + ([] if fresh else ["--kept"])
+
+
+CLOSE = 0.03  # how far a whole number of an orb may be from the value
+
+
+def ask_in(value, rates):
+    """(how many, orb) to ask for about this many exalted: the largest orb in which a whole number comes close, so that
+    2.7 divine is asked in chaos and not rounded to 3."""
+    for orb in ("divine", "chaos"):
+        rate = rates.get(orb)
+        count = round(value / rate) if rate else 0
+        if count and abs(count * rate - value) <= CLOSE * value:
+            return count, orb
+    return max(1, round(value)), "exalted"
 
 
 def price_note(value, rates):
     """The note that lists an item for about this many exalted, to paste in the game."""
-    for orb, name in (("divine", "divine"), ("chaos", "chaos")):
-        rate = rates.get(orb)
-        if rate and value >= 0.95 * rate:
-            return "~price %g %s" % (round(value / rate, 1), name)
-    return "~price %d exalted" % max(1, round(value))
+    return "~price %d %s" % ask_in(value, rates)
 
 
 # -- several tabs

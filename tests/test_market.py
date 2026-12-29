@@ -133,7 +133,10 @@ check("but not when it wants a login", len(sent) == 2)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)
-first.search, first.prices = lambda query: {"total": 50}, lambda result: [3.0, 4.0, 5.0, 5.0, 5.0]
+first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None: [3.0, 4.0, 5.0, 5.0, 5.0]
+few = [5.0, 6.0, 8.0, 10.0, 12.0, 12.8, 15.2, 17.0, 17.0, 17.0]
+check("with few listings the price comes from the cheap end, not from the middle of nearly all of them",
+      (market.asking(few, 12), market.asking(few, 9000), market.asking([3.0], 1)) == (10.0, 12.8, 3.0))
 check("a unique that is cheap on poe.ninja is asked on the trade site", first.gear(dict(item, name="Cheap", text="c"))["typical"] == 5.0)
 
 shared = os.path.join(folder, "shared")

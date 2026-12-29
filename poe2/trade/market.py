@@ -41,6 +41,12 @@ def by_text(entries):
     return stats
 
 
+def asking(values, total):
+    """The price to ask, from the cheapest listings (sorted) of "total" matches: the middle of those that were read, but never
+    from above the cheapest quarter of all. With 12 matches the 10 that are read are nearly all of them, the dear ones too."""
+    return values[min(len(values) // 2, max(1, total // 4), len(values) - 1)]
+
+
 class Market(Rates):
     def __init__(self, league=config.LEAGUE):
         super().__init__(league)
@@ -88,7 +94,8 @@ class Market(Rates):
         url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(self.league))
         return self.get(url, {"query": query, "sort": {"price": "asc"}}, policy="search")
 
-    def prices(self, result):
+    def prices(self, result, offers=None):
+        """What the first listings ask, in exalted. offers: a list that gets one line about each of them, the cheapest first."""
         ids = result["result"][:10]
         if not ids:
             return []
@@ -99,6 +106,10 @@ class Market(Rates):
             rate = price and self.rate(price.get("currency", ""))
             if rate:
                 values.append(price["amount"] * rate)
+                if offers is not None:
+                    listing = entry["listing"]
+                    offers.append({"amount": price["amount"], "currency": price["currency"], "ilvl": (entry.get("item") or {}).get("ilvl"),
+                                   "seller": (listing.get("account") or {}).get("name", ""), "listed": listing.get("indexed", "")})
         return sorted(values)
 
     @staticmethod
@@ -110,7 +121,7 @@ class Market(Rates):
     @staticmethod
     def gear_key(item):
         # change it with the way of searching, or old prices stay for days
-        return ("by key modifiers, cheap uniques on the site " if item["rarity"] == "Unique" else "by key modifiers ") + bare(item["text"])
+        return ("by key modifiers, from the cheap quarter, cheap uniques on the site " if item["rarity"] == "Unique" else "by key modifiers, from the cheap quarter ") + bare(item["text"])
 
     def gear(self, item):
         """Estimate from the cheapest instant-buyout listings with similar modifiers; a unique from poe.ninja unless it is cheap there."""
@@ -170,8 +181,10 @@ class Market(Rates):
             result = self.search(query)
             if result.get("total", 0) >= 4 or (query, how) == attempts[-1]:
                 break
-        values = self.prices(result)
+        offers = []
+        values = self.prices(result, offers)
         if not values:
             return {"matches": 0, "how": how}
-        return {"matches": result.get("total", len(values)), "how": how,
-                "low": values[min(1, len(values) - 1)], "typical": values[len(values) // 2]}
+        total = result.get("total", len(values))
+        return {"matches": total, "how": how, "offers": offers,
+                "low": values[min(1, len(values) - 1)], "typical": asking(values, total)}

@@ -212,8 +212,9 @@ with tempfile.TemporaryDirectory() as folder:
     sorts = {v: [name for name, _ in stash_tab.GROUPS[1:-1] if stash_tab.in_group({"verdict": v}, name)] for v in stash_tab.SAYS}
     check("what to salvage and what to disenchant have groups of their own, and every verdict has one group",
           sorts["SALVAGE"] == ["Salvage"] and sorts["DISENCHANT"] == ["Disenchant"] and all(len(names) == 1 for names in sorts.values()))
+    check("2.7 divine is asked in chaos, not rounded to 3 divine", jobs.price_note(2.7 * 375.7, {"divine": 375.7, "chaos": 22.9}) == "~price 44 chaos")
     check("a price note is in the nearest orb", [jobs.price_note(v, rates) for v in (5, 30, 450)]
-          == ["~price 5 exalted", "~price 2 chaos", "~price 1.5 divine"])
+          == ["~price 5 exalted", "~price 2 chaos", "~price 30 chaos"])
     history_file = os.path.join(folder, "wealth")
     for when, name, value in ((100, "a", 10.0), (200, "b", 5.0), (300, "a", 1.0)):
         jobs.snapshot(history_file, name, value, when)
