@@ -9,6 +9,8 @@
   character, edit the settings and plan crafting. It opens before the first scan too.
 - Items can be marked in the window as listed, sold or withdrawn. Rules learned from the sales say which items bring more or less than their
   estimate or do not sell; `sales` with `action=rules` gives them with the data.
+- Uniques show what else they are good for: an ingredient for Loreweave, what the Verisium Anvil can make of them and what that sells for, a
+  special copy whose price is probably too low, and unidentified ones on a base that the installed NeverSink filter ranks high.
 - Pricing asks the trade site less: an item like one you sold or one searched lately takes that price, and items whose modifiers were always
   cheap are not searched (every fifth still is, and none is advised to be destroyed). Settings or `--no-history` turn it off.
 - Path of Building MCP server, trade upgrade search ranked by PoB, item triage and a Claude Code skill.

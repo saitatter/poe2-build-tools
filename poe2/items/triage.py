@@ -12,6 +12,7 @@ from poe2.items.items import parse, read_items
 from poe2.crafting import sell_plan
 from poe2.trade import combos, price_item, sales
 from poe2.trade.history import History
+from poe2.trade.uses import Uses
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
 from poe2.core.measure import text_file
 from poe2.core.pob_engine import Engine
@@ -189,7 +190,7 @@ def detail(market, book, item, verdict, why, craft, sells_at):
     near = book and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
     return {"text": item["text"], "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"], "corrupted": item["corrupted"],
             "unidentified": item["unidentified"], "verdict": verdict, "why": why, "worth": item.get("worth"), "price": price, "craft": extra,
-            "listed": float(listed.group(1)) * rate if rate else None, "closest": combos.closest(book, item, item.get("worth")) if near else []}
+            "listed": float(listed.group(1)) * rate if rate else None, "uses": item.get("uses") or [], "closest": combos.closest(book, item, item.get("worth")) if near else []}
 
 
 def table(market, rows):
@@ -201,7 +202,7 @@ def table(market, rows):
 
 
 def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
-           save=True, plan_cost=None, progress=None, reuse=True):
+           save=True, plan_cost=None, progress=None, reuse=True, uses=None):
     """reuse: take prices from the history where it can, so that fewer searches are made.
     plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
     progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
@@ -230,6 +231,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
         needy = [n for n in needy if n not in known]
     asked = set(sorted(needy, key=lambda n: urgency(items[n]))[:max_searched])
     ledger = sales.Ledger(market) if prices else None
+    uses = (uses or Uses(market)) if prices else None
     crafting = plan_cost is not None and engine and prices
     # what needs no request first, then the items that matter most
     order = sorted(range(len(items)), key=lambda n: (n in needy, urgency(items[n])))
@@ -300,6 +302,12 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
                 verdict, key = "CRAFT", -plan.net
                 why = "first %s; run sell_plan before each step; %s" % (plan.steps[0].name, why)
         worth = item["worth"] if item["worth"] is not None else value if verdict in ("SELL", "CRAFT") else None
+        item["uses"] = uses.of(item, worth, search=problem is None) if uses else []
+        if item["uses"]:
+            why = "; ".join(filter(None, [why] + [u["says"].rstrip(".") for u in item["uses"]]))
+            # a unique that is worth more as something else must not sit among the things to throw away
+            if verdict in ("KEEP", "SALVAGE", "DISENCHANT") and any(u["warning"] or (u["value"] or 0) >= min_sell for u in item["uses"]):
+                verdict, key = "CHECK", -max((u["value"] or 0) for u in item["uses"])
         rows[n] = (verdict, key, item["title"], why, worth, state, extra)
         if prices:
             details[n] = detail(market, book, dict(item, worth=worth), verdict, why, craft, ledger.share()[0] if crafting else 1)
