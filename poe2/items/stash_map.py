@@ -16,7 +16,7 @@ import argparse, json, os, re, subprocess, sys, tempfile, time, webbrowser
 from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import config
-from poe2.items import one, stash_dialogs, stash_hand, stash_jobs
+from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs
 from poe2.items.items import is_item, parse
 from poe2.items.triage import DETAILS
 from poe2.trade.market import Market, MarketError
@@ -158,7 +158,22 @@ def badge(item, rates):
     return lines
 
 
-def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=()):
+PRICE = re.compile(r"(\d[\d.]*) (ex|chaos|div)\b(?! damage| Resist)")  # a price written in words, not a modifier
+
+
+def with_icon(text, icons, letters, room):
+    """(words before the icon, orb, words after) for a price on an item: the name of the orb is dropped when both do not fit."""
+    found = PRICE.search(text)
+    if not found or found.group(2) not in icons:
+        return None
+    side = letters.getbbox("Ag")[3]
+    for words in (text[:found.end()], text[:found.end(1)]):
+        if letters.getlength(words) + side + 3 + letters.getlength(text[found.end():]) <= room:
+            break
+    return words, found.group(2), text[found.end():]
+
+
+def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=(), icons=()):
     """(picture of this size with the prices on it, scale, place of the tab in it)"""
     scale = min(size[0] / picture.width, size[1] / picture.height)
     fitted = picture.resize((max(1, round(picture.width * scale)), max(1, round(picture.height * scale))), Image.LANCZOS)
@@ -185,7 +200,19 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
             if right - left < 8:
                 break
             pen.rectangle((left + 2, bottom - high * (number + 1) - 1, right - 2, bottom - high * number - 2), fill=(0, 0, 0, 190))
-            pen.text(((left + right) / 2, bottom - high * (number + 0.5) - 1), text, fill=colour, font=letters, anchor="mm")
+            middle = bottom - high * (number + 0.5) - 1
+            split = with_icon(text, icons, letters, right - left - 4) if icons else None
+            if not split:
+                pen.text(((left + right) / 2, middle), text, fill=colour, font=letters, anchor="mm")
+                continue
+            before, orb, after = split
+            side = letters.getbbox("Ag")[3]
+            x = (left + right - letters.getlength(before) - side - 3 - letters.getlength(after)) / 2
+            pen.text((x, middle), before, fill=colour, font=letters, anchor="lm")
+            x += letters.getlength(before) + 3
+            small = icons[orb].resize((side, side), Image.LANCZOS)
+            view.paste(small, (round(x), round(middle - side / 2)), small)
+            pen.text((x + side, middle), after, fill=colour, font=letters, anchor="lm")
     return view, scale, at
 
 
@@ -356,6 +383,7 @@ class Window:
         self.base, self.tab, self.files = path, "Tab 1", (path, details_file)  # the tab of the command line, and the file of its prices
         self.wealth_file = os.path.join(os.path.dirname(path), "wealth.json")
         self.single, self.waiting_single, self.checking, self.checked = None, None, False, None
+        self.icon_folder, self.icons, self.small = os.path.join(os.path.dirname(path), "icons"), {}, {}
         self.listing, self.sorted_by, self.listening = False, ("price", True), False
         self.hand, self.copied = None, None  # collecting by hand, and the clipboard seen last
         root.title(TITLE)
@@ -696,6 +724,20 @@ class Window:
         self.stamp, self.message = self.saved(), message
         self.choose(self.group)
 
+    # -- the icons of the orbs
+    def orbs(self):
+        """The pictures of the orbs, looked for again while some are missing."""
+        if len(self.icons) < len(stash_icons.ORBS):
+            self.icons = stash_icons.load(self.icon_folder)
+        return self.icons
+
+    def panel_icons(self):
+        from PIL import ImageTk
+        for word, picture in self.orbs().items():
+            if word not in self.small:
+                self.small[word] = ImageTk.PhotoImage(picture.resize((17, 17), Image.LANCZOS), master=self.root)
+        return self.small
+
     # -- one item
     def current(self):
         return self.pinned or self.checked
@@ -907,7 +949,7 @@ class Window:
         size = self.canvas.winfo_width(), self.canvas.winfo_height()
         if self.stamp is None and not hasattr(self, "picture") or min(size) < 100:  # not laid out yet; <Configure> comes with the real size
             return
-        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned, [cell for _, _, cell in self.left])
+        view, self.scale, self.at = paint(self.picture, self.grid, self.items, self.rates, size, self.shown, self.pinned, [cell for _, _, cell in self.left], self.orbs())
         self.photo = ImageTk.PhotoImage(view, master=self.root)
         self.canvas.delete("all")
         self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
@@ -950,8 +992,15 @@ class Window:
             self.written = parts
             self.words.configure(state="normal")
             self.words.delete("1.0", "end")
+            icons = self.panel_icons()
             for style, text in parts:
-                self.words.insert("end", text + "\n", style)
+                done = 0
+                for found in PRICE.finditer(text) if icons else ():
+                    if found.group(2) in icons:  # the icon after the name of the orb
+                        self.words.insert("end", text[done:found.end()], style)
+                        self.words.image_create("end", image=icons[found.group(2)], padx=2)
+                        done = found.end()
+                self.words.insert("end", text[done:] + "\n", style)
             self.words.configure(state="disabled")
         if item:
             self.words.tag_configure("title", foreground=RARITY.get(item["rarity"], TEXT))
@@ -1015,7 +1064,7 @@ def main():
     root = tk.Tk()
     root.minsize(1000, 620)
     root.geometry("%dx%d+40+20" % (min(root.winfo_screenwidth() - 80, 1500), min(root.winfo_screenheight() - 120, 1080)))
-    Window(root, path, args.image)
+    stash_icons.fetch_later(Window(root, path, args.image).icon_folder)
     root.mainloop()
 
 

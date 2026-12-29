@@ -269,6 +269,22 @@ with tempfile.TemporaryDirectory() as folder:
         check("and they can be brought back, a sale with its mark", [i["title"] for i in window.items] == before and not stash_hand.gone(scan_file)
               and not sales.Ledger(jobs.LocalMarket(window.rates)).rows and not problems)
 
+        from poe2.items import stash_icons
+        os.makedirs(window.icon_folder)
+        for word in stash_icons.ORBS:
+            Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(window.icon_folder, word + ".png"))
+        letters = m.font(12, True)
+        check("the name of the orb stays beside its icon where both fit", m.with_icon("listed 2 chaos", window.orbs(), letters, 200) == ("listed 2 chaos", "chaos", "")
+              and m.with_icon("2 chaos?", window.orbs(), letters, 40) == ("2", "chaos", "?") and m.with_icon("no price", window.orbs(), letters, 40) is None
+              and not m.PRICE.search("Adds 1 to 5 chaos damage"))
+        window.pinned = window.items[0]
+        window.written = None
+        window.choose("All")
+        root.update()
+        check("icons are in the panel and on the picture", window.words.image_names() and (0, 255, 255) in {
+              c for _, c in m.paint(window.picture, window.grid, window.items, window.rates, (900, 900), icons=window.orbs())[0].getcolors(10 ** 6)} and not problems)
+        check("fetching asks nothing when the icons are there", stash_icons.fetch(window.icon_folder, market=object()) is None)
+
         check("a price note is in the nearest orb", [jobs.price_note(v, rates) for v in (5, 30, 450)]
               == ["~price 5 exalted", "~price 2 chaos", "~price 1.5 divine"])
         window.pin_item = window.items[0]
