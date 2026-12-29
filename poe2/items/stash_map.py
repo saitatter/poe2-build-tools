@@ -110,8 +110,10 @@ def money(value, rates, short=False):
         return "?"
     if divine and value >= 0.95 * divine:
         return "%.1f div" % (value / divine)
-    exalted = "%.0f" % value if value >= 9.5 else "%.1f" % value if value % 1 >= 0.05 and value < 5 else "%.0f" % value
-    return exalted + ("" if short else " ex" + (" (%.1f chaos)" % (value / chaos) if chaos and value >= chaos else ""))
+    number = lambda some: ("%.1f" % some).replace(".0", "") if some < 10 else "%.0f" % some
+    if chaos and value >= 0.95 * chaos:  # asked in the orb a buyer would be asked for
+        return "%s chaos" % number(value / chaos) + ("" if short else " (%.0f ex)" % value)
+    return number(value) + " ex"
 
 
 def unsure(item):
@@ -128,6 +130,8 @@ def badge(item, rates):
         return [("SOLD", COLOURS["SELL"])]
     if state != "done" and item["worth"] is None and not item["unidentified"]:
         return [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
+    if item["worth"] is None:  # why there is no price, not a bare question mark
+        price = {"SALVAGE": "salvage", "DISENCHANT": "disench.", "BASE": "base"}.get(item["verdict"], "no price")
     lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
     craft = item["craft"] or {}
     if mark == "listed":
@@ -136,7 +140,7 @@ def badge(item, rates):
         best = max(item["uses"], key=lambda u: (u["warning"], u["value"] or 0))
         lines.append((best["tag"], COLOURS["CHECK"]))
     if craft.get("net") is not None:
-        lines.append(("craft +%.0f" % craft["net"], COLOURS["CRAFT"]))
+        lines.append(("craft +" + money(craft["net"], rates, True), COLOURS["CRAFT"]))
     return lines
 
 

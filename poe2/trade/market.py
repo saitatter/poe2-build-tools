@@ -33,6 +33,7 @@ UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJe
 TOTAL, TOTAL_WINDOW = 15, 300   # requests of all kinds together
 CAREFUL, CAREFUL_FOR = 8, 1800  # the same, for this many seconds after a refusal has ended
 CACHE_HOURS = 6
+NINJA_FLOOR = 10  # exalted; below this poe.ninja's price of a unique can be many times under what the site asks
 CHEAP_HOURS = 48  # an item worth under 2 exalted rarely becomes worth selling
 
 CATEGORIES = {
@@ -453,11 +454,19 @@ class Market:
 
     @staticmethod
     def gear_key(item):
-        return "by key modifiers " + item["text"]  # change it with the way of searching, or old prices stay for days
+        # change it with the way of searching, or old prices stay for days
+        return ("by key modifiers, cheap uniques on the site " if item["rarity"] == "Unique" else "by key modifiers ") + item["text"]
 
     def gear(self, item):
-        """Estimate from the cheapest instant-buyout listings with similar modifiers."""
-        return self.remember(self.gear_key(item), lambda: (item["rarity"] == "Unique" and self.unique(item)) or self._estimate(item))
+        """Estimate from the cheapest instant-buyout listings with similar modifiers; a unique from poe.ninja unless it is cheap there."""
+        return self.remember(self.gear_key(item), lambda: self._unique_price(item) if item["rarity"] == "Unique" else self._estimate(item))
+
+    def _unique_price(self, item):
+        known = self.unique(item)
+        if known and known["typical"] >= NINJA_FLOOR:
+            return known
+        asked = self._estimate(item)
+        return asked if asked and asked.get("typical") is not None else known or asked
 
     def _key(self, name):
         return hashlib.sha1((self.league + name).encode("utf-8")).hexdigest()

@@ -158,10 +158,16 @@ with tempfile.TemporaryDirectory() as folder:
     view, scale, at = m.paint(picture, grid, items, got, (500, 500))
     centre = lambda item: tuple((a + b) / 2 for a, b in zip(m.box_of(item, grid, scale, at)[:2], m.box_of(item, grid, scale, at)[2:]))
     check("the item under the mouse is found", all(m.item_at(items, grid, scale, at, *centre(i)) is i for i in items) and m.item_at(items, grid, scale, at, 499, 499) is None)
-    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("30?", "#ffffff"), ("craft +20", m.COLOURS["CRAFT"])])
+    check("an item without a price says why", [m.badge(dict(items[0], worth=None, craft=None, uses=[], verdict=v), got)[0][0]
+                                             for v in ("CHECK", "SALVAGE", "DISENCHANT")] == ["no price", "salvage", "disench."])
+    jewel = {"class": "Jewels", "rarity": "Magic", "mods": ["10% increased Fire Damage"], "ilvl": 60}
+    check("a magic jewel is priced whatever its level", triage.worth_pricing(jewel) and not triage.worth_pricing(dict(jewel, mods=[]))
+          and not triage.worth_pricing(dict(jewel, **{"class": "Rings"})))
+    check("a price is given in the nearest orb", [m.money(v, got, True) for v in (0.9, 12, 30, 300, 450)] == ["0.9 ex", "12 ex", "2 chaos", "1.0 div", "1.5 div"])
+    check("uncertain prices carry a question mark", m.badge(items[0], got) == [("2 chaos?", "#ffffff"), ("craft +1.3 chaos", m.COLOURS["CRAFT"])])
     said = "\n".join(text for _, text in m.details(items[0], got))
     check("the details have the steps, when to stop and what is missing", all(part in said for part in (
-        "1. Exalted Orb", "2. Chaos Orb", "less than 45 ex", "needs +80 to maximum Life (50% there)", "has 80+ total", "probably too much")))
+        "1. Exalted Orb", "2. Chaos Orb", "less than 3 chaos", "needs +80 to maximum Life (50% there)", "has 80+ total", "probably too much")))
     untried = dict(items[0], craft={"says": "not tried: x", "why": "not tried: x"})
     check("not tried is not called not worth it", "Not tried: x." in [text for _, text in m.details(untried, got)])
     try:
@@ -232,7 +238,7 @@ with tempfile.TemporaryDirectory() as folder:
         window.marks["sold"].invoke()
         simpledialog.askstring = asked
         check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD"
-              and "Marked sold for 30 ex" in window.words.get("1.0", "end"))
+              and "Marked sold for 2 chaos (30 ex)" in window.words.get("1.0", "end"))
         window.marks["undo"].invoke()
         check("and the mark can be taken back", window.pinned["mark"] is None and not problems)
 

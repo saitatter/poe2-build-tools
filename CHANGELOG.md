@@ -81,6 +81,10 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- A unique that costs under 10 ex on poe.ninja is asked on the trade site, where it can be listed for many times more. The stash
+  window names prices in the nearest orb: exalted, chaos or divine.
+- Magic jewels are priced, whatever their item level. An item without a price says why instead of a question mark, and is under
+  "Not known yet" rather than "Little value".
 - The triage says "not tried" instead of "no" when no combination price is known to judge crafting by, and also tries cheap items.
 - Items marked "Unidentified (Tier 3)" are recognised as unidentified.
 - `find_upgrades` names much better items that only lack a few attribute points or a resistance, instead of saying that nothing beats the worn one.

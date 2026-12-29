@@ -103,9 +103,11 @@ loads = []
 for _ in range(2):
     Market()._cached("x", 1, lambda: loads.append(1) or {"a": 1})
 check("slow data is downloaded once", len(loads) == 1)
-first._uniques = {"name|base": [7.0, 12]}
+first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
-check("uniques are priced without the trade site", first.gear(item)["typical"] == 7.0)
+check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)
+first._search, first._prices = lambda query: {"total": 50}, lambda result: [3.0, 4.0, 5.0, 5.0, 5.0]
+check("a unique that is cheap on poe.ninja is asked on the trade site", first.gear(dict(item, name="Cheap", text="c"))["typical"] == 5.0)
 
 shared = os.path.join(folder, "shared")
 started = [subprocess.Popen([sys.executable, os.path.abspath(__file__), shared]) for _ in range(3)]

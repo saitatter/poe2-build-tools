@@ -74,8 +74,9 @@ def saved(market, item):
 
 
 def worth_pricing(item):
-    return item["class"] in CATEGORIES and (item["rarity"] in ("Rare", "Unique") or (
-        item["rarity"] == "Magic" and len(item["mods"]) >= 2 and item["ilvl"] >= MIN_BASE_ILVL))
+    # a jewel is worth what its modifiers are: one is enough, and the item level says nothing
+    return item["class"] in CATEGORIES and (item["rarity"] in ("Rare", "Unique") or item["rarity"] == "Magic" and (
+        bool(item["mods"]) if item["class"] == "Jewels" else len(item["mods"]) >= 2 and item["ilvl"] >= MIN_BASE_ILVL))
 
 
 def breakdown(market, item):
@@ -155,7 +156,9 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
         return "BASE", "; ".join(["ilvl %d, %s" % (item["ilvl"], item["base"])] + notes), None
     if destroy:
         return destroy[0], "; ".join([destroy[1]] + notes), None
-    return "KEEP", "; ".join(notes) or "no price or rule for %s" % (item["class"] or "this item"), None
+    if price is None:  # nothing is known about it: not the same as worth little
+        return "CHECK", "; ".join(notes) or "no price or rule for %s: look at it yourself" % (item["class"] or "this item"), None
+    return "KEEP", "; ".join(notes), None
 
 
 def craft_first(engine, build_xml, market, book, item, most, sells_at):
