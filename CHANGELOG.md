@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- "Import listings" reads your public stash tabs from the trade site into the stash window, with places and listed prices.
 - Prices in the stash window are a number and the game's icon of the orb; the icons are fetched once, on the first start.
 - The price an item is listed or was sold for is written on it in the stash window.
 - The stash window prices one item: open its search on the trade site, choose the modifiers to compare by, search again, copy
@@ -90,6 +91,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- A price check of an item that is in the open tab now shows it.
 - The small windows of the stash window open over its middle instead of the corner of the screen.
 - A unique that costs under 10 ex on poe.ninja is asked on the trade site, where it can be listed for many times more. The stash
   window names prices in the nearest orb: exalted, chaos or divine.

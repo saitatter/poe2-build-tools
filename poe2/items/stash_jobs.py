@@ -81,6 +81,18 @@ def _number(name, text):
 
 
 # -- the programs
+def public_command(account, path):
+    return ["poe2.items.public_tabs", account, "--open", path]
+
+
+def save_account(account):
+    values = settings()
+    if not values:
+        raise ValueError("config.json cannot be read; it is left as it is")
+    values["account"] = account
+    _write(CONFIG, values)
+
+
 def price_command(path, chosen, details=None):
     return (["poe2.items.triage", path, "--progress", "--min-sell", "%g" % chosen["min_sell"]]
             + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"])

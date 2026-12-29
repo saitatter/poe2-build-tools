@@ -85,6 +85,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 |---|---|
 | Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
 | Price items, Stop | asks the trade site item by item; what was priced is kept |
+| Import listings | reads your public tabs from the trade site: places and listed prices, nothing to copy |
 | Price check | while on, every item you copy with Ctrl+C is priced, also one that is in no tab |
 | Open on trade, Modifiers... | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |
 | Search again, Copy note | asks the price of one item again; copies `~price 2 chaos` to paste in the game |

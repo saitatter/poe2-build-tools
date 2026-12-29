@@ -2,7 +2,7 @@
 from poe2.core import builds, config
 from poe2.items import stash_jobs
 
-FIELDS = (("league", "League"), ("character", "Character"), ("build", "Path of Building file"), ("skills", "Skills, comma separated"),
+FIELDS = (("league", "League"), ("character", "Character"), ("account", "Account name, Name#1234"), ("build", "Path of Building file"), ("skills", "Skills, comma separated"),
           ("disabled_skills", "Skills to switch off"), ("budgets", "Upgrade budgets, exalted"), ("ehp_weight", "EHP weight (0.5: 2% EHP = 1% damage)"),
           ("planner", "Maxroll planner id"), ("guide_build", "Guide build"))
 NUMBERS = (("max_cost", "Most exalted to spend crafting one item"), ("min_sell", "Worth listing from, exalted"))

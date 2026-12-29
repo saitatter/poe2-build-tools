@@ -142,7 +142,9 @@ def badge(item, rates):
         got = item["mark"].get("got")
         return [("SOLD " + money(got, rates, True) if got else "SOLD", COLOURS["SELL"])]
     if state != "done" and item["worth"] is None and not item["unidentified"]:
-        return [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
+        waiting = [({"working": "pricing", "failed": "failed"}.get(state, "waiting"), "#ffffff" if state == "working" else COLOURS["CHECK"])]
+        asked = listed_price(item)  # known before anything is searched
+        return waiting + ([("listed " + money(asked, rates, True), COLOURS["EQUIP"])] if asked else [])
     if item["worth"] is None:  # why there is no price, not a bare question mark
         price = {"SALVAGE": "salvage", "DISENCHANT": "disench.", "BASE": "base"}.get(item["verdict"], "no price")
     lines = [("identify", COLOURS["CHECK"])] if item["unidentified"] else [(price, "#ffffff" if item["worth"] else COLOURS["CHECK"])]
@@ -418,7 +420,8 @@ class Window:
         actions = tk.Frame(root, background=PANEL)
         actions.pack(side="top", fill="x")
         self.actions = {}
-        for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Stop", self.stop, FIELD, TEXT),
+        for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Import listings", self.import_listings, FIELD, TEXT),
+                                           ("Stop", self.stop, FIELD, TEXT),
                                            ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
                                            ("Price check", self.price_check, FIELD, TEXT), ("Wealth", self.wealth, FIELD, TEXT),
                                            ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
@@ -599,6 +602,36 @@ class Window:
         if stash_jobs.options()["price_after_collecting"] and self.read():
             self.price()
 
+    def import_listings(self):
+        """What is in the public tabs, from the trade site."""
+        from tkinter import simpledialog
+        if self.job or self.hand:
+            return
+        account = stash_jobs.settings().get("account")
+        if not account:
+            account = (simpledialog.askstring("Import listings", "Your account name, as the site shows it (Name#1234).\n"
+                                              "Only public tabs can be seen.", parent=self.root) or "").strip()
+            if not account:
+                return
+            try:
+                stash_jobs.save_account(account)
+            except (ValueError, OSError) as error:
+                return self.say(str(error))
+        self.imported = None
+        self.start("public", stash_jobs.public_command(account, self.base))
+
+    def listings_read(self, job):
+        found = self.imported
+        if job.failed or not found:
+            self.message = "import failed: " + job.last_line()
+            return
+        if not found["tabs"]:
+            self.message = "the site shows no listing of this account: is a tab public, and is the league right?"
+            return
+        self.open_tab(sorted(found["tabs"])[0])
+        missed = " (the site names only %d of %d)" % (found["got"], found["total"]) if found["total"] > found["got"] else ""
+        self.message = "%d listed items in %d public tabs%s; Price items compares them with the market" % (found["got"], len(found["tabs"]), missed)
+
     def price(self):
         if not self.items:
             return self.say("nothing to price: scan the stash first")
@@ -632,7 +665,10 @@ class Window:
         if not job:
             return
         for event in job.events():
-            self.progress.take(event)
+            if event["phase"] == "imported":
+                self.imported = event
+            else:
+                self.progress.take(event)
         if job.over:
             self.job = None
             self.finished(job)
@@ -645,6 +681,8 @@ class Window:
             stash_jobs.snapshot(self.wealth_file, self.tab, selling)
         if job.kind == "price":
             self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
+        elif job.kind == "public":
+            self.listings_read(job)
         elif job.kind == "import":
             self.message = "import failed: " + job.last_line() if job.failed else "character imported"
             stash_dialogs.text_window(self.root, "Import character", job.text, (BACK, TEXT))
@@ -657,7 +695,7 @@ class Window:
 
     def controls(self):
         job = self.job
-        for name in ("Price items", "Import character"):
+        for name in ("Price items", "Import character", "Import listings"):
             self.actions[name].configure(state="disabled" if job or self.hand else "normal")
         self.actions["Collect a tab"].configure(state="disabled" if job else "normal", text="Done collecting" if self.hand else "Collect a tab")
         self.actions["Stop"].configure(state="normal" if job else "disabled")
@@ -669,7 +707,8 @@ class Window:
         elif job:
             self.bar.configure(mode="indeterminate")
             self.bar.step(8)
-            self.doing.set({"import": "importing the character",
+            self.doing.set({"import": "importing the character", "public": "reading your public tabs on the trade site" + (
+                               ": %d of %d" % (self.progress.done, self.progress.total) if self.progress.total else ""),
                             "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
         elif self.hand or self.checking or self.single:
             self.bar.configure(mode="determinate", value=0)
@@ -812,14 +851,14 @@ class Window:
             files.append(name)
         inside = any(i["text"] == item["text"] for i in self.items)
         self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], self.file if inside else None))
-        self.single_of = inside, [f for f in files if f]
+        self.single_of = inside, [f for f in files if f], item["text"]
         self.say("searching the trade site for %s" % item.get("title", "the copied item"))
 
     def follow_single(self):
         job = self.single
         if not job:
             return
-        inside, files = self.single_of
+        inside, files, asked = self.single_of
         for event in job.events():
             if event["phase"] == "limit":
                 self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
@@ -828,6 +867,9 @@ class Window:
                 if inside:
                     self.read()
                     self.stamp = self.saved()
+                    # show it, also when it was only copied and not the one in the panel
+                    self.checked = None
+                    self.pinned = next((i for i in self.items if i["text"] == asked), self.pinned)
                 else:
                     self.pinned, self.checked = None, entry
                     stash_jobs.learn([entry], self.rates)

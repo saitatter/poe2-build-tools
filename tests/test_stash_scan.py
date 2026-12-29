@@ -337,6 +337,18 @@ with tempfile.TemporaryDirectory() as folder:
               and "Searched 2 hours ago" in window.words.get("1.0", "end") and "--details" not in asked_for[0] and not problems)
         window.price_check()
         jobs.subprocess.Popen = real
+        inside = window.items[-1]
+        script = 'import json; print("PROGRESS " + json.dumps({"phase": "result", "item": %s}), flush=True)' % "json.loads(%r)" % json.dumps(
+            dict(known, text=inside["text"], state="done"))
+        jobs.subprocess.Popen = lambda command, **more: real([sys.executable, "-u", "-c", script], **more)
+        window.pinned = window.checked = None
+        window.price_one({"text": inside["text"]})
+        until = time.time() + 10
+        while time.time() < until and window.single:
+            root.update()
+        check("a checked item that is in the tab is shown too", window.current() and window.current()["text"] == inside["text"])
+        jobs.subprocess.Popen = real
+        window.pinned = None
         stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
         window.checked = None
 
@@ -346,6 +358,36 @@ with tempfile.TemporaryDirectory() as folder:
         check("two tabs cannot have the same name", bool(refused(lambda: jobs.new_tab(window.base, "Rings"))))
         window.open_tab("Tab 1")
         check("and the first tab is still there", len(window.items) > 0)
+
+        from poe2.items import public_tabs
+        entry = {"listing": {"price": {"type": "~b/o", "amount": 2, "currency": "chaos"}, "stash": {"name": "19", "x": 10, "y": 0}},
+                 "item": {"name": "Phoenix Fingers", "typeLine": "Grim Gloves", "baseType": "Grim Gloves", "rarity": "Rare", "ilvl": 66, "w": 2, "h": 2,
+                          "frameType": 2, "properties": [{"name": "[EnergyShield|Energy Shield]", "values": [["88", 1]], "type": 18}],
+                          "explicitMods": [{"description": "+66 to maximum Life"}], "implicitMods": [{"description": "Immune to [Curse|Curses]"}]}}
+        copied = public_tabs.text_of(entry, {"Grim Gloves": "Gloves"})
+        got_back = public_tabs.parse(copied)
+        check("a listing becomes the text of an item", (got_back["class"], got_back["title"], got_back["mods"], got_back["note"])
+              == ("Gloves", "Phoenix Fingers, Grim Gloves", ["+66 to maximum Life"], "~b/o 2 chaos") and "Energy Shield: 88" in copied)
+
+
+        class Site:
+            league, calls = "Test", []
+
+            def _get(self, url, payload=None, policy=None):
+                self.calls.append(policy)
+                return {"total": 1, "result": ["a"], "id": "q"} if policy == "search" else {"result": [entry]}
+
+
+        site = Site()
+        check("one search and one page for a single listing", public_tabs.listings(site, "Me#1") == ([entry], 1) and site.calls == ["search", "fetch"])
+        store = __import__("poe2.trade.market", fromlist=["Market"]).Market("Test")
+        store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+        made = public_tabs.save(store, window.base, [entry], {"Grim Gloves": "Gloves"})
+        window.open_tab("public 19")
+        check("a public tab opens with the places and the listed prices", made == {"public 19": 1} and len(window.items) == 1
+              and tuple(window.items[0]["cell"]) == (0, 10, 2, 2) and m.listed_price(window.items[0]) == 30 and not problems)
+        check("an item still waiting shows what it is listed for", [t for t, _ in m.badge(window.items[0], window.rates)] == ["waiting", "listed 2 chaos"])
+        window.open_tab("Tab 1")
 
         history_file = os.path.join(folder, "wealth.json")
         for when, tab, value in ((100, "a", 10.0), (200, "b", 5.0), (300, "a", 1.0)):

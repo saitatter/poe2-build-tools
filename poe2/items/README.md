@@ -9,6 +9,7 @@
 | `stash_grid.py` | | finds the grid and one box per item in a picture of a stash tab; needs numpy and Pillow |
 | `stash_map.py` | `stash_map` | the collected tab in a window (`stash-map.bat`): prices on the picture, details, crafting and sales marks; needs no agent and sends nothing to the game |
 | `stash_icons.py` | | the game's icons of the orbs, fetched once into data/icons |
+| `public_tabs.py` | | your public stash tabs from the trade site, as tabs of the stash window |
 | `one.py` | | one item: its price now, a search with chosen modifiers, the page of that search on the trade site |
 | `stash_hand.py` | | collects a tab from what the user copies: PrintScreen for the picture, Ctrl+C per item |
 | `stash_jobs.py` | | the programs, progress, settings and sales behind the buttons of `stash_map` |
