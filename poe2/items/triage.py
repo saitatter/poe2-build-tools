@@ -27,6 +27,7 @@ DETAILS = os.path.join(ROOT, "data", "triage_items")  # the same for the app, in
 OPEN, TABS = os.path.join(ROOT, "data", "stash_open.txt"), os.path.join(ROOT, "data", "tabs")  # Tab 1 and the other tabs of it
 BASE_CLASSES = {"Bows", "Quivers", "Helmets", "Body Armours", "Gloves", "Boots", "Rings", "Amulets", "Belts", "Jewels"}
 MIN_BASE_ILVL = 75
+FEW, APART = 10, 10  # with fewer listings than this, one that asks this many times the price makes the price doubtful
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
 WEAPONS_MARTIAL = {"Bows", "Crossbows", "Quarterstaves", "Spears", "One Hand Maces", "Two Hand Maces", "Talismans"}
 WEAPONS_CASTER = {"Wands", "Staves", "Sceptres"}
@@ -85,10 +86,8 @@ def promise(market, book, history, item, looks=None):
     if item["unidentified"]:
         return 0.0
     guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)] if looks is None or urgency(item) == 0 else looks / estimates.PER_PRICE]
-    found = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
+    guesses.append(asked(market, item) or 0)  # the user thought about this price
     try:
-        if found:  # the user thought about this price
-            guesses.append(float(found.group(1)) * (market.rate(found.group(2)) or 0))
         if item["rarity"] == "Unique":
             guesses.append((market.unique(item) or {}).get("typical") or 0)
         guesses.append(combos.promise(book, item))
@@ -99,6 +98,16 @@ def promise(market, book, history, item, looks=None):
     guesses.append(history.like(item) or 0)
     low = rolls.weak(item)
     return max(guesses) + 0.5 * sum(mod not in low for mod in item["mods"])
+
+
+def asked(market, item):
+    """What the user asks for the item in its note, in exalted, or None."""
+    found = re.match(r"~\S+ ([\d.]+)(?:/([\d.]+))? (\S+)", item["note"])
+    try:
+        rate = market.rate(found.group(3)) if found and market else None
+    except MarketError:
+        rate = None
+    return float(found.group(1)) / float(found.group(2) or 1) * rate if rate and float(found.group(2) or 1) else None
 
 
 def saved(market, item):
@@ -181,8 +190,13 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
         if price["typical"] >= min_sell:
             if price["matches"] is not None and price["matches"] < 4:
                 return "CHECK", "few comparable listings: " + "; ".join([text] + notes), price["typical"]
+            if price["matches"] is not None and price["matches"] < FEW and (price.get("high") or 0) >= APART * price["typical"]:
+                return "CHECK", "few comparable listings, and they differ up to %s: " % amount(market, price["high"]) + "; ".join([text] + notes), price["typical"]
             return "SELL", "; ".join([text] + notes), price["typical"]
         notes.append("on trade only " + text)
+        mine = asked(market, item) if price_it is not False else None
+        if mine and mine >= max(min_sell, 3 * price["typical"]):  # the user thought about this price: one of the two is wrong
+            return "CHECK", "; ".join(["you ask %s for it, much more than similar ones: look before destroying it" % amount(market, mine)] + notes), price["typical"]
     elif price:
         return "CHECK", "; ".join(["no comparable listing (%s)" % price["how"]] + notes), None
 
@@ -190,6 +204,8 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
         return "CHECK", "; ".join(notes), None
     if base:
         return "BASE", "; ".join(["ilvl %d, %s" % (item["ilvl"], item["base"])] + notes), None
+    if destroy and (price or {}).get("history"):  # the price of another item: a reason to keep it cheap, never one to destroy it
+        return "KEEP", "; ".join(["worth little if it is like that other item; search it before destroying it"] + notes), price["typical"]
     if destroy:
         return destroy[0], "; ".join([destroy[1]] + notes), None
     if price is None:  # nothing is known about it: not the same as worth little
@@ -221,15 +237,10 @@ def detail(market, book, item, verdict, why, craft, sells_at):
                      steps=[{"name": step.name, "cost": step.cost, "stop": None if number == 0 or stop == float("inf") else stop / sells_at}
                             for number, (step, stop) in enumerate(zip(plan.steps, plan.stops))],
                      hits=[{"chance": chance, "name": combo.name, "needs": combos.words(combo)} for combo, chance in plan.finds])
-    listed = re.match(r"~\S+ ([\d.]+) (\S+)", item["note"])
-    try:
-        rate = market.rate(listed.group(2)) if listed and market else None
-    except MarketError:
-        rate = None
     near = book and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
     return {"text": item["text"], "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"], "corrupted": item["corrupted"],
             "unidentified": item["unidentified"], "verdict": verdict, "why": why, "worth": item.get("worth"), "price": price, "craft": extra,
-            "listed": float(listed.group(1)) * rate if rate else None, "uses": item.get("uses") or [], "closest": combos.closest(book, item, item.get("worth")) if near else []}
+            "listed": asked(market, item), "uses": item.get("uses") or [], "closest": combos.closest(book, item, item.get("worth")) if near else []}
 
 
 def table(market, rows):
@@ -360,12 +371,12 @@ class Run:
         item, market = self.items[n], self.market
         verdict, why, value, state = self.verdict(n)
         try:
-            seen = combos.chance(self.book, item, value) if self.book and verdict not in ("EQUIP", "KEEP") else None
+            seen = combos.chance(self.book, item, value) if self.book and verdict != "EQUIP" and (verdict != "KEEP" or n in self.known) else None
         except MarketError:
             seen = None  # no exchange rate now
         if seen:
             why = "; ".join(filter(None, [why, seen[0]]))
-            verdict = "CHECK" if verdict in ("SALVAGE", "DISENCHANT", "BASE") else verdict
+            verdict = "CHECK" if verdict in ("SALVAGE", "DISENCHANT", "BASE", "KEEP") else verdict
         if item["note"]:
             why += "; listed now for %s" % item["note"].split(" ", 1)[-1]
         item.setdefault("worth", None)

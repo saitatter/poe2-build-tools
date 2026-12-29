@@ -245,6 +245,11 @@ def saved_file(name, options=None):
     return os.path.join(ROOT, "data", "upgrades_%s" % re.sub(r"[^a-z]+", "_", label(name, options).lower()).strip("_"))
 
 
+def go_on(asked, saved):
+    """The searches of these that an earlier call left over; all of them when it left none of these."""
+    return [q for q in asked if q[0] in saved.get("left", [])] or asked
+
+
 def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, options=None):
     """(listings, link to the weighted search) for the slot: saved ones if they answer the same question and are recent, or a new search."""
     raw = saved_file(name, options)
@@ -258,6 +263,9 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     if replay or (same and age < REUSE_MINUTES and not fresh):
         lines.append("Saved listings%s, no new search" % (" from %d min ago" % age if saved.get("time") else ""))
         return saved["listings"], saved.get("weighted")
+    going_on = bool(same and saved.get("left") and not fresh and time.time() - saved.get("began", 0) < REUSE_MINUTES * 60)
+    if not going_on:
+        saved = {}
     base, in_hand = measuring_base(engine, xml, name, options.get("base"))
     full, worn = full_weights(engine, xml, name, base)
     attack = name in ATTACKS  # its modifiers multiply each other, which a sum misses; the site knows the weapon's own DPS
@@ -275,7 +283,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
                 lines.append(text.strip())
                 print(text.strip(), file=sys.stderr, flush=True)  # progress while the search runs
         flush = staticmethod(lambda: None)
-    failed = []
+    failed, left = [], []
     special = [] if options else uniques.shortlist(engine, xml, name, level)
     if name == "jewel":
         special = uniques.with_megalomaniac(special, engine, xml, market)
@@ -286,7 +294,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
     link = full and query_link(market, weighted_query(name, full, worn, needs, level, budgets[-1]), {"statgroup.0": "desc"})
     own = rare_only(weapon_queries(name, full, in_hand, level, budgets, market.has_stat)) if attack else queries(name, weighted, needs, level, budgets)
     known = [] if options else uniques.queries(market, special, level, budgets[-1])
-    listings = {}
+    listings, before = {}, saved.get("listings") or {}
     if market.login and full:
         asked = [("highest total value up to %d ex" % b, weighted_query(name, full, worn, needs, level, b), {"statgroup.0": "desc"})
                  for b in sorted({budgets[0], *budgets[2:], budgets[-1]})]
@@ -294,19 +302,23 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
             asked = rare_only(asked[-1:] + [q for q in own if q[2] == {"dps": "desc"}])
         elif name == "jewel":  # the sum also counts modifiers that need others to do anything, so plain good jewels are asked for too
             asked += [q for q in own if q[2] == {"price": "asc"}]
-        listings = search(market, restrict(asked, options, market, KINDS[name].item_class, wide=False) + known, Log, failed, most=20)
-        if not listings:
+        listings = search(market, go_on(restrict(asked, options, market, KINDS[name].item_class, wide=False) + known, saved), Log, failed, most=20, left=left)
+        if not listings and not left and not before:
             lines.append("Nothing found with the login, searching without it")
             market.login, failed = None, []
-    if not listings:
+    if not listings and not (market.login and (left or before)):
         asked = own + ([] if attack else overlooked(name, full, weighted, needs, level, budgets[-1]))
         asked = restrict(asked, options, market, KINDS[name].item_class) + known
-        listings = search(market, asked, Log, failed, most=10)
-    if not listings:
-        raise MarketError("\n".join(lines + ["no listings"]))
-    # an unfinished search is kept for --replay but not reused as if it were complete
-    store.save(raw, {"time": 0 if failed else time.time(), "level": level, "budgets": budgets,
+        listings = search(market, go_on(asked, saved), Log, failed, most=10, left=left)
+    listings = dict(before, **listings)
+    if left:
+        lines.append("NOT FINISHED: %d searches are left (%s). What was found so far is ranked here; call again with the same arguments, without "
+                     "fresh, and it goes on from there." % (len(left), ", ".join(left)))
+    # an unfinished search is kept to go on with, and for --replay, but not reused as if it were complete
+    store.save(raw, {"time": 0 if failed else time.time(), "began": saved.get("began") or time.time(), "left": left, "level": level, "budgets": budgets,
                        "league": market.league, "options": options, "weighted": link or None, "listings": listings})
+    if not listings:
+        raise MarketError("\n".join(lines + ["no listings" + (" yet" if left else "")]))
     return listings, link or None
 
 
@@ -551,9 +563,11 @@ def rank(engine, xml, name, budgets=None, level=None, replay=False, fresh=False,
     return "\n".join(lines), best
 
 
-def find(engine, xml, *args, login=False, **kwargs):
+def find(engine, xml, *args, login=False, until=None, **kwargs):
+    """until: when the searches have to end; what is left then is for the next call."""
     from poe2.trade.trade_login import Login
     market = Market()
+    market.until = until
     market.login = Login(engine, xml) if login else None
     return rank(engine, xml, *args, market=market, **kwargs)[0]
 

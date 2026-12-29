@@ -57,11 +57,20 @@ class Rates(Site):
         values["divine"] = values["divine orb"] = rates
         return values
 
-    def unique(self, item):
-        """Price of a unique from poe.ninja, or None."""
+    def uniques(self):
+        """{"name|base", in small letters: [price of the cheapest variant, listings]} from poe.ninja."""
         if self._uniques is None:
             self._uniques = self.cached("uniques " + self.league, 3, self._load_uniques, stale=STALE_HOURS)
-        found = self._uniques.get((item["name"] + "|" + item["base"]).lower())
+        return self._uniques
+
+    def uniques_named(self, name):
+        """[("name|base", price, listings)] of the uniques with this in their name, one called exactly so first."""
+        rows = [(key, *found) for key, found in self.uniques().items() if name.lower() in key.split("|")[0]]
+        return sorted(rows, key=lambda row: (row[0].split("|")[0] != name.lower(), row[0]))
+
+    def unique(self, item):
+        """Price of a unique from poe.ninja, or None."""
+        found = self.uniques().get((item["name"] + "|" + item["base"]).lower())
         return found and {"matches": found[1], "how": "poe.ninja, any rolls", "low": found[0], "typical": found[0]}
 
     def _load_uniques(self):

@@ -464,6 +464,32 @@ store.put(sales.FILE, {"test|1": {"state": "sold", "class": "Rings", "mods": ["+
 check("what you sold comes first", history.History(Stored(), now=1000).estimate(band("Sold twin", 55))["typical"] == 45.0)
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
+# prices found for this item, or taken over from another one
+
+
+class Found(Stored):
+    def __init__(self, price):
+        self.price = price
+
+    def gear(self, item):
+        return self.price
+
+    def rate(self, name):
+        return {"exalted": 1.0, "chaos": 15.0, "divine": 300.0}.get(name)
+
+    divine = lambda self: 300.0
+    ninja = lambda self: {}
+
+
+one = lambda value, matches=2966, **more: dict({"typical": value, "low": value, "matches": matches, "how": "x"}, **more)
+plain = band("Plain", 10)
+says = lambda price, note="": triage.judge(Found(price), dict(plain, note=note, ilvl=60), None, 2.0, True)[0]
+check("a cheap item is destroyed on its own price", says(one(1.0)) == "DISENCHANT")
+borrowed = triage.judge(Found(None), dict(plain, note="", ilvl=60), None, 2.0, True, one(1.0, history="same"))
+check("but never on the price of another item", borrowed[0] == "KEEP" and borrowed[2] == 1.0)
+check("nor when the user asks much more for it", says(one(1.0), "~b/o 6 chaos") == "CHECK" and says(one(1.0), "~b/o 1 exalted") == "DISENCHANT")
+check("few listings that differ a lot are no sure price", says(one(22.0, 4, high=900.0)) == "CHECK" and says(one(22.0, 4, high=60.0)) == "SELL"
+      and says(one(22.0, 400, high=900.0)) == "SELL")
 
 
 # the sales that the trade site lists

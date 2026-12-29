@@ -1,8 +1,9 @@
 """MCP server (stdio) over the headless Path of Building (PoE2) engine. The tools are in tools.py. No third-party packages.
 
+Calls run at the same time, so a price is not kept waiting by a search; a call that changes a build is waited for by those after it.
 Changed Python files are loaded before the next call, so the server does not have to be restarted for them (only for this file).
 """
-import importlib, json, os, sys, traceback
+import importlib, json, os, sys, threading, traceback
 
 import poe2
 from poe2.server import tools
@@ -57,8 +58,40 @@ def handle(method, params):
         except Exception as error:  # reported to the model, the server stays up
             traceback.print_exc()
             text, failed = "%s: %s" % (type(error).__name__, error), True
+        finally:
+            CODE.tools.give_back()
         return {"content": [{"type": "text", "text": text}], "isError": failed}
     raise KeyError(method)
+
+
+class Calls:
+    """Every tool call in a thread of its own. answer(message, reply) sends one reply; the order of the replies is free."""
+
+    def __init__(self, answer):
+        self.answer, self.running, self.changing = answer, [], []
+
+    def idle(self):
+        self.running = [one for one in self.running if one.is_alive()]
+        return not self.running
+
+    def start(self, message):
+        name = (message.get("params") or {}).get("name")
+        self.changing = [one for one in self.changing if one.is_alive()]
+        before = [] if name in CODE.tools.NO_BUILD else list(self.changing)
+
+        def work():
+            for one in before:
+                one.join()
+            self.answer(message)
+        call = threading.Thread(target=work)
+        self.running.append(call)
+        if name in CODE.tools.CHANGES:
+            self.changing.append(call)
+        call.start()
+
+    def finish(self):
+        for one in self.running:
+            one.join()
 
 
 def main():
@@ -66,6 +99,22 @@ def main():
     channel = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     sys.stdout = sys.stderr
+    threading.stack_size(16 << 20)  # the Lua code of Path of Building goes deep
+    sending = threading.Lock()
+
+    def send(reply):
+        with sending:
+            channel.write(json.dumps(reply).encode("utf-8") + b"\n")
+            channel.flush()
+
+    def answer(message):
+        reply = {"jsonrpc": "2.0", "id": message["id"]}
+        try:
+            reply["result"] = handle(message["method"], message.get("params") or {})
+        except KeyError:
+            reply["error"] = {"code": -32601, "message": "method not found"}
+        send(reply)
+    calls = Calls(answer)
     for line in sys.stdin.buffer:
         if not line.strip():
             continue
@@ -74,20 +123,18 @@ def main():
         except ValueError:
             message = None
         if not isinstance(message, dict):
-            channel.write(b'{"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}\n')
-            channel.flush()
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
             continue
         if "id" not in message or "method" not in message:
             continue  # notifications and responses need no answer
-        if message["method"] in ("tools/list", "tools/call") and CODE.fresh():
-            channel.write(b'{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}\n')
-        reply = {"jsonrpc": "2.0", "id": message["id"]}
-        try:
-            reply["result"] = handle(message["method"], message.get("params") or {})
-        except KeyError:
-            reply["error"] = {"code": -32601, "message": "method not found"}
-        channel.write(json.dumps(reply).encode("utf-8") + b"\n")
-        channel.flush()
+        # files are only read again while nothing runs: a call would find half of its modules replaced
+        if message["method"] in ("tools/list", "tools/call") and calls.idle() and CODE.fresh():
+            send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        if message["method"] == "tools/call":
+            calls.start(message)
+        else:
+            answer(message)
+    calls.finish()  # who asked may still read the answers
     os._exit(0)  # skip Lua teardown
 
 

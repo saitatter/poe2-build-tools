@@ -185,7 +185,7 @@ class NoBow:
 
 
 fu.collect, kept_collect = (lambda *a: (_ for _ in ()).throw(fu.Unusable("no skill for it"))), fu.collect
-fu.search, kept_search = (lambda market, asked, log, failed, most: {"a": sold}), fu.search
+fu.search, kept_search = (lambda market, asked, log, failed, most, left=None: {"a": sold}), fu.search
 
 
 kept_store, fu.store = fu.store, type("Nowhere", (), {"load": staticmethod(lambda path: {}), "save": staticmethod(lambda path, data: None)})
@@ -193,6 +193,39 @@ kept_link, fu.item_link = fu.item_link, lambda market, e: "link"
 text, best = fu.rank(NoBow(), b"", "crossbow", [50], 80, market=FakeMarket())
 check("an unusable kind is listed and says that it is not ranked", text.startswith("NOT RANKED: no skill for it") and "2 chaos" in text and best == [])
 fu.collect, fu.search, fu.item_link, fu.store = kept_collect, kept_search, kept_link, kept_store
+
+
+# a search that has to stop goes on in the next call
+kept = {name: getattr(fu, name) for name in ("measuring_base", "full_weights", "weights", "queries", "overlooked", "search", "query_link", "store", "uniques", "restrict")}
+drawer, asked_for = {}, []
+
+
+def some(market, asked, log, failed, most, left=None):
+    """Two searches a call."""
+    asked_for.append([q[0] for q in asked])
+    left += [q[0] for q in asked[2:]]
+    failed += [q[0] for q in asked[2:]]
+    return {q[0]: {"id": q[0]} for q in asked[:2]}
+
+
+fu.measuring_base, fu.full_weights, fu.weights = (lambda *a: ("base", (0, 0))), (lambda *a: ([], {})), (lambda *a: ([], None))
+fu.queries, fu.overlooked, fu.query_link = (lambda *a: [(n, {}, {}) for n in "abc"]), (lambda *a: []), (lambda *a: "")
+fu.uniques = type("None", (), {"shortlist": staticmethod(lambda *a: []), "worth_it": staticmethod(lambda r: r), "report": staticmethod(lambda r: []), "queries": staticmethod(lambda *a: [])})
+fu.restrict, fu.search = (lambda asked, *a, **k: asked), some
+fu.store = type("Drawer", (), {"load": staticmethod(lambda path: drawer.get(path, {})), "save": staticmethod(drawer.__setitem__)})
+asking = type("Asking", (FakeMarket,), {"login": None})()
+lines = []
+first, _ = fu.collect(None, b"", "ring", [50], 80, False, True, asking, lines)
+check("an unfinished search says what is left", sorted(first) == ["a", "b"] and any("NOT FINISHED: 1 searches are left (c)" in line for line in lines))
+second, _ = fu.collect(None, b"", "ring", [50], 80, False, False, asking, [])
+check("the next call only sends the rest and has all of it", asked_for == [["a", "b", "c"], ["c"]] and sorted(second) == ["a", "b", "c"])
+lines = []
+third, _ = fu.collect(None, b"", "ring", [50], 80, False, False, asking, lines)
+check("then it is complete and used again", len(asked_for) == 2 and sorted(third) == ["a", "b", "c"] and "no new search" in lines[0])
+fu.collect(None, b"", "ring", [70], 80, False, False, asking, [])
+check("another question starts from the beginning", asked_for[-1] == ["a", "b", "c"])
+for name, value in kept.items():
+    setattr(fu, name, value)
 
 
 check("a quiver or jewel is not asked to repair a resistance", [fu.resists(k) for k in ("quiver", "jewel", "ring", "boots")] == [False, False, True, True])

@@ -58,12 +58,16 @@ def find(market, name, unique=False, min_ilvl=None, max_price=None, wanted=(), m
 
 
 def prices(market, names):
-    """Values in exalted from poe.ninja's digest of the in-game currency exchange."""
+    """Values in exalted from poe.ninja: its digest of the in-game currency exchange, and its lists of uniques. Sends no search."""
     known, lines = market.ninja(), []
     for name in (n.strip().lower() for n in names.split(",") if n.strip()):
         # ids and page names use dashes; only the display names are shown
         hits = [name] if name in known else sorted(k for k in known if name in k and "-" not in k)[:15]
-        lines += ["%s: %.4g ex" % (k, known[k]) for k in hits] or ["%s: not found on poe.ninja" % name]
+        uniques = market.uniques_named(name)[:15] if not hits or name not in known else []
+        lines += ["%s: %.4g ex" % (k, known[k]) for k in hits]
+        lines += ["%s: ~%.4g ex, unique, any rolls (%d listings)" % (k.replace("|", ", "), price, count) for k, price, count in uniques]
+        if not hits and not uniques:
+            lines.append("%s: not on poe.ninja; search_item finds what is listed on the trade site (uniques with unique=true)" % name)
     return "\n".join(lines)
 
 

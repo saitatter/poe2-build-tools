@@ -47,6 +47,10 @@ first._pace("search")
 second._reload_rate()
 check("another program keeps the 12 s gap", second._wait("search") == 12)
 site.time.time = clock
+first.until = time.time() + 5
+before = len(first.history["search"])
+check("a request that would come too late is not waited for", refused(lambda: first._pace("search")) and len(first.history["search"]) == before)
+first.until = None
 check("downloads have their own shorter gap", second._wait("fetch") == 0)
 
 first._note(headers("1:10:0,29:300:0"), "search")
@@ -132,6 +136,12 @@ asking.divine()
 check("but not when it wants a login", len(sent) == 2)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
+from poe2.trade import search_item
+first._ninja = {"divine orb": 300.0, "orb of chance": 2.0}
+said = search_item.prices(first, "divine orb, name, nothing like it").split("\n")
+check("prices knows orbs and uniques, and says where else to look", said[0] == "divine orb: 300 ex" and said[1].startswith("name, base: ~70 ex, unique")
+      and "search_item" in said[2])
+first._ninja = None
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)
 first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None: [3.0, 4.0, 5.0, 5.0, 5.0]
 few = [5.0, 6.0, 8.0, 10.0, 12.0, 12.8, 15.2, 17.0, 17.0, 17.0]

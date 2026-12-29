@@ -4,28 +4,76 @@ rebuild_guide writes a build (in PoB's Builds folder, never over a file unless o
 triage_items writes its report (not for items passed as text) and a price cache in data/. Network: rebuild_guide reads the
 public Maxroll planner data, triage_items and the searches read the trade site (and poe.ninja for currency).
 """
-import os, shutil, subprocess, tempfile, time
+import os, shutil, subprocess, tempfile, threading, time
 import xml.etree.ElementTree as ET
 
 from poe2.core import builds, config, pob_engine, program
 from poe2.core.builds import build_path
+from poe2.core.pob_worker import Worker
 from poe2.trade.kinds import KINDS
 
 ROOT = config.ROOT
 
 BUILDS, DEFAULT_BUILD = config.BUILDS, config.BUILD
-_engine = None
-_engine_version = None
+SEARCH_FOR = 75  # seconds a call searches the trade site; clients put calls of more than two minutes aside
 
 
-def engine():
-    """One engine per PoB version: a PoB update while the server runs loads the new files."""
-    global _engine, _engine_version
-    manifest = os.path.join(pob_engine.INSTALL, "manifest.xml")
-    version = os.path.getmtime(manifest) if os.path.exists(manifest) else None
-    if _engine is None or version != _engine_version:
-        _engine, _engine_version = pob_engine.Engine(), version
-    return _engine
+class Engines:
+    """An engine does one thing at a time. The first call has the one of this process; those that come meanwhile get a program of their
+    own, up to SPARE of them, which ends with the call: it takes 340 MB."""
+    SPARE = 2
+
+    def __init__(self, make=None, spare=Worker):
+        self.make, self.spare = make or (lambda: pob_engine.Engine()), spare
+        self.turn, self.mine = threading.Condition(), threading.local()
+        self.kept, self.version, self.busy, self.others = None, None, False, 0
+
+    def take(self):
+        """The engine of this call: the same one until give_back()."""
+        if getattr(self.mine, "engine", None):
+            return self.mine.engine
+        with self.turn:
+            while self.busy and self.others >= self.SPARE:
+                self.turn.wait()
+            self.mine.main = not self.busy
+            if self.mine.main:
+                self.busy = True
+            else:
+                self.others += 1
+        try:
+            self.mine.engine = self.own() if self.mine.main else self.spare()
+        except BaseException:
+            self.leave()
+            raise
+        return self.mine.engine
+
+    def own(self):
+        """One engine per PoB version: a PoB update while the server runs loads the new files."""
+        manifest = os.path.join(pob_engine.INSTALL, "manifest.xml")
+        version = os.path.getmtime(manifest) if os.path.exists(manifest) else None
+        if self.kept is None or version != self.version:
+            self.kept, self.version = self.make(), version
+        return self.kept
+
+    def give_back(self):
+        """At the end of a call, whether it took an engine or not."""
+        got, self.mine.engine = getattr(self.mine, "engine", None), None
+        if got:
+            if not self.mine.main:
+                got.rest()
+            self.leave()
+
+    def leave(self):
+        with self.turn:
+            if self.mine.main:
+                self.busy = False
+            else:
+                self.others -= 1
+            self.turn.notify_all()
+
+
+engines = Engines()
+engine, give_back = engines.take, engines.give_back
 
 
 def uptime(arguments):
@@ -166,7 +214,7 @@ def find_upgrades(arguments):
     xml = builds.load(arguments.get("build"))
     return finder.find(engine(), xml, arguments.get("slot"), budgets, arguments.get("level"),
                        fresh=bool(arguments.get("fresh")), options={k: arguments.get(k) for k in finder.OPTIONS},
-                       login=bool(arguments.get("login", config.TRADE_LOGIN)))
+                       login=bool(arguments.get("login", config.TRADE_LOGIN)), until=time.time() + SEARCH_FOR)
 
 
 def check_set(arguments):
@@ -240,7 +288,9 @@ def campaign_rewards(arguments):
 def search_item(arguments):
     from poe2.trade import search_item as finder
     from poe2.trade.market import Market
-    return finder.find(Market(), arguments["name"], bool(arguments.get("unique")), arguments.get("min_ilvl"),
+    market = Market()
+    market.until = time.time() + SEARCH_FOR
+    return finder.find(market, arguments["name"], bool(arguments.get("unique")), arguments.get("min_ilvl"),
                        arguments.get("max_price"), arguments.get("require") or [], long_links=bool(arguments.get("links")))
 
 
@@ -497,7 +547,7 @@ TOOLS = {
                                         "description": "Required modifiers; the number is the least accepted"},
                             "links": {"type": "boolean", "description": "true = also print the (long) link of every "
                                       "listing; default: one short link and a page in data/"}}, ["name"])),
-    "prices": (prices, "Currency, essence, omen, rune prices in exalted from poe.ninja.",
+    "prices": (prices, "Prices in exalted from poe.ninja: currency, essences, omens, runes and uniques. Sends no search to the trade site.",
                schema({"names": text_property("Names or parts of names, comma separated")}, ["names"])),
     "what_next": (what_next, "Everything to improve now in one list: passives, jewel sockets nearby, instill, runes, gem levels, quality, runeforging, catalysts, desecrating and reforging the worn items, and the results of the last "
                   "find_upgrades, with the best ones measured together. Makes no trade search. Takes 1-3 minutes.",
@@ -595,3 +645,7 @@ TOOLS = {
                              "plan": {"type": "boolean", "description": "true = also try on each item whether crafting first pays, and answer with one table"},
                              "max_cost": {"type": "number", "description": "With plan: most exalted to spend on one item, default 100"}})),
 }
+
+# calls that change a build or the working copy: those that come later wait for them, unless they read no build
+CHANGES = {"import_character", "rebuild_guide", "wear_items", "augment_value"}
+NO_BUILD = {"prices", "search_item", "price_item", "sales", "combos", "stash", "stash_map"}

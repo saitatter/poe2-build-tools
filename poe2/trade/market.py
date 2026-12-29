@@ -187,4 +187,4 @@ class Market(Rates):
             return {"matches": 0, "how": how}
         total = result.get("total", len(values))
         return {"matches": total, "how": how, "offers": offers,
-                "low": values[min(1, len(values) - 1)], "typical": asking(values, total)}
+                "low": values[min(1, len(values) - 1)], "typical": asking(values, total), "high": values[-1]}

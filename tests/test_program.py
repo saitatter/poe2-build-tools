@@ -1,6 +1,6 @@
 """Tests of how the programs find their folders and each other, from the source and as in the package. Needs nothing.
 Usage: python tests/test_program.py"""
-import ast, glob, json, os, subprocess, sys, tempfile
+import ast, glob, json, os, subprocess, sys, tempfile, time, types
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -119,6 +119,63 @@ for tag in ("v1.2", "Unreleased"):
         check("a version without notes is refused", False)
     except ValueError:
         check("a version without notes is refused", True)
+
+# the server answers calls while others still run
+import threading
+from poe2.server import pob_mcp, tools
+made, ended = [], []
+
+
+class Spare:
+    def __init__(self):
+        made.append(self)
+
+    def rest(self):
+        ended.append(self)
+
+
+pool, got, hold = tools.Engines(lambda: "own", Spare), {}, threading.Event()
+
+
+def use(name):
+    got[name] = pool.take(), pool.take()
+    hold.wait(5)
+    pool.give_back()
+
+
+users = [threading.Thread(target=use, args=(n,)) for n in range(4)]
+for user in users:
+    user.start()
+    time.sleep(0.05)
+check("a call keeps its engine, the next ones get their own and the fourth waits", got[0] == ("own", "own") and len(made) == 2 and got[1][0] is got[1][1] and 3 not in got)
+hold.set()
+for user in users:
+    user.join()
+check("everything is given back", 3 in got and len(ended) == len(made) and not pool.busy and pool.others == 0)
+
+order, gate = [], threading.Event()
+
+
+def slow(name):
+    def run(_):
+        if name in ("search", "change"):
+            gate.wait(5)
+        order.append(name)
+        return name
+    return run
+
+
+fake = types.SimpleNamespace(TOOLS={n: (slow(n), "", {}) for n in ("search", "prices", "change", "stats")}, CHANGES={"change"}, NO_BUILD={"prices"}, give_back=lambda: None)
+with mock.patch.object(pob_mcp.CODE, "tools", fake):
+    replies = []
+    calls = pob_mcp.Calls(lambda message: replies.append((message["id"], pob_mcp.handle("tools/call", message["params"])["content"][0]["text"])))
+    for number, name in enumerate(("search", "prices", "change", "stats", "prices")):
+        calls.start({"id": number, "params": {"name": name}})
+    time.sleep(0.3)
+    check("a price is not kept waiting by a search", order == ["prices", "prices"] and not calls.idle())
+    gate.set()
+    calls.finish()
+    check("what reads the build waits for the change before it", order.index("change") < order.index("stats") and calls.idle() and sorted(replies)[3] == (3, "stats"))
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

@@ -40,6 +40,7 @@ class Site:
         self.rules = state.get("rules", {})      # policy -> [(max hits, seconds)]
         self.blocked = state.get("blocked", 0)   # no trade requests before this time
         self.others = state.get("others", {})    # policy -> {window: [time, hits that were not ours]}
+        self.until = None   # a time after which no request waits for its turn: who asks wants an answer by then
         self.patience = 0   # seconds listings.search may spend waiting for a rate limit to end
         self.login = None   # trade_login.Login: sends searches and downloads with the PoB login
         self.on_wait = None  # called with the seconds before a request waits for its turn
@@ -169,6 +170,8 @@ class Site:
                     return
             if wait > 330:
                 raise RateLimited("too many trade searches lately; try again in %d min" % (wait / 60 + 1), wait)
+            if self.until and time.time() + wait > self.until:
+                raise RateLimited("the next request to the trade site may be sent in %d s" % (wait + 1), wait)
             if self.on_wait:
                 self.on_wait(wait)
             time.sleep(min(wait, 15) + 0.1)

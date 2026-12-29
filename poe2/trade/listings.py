@@ -4,10 +4,10 @@ import json, re, sys, time, urllib.parse
 from poe2.trade.market import MarketError, RateLimited, TRADE
 
 
-def search(market, queries, log=sys.stderr, failed=None, most=20):
+def search(market, queries, log=sys.stderr, failed=None, most=20, left=None):
     """queries: (label, query, sort); the first "most" results of each are downloaded, 10 per request. Returns {listing id: entry}; entry["search"] is the search it came from.
 
-    Labels of searches that did not finish are added to the list "failed". After a refusal nothing is sent until the wait
+    Labels of searches that did not finish are added to the list "failed", and to "left" those that only the limit stopped. After a refusal nothing is sent until the wait
     is over; if that is longer than market.patience allows, the search stops."""
     found = {}
     url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(market.league))
@@ -30,6 +30,8 @@ def search(market, queries, log=sys.stderr, failed=None, most=20):
             if error.wait + 5 > market.patience:
                 if failed is not None:
                     failed += [q[0] for q in waiting]
+                if left is not None:
+                    left += [q[0] for q in waiting]
                 break
             print("waiting, then going on with this search", file=log, flush=True)
             market.patience -= error.wait + 5
