@@ -10,6 +10,7 @@ for example `python -m poe2.trade.find_upgrades boots`, and add `--help` for its
 | [trade](trade/README.md) | the trade site: rate limits, searches, prices, upgrades |
 | [crafting](crafting/README.md) | odds and plans for crafting on an item |
 | [items](items/README.md) | items copied from the game: collecting, reading, triage |
+| [app](app/README.md) | the window: stash, to do list, Expedition planner, sales and settings |
 | [server](server/README.md) | the MCP server and the list of its tools |
 | [lua](lua/README.md) | scripts that run inside Path of Building |
 

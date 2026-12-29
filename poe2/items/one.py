@@ -2,7 +2,7 @@
 
 Usage: python -m poe2.items.one ITEM_FILE [--mods FILE] [--details FILE]
 --mods: [[modifier, lowest value or null], ...] to search for instead of the usual choice. --details: the file of a stash
-tab in which the price of this item is written. The last line is what stash_map reads.
+tab in which the price of this item is written. The last line is what the app reads.
 """
 import argparse, json, time
 

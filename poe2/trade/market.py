@@ -487,7 +487,7 @@ class Market:
             return self.cache[key]["price"]
         price = load()
         if price:
-            price = dict(price, at=time.time())  # when it was asked: stash_map says how old a price is
+            price = dict(price, at=time.time())  # when it was asked: the app says how old a price is
         self.cache = {k: v for k, v in self._load(CACHE).items() if self._fresh(v)}
         self.cache[key] = {"time": time.time(), "price": price}
         self._save(CACHE, self.cache)

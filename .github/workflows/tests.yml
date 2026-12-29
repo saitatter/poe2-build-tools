@@ -42,9 +42,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_tools.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m pip install numpy scipy pillow
+          python -m pip install numpy scipy pillow PyQt6
           python tests/test_expedition.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_stash.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_stash_scan.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_app.py

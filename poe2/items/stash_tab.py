@@ -1,6 +1,6 @@
 """A stash tab as data: the items of a scan file with their prices, what left the tab, and what is said about an item.
 
-No window and no pictures: stash_map shows it, stash.py answers an agent with it. It needs no third-party packages.
+No window and no pictures: the app shows it, stash.py answers an agent with it. It needs no third-party packages.
 """
 import json, os, re, time
 

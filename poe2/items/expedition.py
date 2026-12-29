@@ -472,8 +472,9 @@ def main():
     reach = RANGE * (1 + args.range_bonus / 100) * (scale or SCALE)
     radius = RADIUS * (1 + args.radius_bonus / 100) * (scale or SCALE)
     if args.window:
-        from poe2.items import expedition_window
-        return expedition_window.show(args.screenshot, args.explosives, args.max_remnants, reach, radius, values, bool(scale))
+        from poe2.app import window
+        return window.run("expedition", args.screenshot, plan={"count": args.explosives, "most": args.max_remnants, "reach": reach, "radius": radius,
+                                                               "values": values, "measured": bool(scale)})
     image = fit_height(Image.open(args.screenshot))
     if args.learn:
         kind, _, place = args.learn.partition("=")

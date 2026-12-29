@@ -212,7 +212,7 @@ def picture_beside(path):
 
 
 def save_picture(image, grid, path):
-    """The tab alone, for stash_map; the place of the grid is written into the file."""
+    """The tab alone, for the app; the place of the grid is written into the file."""
     x, y, cell, columns, rows = grid
     edge = cell * (0.25 if columns == 12 else 0.5)
     left, top = max(0, round(x - edge)), max(0, round(y - edge))

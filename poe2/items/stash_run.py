@@ -49,7 +49,7 @@ def start(kind, names=(), by="an agent", base=triage.OPEN):
     board = Board(by, kind, steps)  # on the board before it runs, so that a second start is refused
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        subprocess.Popen([sys.executable, "-m", "poe2.items.stash_run", kind] + names + ["--base", base, "--by", by, "--id", board.state["id"]], cwd=config.ROOT,
+        subprocess.Popen([stash_jobs.python(), "-m", "poe2.items.stash_run", kind] + names + ["--base", base, "--by", by, "--id", board.state["id"]], cwd=config.ROOT,
                          creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     except OSError:
         board.end(True, "it could not be started")

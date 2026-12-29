@@ -22,6 +22,11 @@ def cursor():
     return point.x, point.y
 
 
+def screen():
+    """(width, height) of the main screen in pixels, as large as a PrintScreen of the game on it."""
+    return ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+
+
 def clipboard_change():
     return ctypes.windll.user32.GetClipboardSequenceNumber()
 

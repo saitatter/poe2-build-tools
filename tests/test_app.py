@@ -1,0 +1,330 @@
+"""Offline tests of the app, with windows that are never on the screen; needs PyQt6, numpy, scipy and Pillow. Usage: python test_app.py"""
+import json, os, subprocess, sys, tempfile, time, traceback, types
+
+from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from poe2.items import expedition as e, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
+from poe2.items.expedition_marks import Marks
+from poe2.items.items import read_items
+from poe2.trade import sales
+
+failures, problems = [], []
+
+
+def check(label, condition):
+    print(("PASS " if condition else "FAIL ") + label)
+    if not condition:
+        failures.append(label)
+
+
+class Quiet:
+    """The parts of the market that need no search."""
+    league = "Test"
+
+    def filters(self, item):
+        return [("explicit.stat_life", 30.0) for mod in item["mods"] if "Life" in mod], []
+
+
+RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
+BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
+RATES = {"divine": 300.0, "chaos": 15.0}
+KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarity": "Rare", "ilvl": 80, "corrupted": False, "unidentified": False,
+         "verdict": "CRAFT", "why": "~30 ex", "worth": 30.0, "price": {"low": 5.0, "typical": 30.0, "matches": 9, "how": "x"}, "listed": 90.0,
+         "closest": [], "craft": {"says": "+20 ex for ~10 ex", "why": None, "net": 20.0, "cost": 10.0, "better": 0.4, "worse": 0.1, "hits": [],
+                                  "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}]}}
+
+from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtWidgets import QPushButton
+
+from poe2.app import stash as page_module, window as w
+from poe2.app.expedition import ExpeditionPage
+
+app = w.make_app()
+sys.excepthook = lambda *error: problems.append("".join(traceback.format_exception(*error)))
+
+
+def until(condition, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end and not condition():
+        app.processEvents()
+        time.sleep(0.005)
+    return bool(condition())
+
+
+def mouse(kind, view, x, y, button=Qt.MouseButton.LeftButton, held=Qt.KeyboardModifier.NoModifier):
+    """An event at this place, counted in screen pixels."""
+    ratio = view.devicePixelRatioF()
+    spot = QPointF(x / ratio, y / ratio)
+    return QMouseEvent(kind, spot, QPointF(view.mapToGlobal(spot.toPoint())), button, button, held)
+
+
+with tempfile.TemporaryDirectory() as folder:
+    # the real sales, settings, clipboard and report of the user are not touched
+    sales.FILE, jobs.CONFIG, jobs.OPTIONS, jobs.BOARD = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json", "board.json"))
+    copied = []
+    page_module.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
+    jobs._write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
+    scan, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
+    with open(scan, "w", encoding="utf-8") as f:
+        f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
+    jobs._write(prices, {"items": [KNOWN], "rates": RATES, "left": 3})
+    for path in (scan, prices):
+        os.utime(path, (time.time() - 60,) * 2)
+    os.makedirs(os.path.join(folder, "icons"))
+    for word in stash_icons.ORBS:
+        Image.new("RGBA", (32, 32), (0, 255, 255, 255)).save(os.path.join(folder, "icons", word + ".png"))
+
+    planner = ExpeditionPage(folder, 3, None, reach=110, radius=38, values=e.parse_values(None), measured=True)
+    window = w.Window(scan, None, prices, planner)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.resize(1300, 800)
+    window.show()
+    page = window.stash
+    check("the window opens on the stash", until(lambda: page.canvas.scale) and window.page == "stash" and len(page.items) == 3 and not problems)
+    unexplained = [b.text() for b in window.findChildren(QPushButton) if not (b.toolTip() and b.statusTip())]
+    check("every button says what it does", not unexplained)
+    check("the app draws the icons itself", (0, 255, 255) in {c[:3] for _, c in stash_paint.paint(
+        page.picture, page.grid, page.items, page.rates, (900, 900), icons=page.orbs())[0].getcolors(10 ** 6)})
+
+    box = stash_paint.box_of(page.items[0], page.grid, page.canvas.scale, page.canvas.at)
+    spot = box[0] + 5, box[1] + 5
+    page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
+    said = lambda: page.words.toPlainText()
+    check("hovering shows the item", "Dire Loop" in said() and not page.tools["plan"].isEnabled())
+    page.canvas.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, page.canvas, *spot))
+    page.look(None)
+    check("a click keeps it and offers a plan", "Dire Loop" in said() and page.tools["plan"].isEnabled())
+    check("prices in the panel have the icon, not the name", "orb" not in said() and "img" in page.words.toHtml() and not stash_paint.PRICE.search(said().split("ITEM")[0]))
+    page.choose("Sell")
+    page.pinned = None
+    page.canvas.mouseMoveEvent(mouse(QEvent.Type.MouseMove, page.canvas, *spot))
+    check("items of another group are not pointed at", page.over is None and not problems)
+    page.choose("All")
+
+    # the right click menu
+    words = lambda menu: [a.text() for a in menu.actions() if a.text()]
+    press = lambda menu, text: next(a for a in menu.actions() if a.text().startswith(text)).trigger()
+    page.keep(page.items[0])
+    menu = page.menu_for(page.items[0])
+    heads = [a.defaultWidget().text() for a in menu.actions() if hasattr(a, "defaultWidget")][1:]
+    check("the menu of an item is in groups, each line explained", heads == ["PRICE", "SALE", "TAKE OFF THE TAB"]
+          and all(a.statusTip() for a in menu.actions() if a.text()) and "Salvaged" in words(menu) and "Undo what was recorded" not in words(menu))
+    before = [i["title"] for i in page.items]
+    press(menu, "Salvaged")
+    check("a salvaged item leaves the tab, also for pricing", len(page.items) == 2 and len(read_items(scan)) == 2 and [how for _, how, _ in stash_tab.gone(scan)] == ["salvaged"])
+    press(page.menu_for(page.items[0]), "Sold for")
+    page.dialog.done_()
+    check("an item sold from the menu leaves it too", len(page.items) == 1 and not problems)
+    press(page.menu_for(None), "Bring back")
+    press(page.menu_for(None), "Bring back")
+    check("both can be brought back, a sale with its mark", [i["title"] for i in page.items] == before and not stash_tab.gone(scan)
+          and not sales.Ledger(jobs.LocalMarket(page.rates)).rows and not problems)
+    press(page.menu_for(None), "Use learned prices")
+    check("a pricing option is switched in the menu of an empty place", jobs.options()["reuse_history"] is False)
+
+    # recording, notes, the list
+    page.keep(page.items[0])
+    page.tools["sold"].click()
+    check("the price is suggested as a number and an orb", (page.dialog.amount.text(), page.dialog.orbs.currentText()) == ("2", "chaos"))
+    page.dialog.done_()
+    check("an item can be marked as sold", page.pinned["mark"]["got"] == 30 and "Marked sold for 2" in said())
+    page.tools["undo"].click()
+    check("and the mark can be taken back", page.pinned["mark"] is None and not page.tools["undo"].isEnabled())
+    page.tools["note"].click()
+    check("the note is copied for the game", copied[-1:] == ["~price 2 chaos"])
+    page.find.setText("ruby ring")
+    shown = sum(map(page.shown, page.items))
+    page.find.setText("copied nothing")
+    check("the search keeps what has the words", shown == 2 and not any(map(page.shown, page.items)))
+    page.let_go()
+    check("Escape empties the search first, then lets go of the item", page.find.text() == "" and page.pinned and (page.let_go() or page.pinned is None))
+    page.toggle_list()
+    first = page.rows.topLevelItem(0)
+    check("the list has every item, the dearest first, with the icon of the orb", page.rows.topLevelItemCount() == 3 and first.text(0) == "2?"
+          and not first.icon(0).isNull() and first.text(2) == "Dire Loop, Ruby Ring" and page.views.currentWidget() is page.rows)
+    page.rows.setCurrentItem(first)
+    check("a line that is chosen is shown in the panel", page.pinned and "Dire Loop" in said())
+    page.toggle_list()
+    page.keep(page.items[0])  # at 2,0; the others are at 2,1 and 0,2
+    page.step((0, 1))
+    right = page.pinned["cell"][:2]
+    page.step((0, -1))
+    check("the arrows go to the next item", tuple(right) == (2, 1) and tuple(page.pinned["cell"][:2]) == (2, 0))
+
+    opened = []
+    kept_market, kept_open = page_module.Market, page_module.webbrowser.open
+    page_module.Market, page_module.webbrowser.open = Quiet, opened.append
+    page.tools["page"].click()
+    page.tools["mods"].click()
+    picked = page.dialog.chosen()
+    page.dialog.close()
+    page_module.Market, page_module.webbrowser.open = kept_market, kept_open
+    check("the trade page and the modifiers to choose need no search", opened and "trade2/search/poe2/" in opened[0] and picked == [("+30 to maximum Life", 24)] and not problems)
+
+    # tabs
+    page.open_tab(jobs.new_tab(page.base, "Rings"))
+    check("a new tab starts empty, the tabs are side by side", page.tab == "Rings" and page.items == [] and page.names() == [jobs.ALL, "Tab 1", "Rings"]
+          and page.strip.tabData(page.strip.currentIndex()) == "Rings")
+    page.strip.setCurrentIndex(1)
+    check("a click on a tab opens it", page.tab == "Tab 1" and len(page.items) == 3)
+    store = page_module.Market("Test")
+    store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+    art = os.path.join(folder, "art.png")
+    Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art)
+    entry = {"listing": {"price": {"type": "~b/o", "amount": 2, "currency": "chaos"}, "stash": {"name": "19", "x": 10, "y": 0}},
+             "item": {"name": "Phoenix Fingers", "typeLine": "Grim Gloves", "baseType": "Grim Gloves", "rarity": "Rare", "ilvl": 66, "w": 2, "h": 2,
+                      "frameType": 2, "properties": [], "explicitMods": [{"description": "+66 to maximum Life"}], "icon": "https://web.poecdn.com/x.png"}}
+    asked = []
+    for _ in range(2):
+        public_tabs.save(store, page.base, [entry], {"Grim Gloves": "Gloves"}, get=lambda address: asked.append(address) or open(art, "rb").read())
+    page.fill_tabs()
+    page.open_tab("public 19")
+    check("a public tab opens with places, listed prices and pictures fetched once", len(asked) == 1 and tuple(page.items[0]["cell"]) == (0, 10, 2, 2)
+          and stash_tab.listed_price(page.items[0]) == 30 and (255, 0, 255) in {c for _, c in page.picture.getcolors(10 ** 6)})
+    page.open_tab(jobs.ALL)
+    there = next(i for i in page.items if i["home"][0] == "public 19")
+    check("all tabs are one list, each item with its tab", page.rows.topLevelItemCount() == 4 and not page.shape.isEnabled() and not page.rows.isColumnHidden(3))
+    page.gone(there, "removed")
+    check("an item taken off in the list leaves its own tab", len(page.items) == 3 and stash_tab.gone(there["home"][1]))
+    page.bring_back()
+    page.show_in_tab(next(i for i in page.items if i["home"][0] == "public 19"))
+    check("and is shown in its tab", page.tab == "public 19" and page.pinned["title"] == there["title"] and page.views.currentWidget() is page.canvas)
+    page.open_tab("Tab 1")
+    page.next_tab(1)
+    after = page.tab
+    page.next_tab(-1)
+    check("Ctrl+Tab goes through the tabs", after == page.names()[2] and page.tab == "Tab 1" and not problems)
+
+    # collecting and pricing what is copied
+    kept, copies = (stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor), [0]
+    stash_hand.clipboard_change, stash_hand.cursor = lambda: copies[0], lambda: (0, 0)
+    stash_hand.clipboard = lambda: RING.replace("Dire", "Copied")
+    jobs.remember(price_after_collecting=False)
+    page.open_tab("Rings")
+    page.collect()
+    copies[0] = 1
+    check("the window collects what is copied", until(lambda: page.hand.items) and page.actions["collect"].text() == "Done collecting")
+    page.collect()
+    check("and shows it", until(lambda: [i["title"] for i in page.items] == ["Copied Loop, Ruby Ring"]))
+    page.open_tab("Tab 1")
+    result = dict(KNOWN, text=RING.replace("Dire", "Lone"), title="Lone Loop, Ruby Ring", worth=45.0, price={"typical": 45.0, "at": time.time() - 7200}, state="done")
+    real, commands = jobs.subprocess.Popen, []
+
+    def acting(script):
+        """Jobs that run this script instead."""
+        jobs.subprocess.Popen = lambda command, **more: commands.append(command) or real([sys.executable, "-u", "-c", script], **more)
+
+    acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
+    stash_hand.clipboard = lambda: result["text"]
+    page.price_check()
+    copies[0] += 1
+    check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
+          and "Searched 2 hours ago" in said() and "--details" not in commands[0])
+    page.price_check()
+    stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
+    page.checked = None
+
+    # a job reports progress and the window follows it
+    acting('import json, time; print("PROGRESS " + json.dumps({"phase": "pricing", "done": 1, "total": 3, "searches": 2, "item": "x"}), flush=True); time.sleep(30)')
+    page.price()
+    jobs.subprocess.Popen = real
+    check("progress and the time left are shown, on every page", until(lambda: "1 of 3 done" in page.bar.words) and "about 2:00 left" in page.bar.words
+          and page.bar.share == window.working.share > 0.3 and not page.actions["price"].isEnabled() and page.actions["stop"].isEnabled())
+    page.stop()
+    check("pricing can be stopped, and others see it", page.job is None and page.actions["price"].isEnabled() and "stopped in the window" in jobs.last_board()["says"])
+    beside = jobs.Board("an agent", "price", ["Tab 1", "Rings"])
+    beside.post(done=1, total=4, words="1 of 4 done")
+    page.follow()
+    check("a job of an agent is shown, and no second one starts", "an agent: pricing 2 tabs together" in page.bar.words and page.start("price", ["x"]) is False
+          and not any(page.actions[n].isEnabled() for n in ("price", "all", "collect")))
+    page.open_tab("Rings")
+    page.open_tab("Tab 1")
+    page.stop()
+    check("the tabs can be looked at meanwhile, and Stop asks it to end", page.tab == "Tab 1" and beside.asked_to_stop())
+    beside.end(True, "stopped at Tab 1")
+    page.follow()
+    check("its end is told", "stopped at Tab 1" in page.bar.words and page.actions["price"].isEnabled() and not problems)
+    check("programs get a Python with a console, the window one without", os.path.basename(jobs.python()).lower() != "pythonw.exe"
+          and (os.name != "nt" or os.path.basename(jobs.python(window=True)).lower() == "pythonw.exe"))
+
+    # the other pages
+    jobs._write(stash_tab.left_file(page.base), {"items": [{"title": "Sold Loop, Ruby Ring", "text": RING.replace("Dire", "Sold"), "tab": "public 19", "asked": 30.0, "time": 0}]})
+    window.menu["todo"].click()
+    todo = window.pages["todo"]
+    lines = len(todo.lines)
+    todo.lines[0].buttons["sold"].click()
+    todo.dialog.done_()
+    row = sales.Ledger(jobs.LocalMarket(page.rates)).find(RING.replace("Dire", "Sold"))
+    check("what is gone is confirmed as sold on the to do page", window.page == "todo" and row and row["state"] == "sold" and row["got"] == 30 and len(todo.lines) == lines - 1)
+    listing = next(line for line in todo.lines if "done" in line.buttons)
+    listing.buttons["note"].click()
+    listing.buttons["done"].click()
+    check("a price is copied and marked as listed there, and the line goes", copied[-1].startswith("~price ") and len(todo.lines) < lines - 1
+          and any(i["mark"] and i["mark"]["state"] == "listed" for i in page.items) and not problems)
+    jobs.snapshot(page.wealth_file, "Tab 1", 20.0)
+    window.go("wealth")
+    window.go("sales")
+    app.processEvents()
+    check("wealth and sales have what was recorded", len(window.pages["wealth"].chart.sold) == 1 and "Sold Loop" in window.pages["sales"].words.toPlainText() + str(row))
+    window.go("settings")
+    settings = window.pages["settings"]
+    for key, value in (("league", "Next"), ("skills", "Lightning Arrow, Bow Shot"), ("max_cost", "50")):
+        settings.fields[key].setText(value)
+    settings.save()
+    written = jobs.settings()
+    check("the settings are saved in their types and other keys stay", settings.said.text() == "Saved." and written["league"] == "Next" and written["budgets"] == [20]
+          and written["skills"] == ["Lightning Arrow", "Bow Shot"] and written["kept"] == 1 and jobs.options()["max_cost"] == 50)
+    settings.fields["max_cost"].setText("many")
+    settings.save()
+    check("a wrong number is refused", "not a number" in settings.said.text() and jobs.options()["max_cost"] == 50 and not problems)
+
+    # the Expedition page
+    window.go("expedition")
+    app.processEvents()
+    planner.show_map(Image.new("RGB", (600, 400)), None, os.path.join(folder, "marks.json"))
+    planner.ready(Marks([("remnant", 100, 200), ("currency", 500, 200)], (300, 200)), False)
+
+    def click(x, y, button=Qt.MouseButton.LeftButton, held=Qt.KeyboardModifier.NoModifier):
+        place = planner.on_canvas(x, y)
+        planner.canvas.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, planner.canvas, *place, button, held))
+        planner.canvas.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, planner.canvas, *place, button, held))
+
+    done = lambda: "Uncovers" in planner.status and "better one" not in planner.status
+    click(100, 200)
+    planner.start()
+    check("the plan takes a marked remnant", until(done, 30) and "important: 1 of 1" in planner.status and os.path.exists(planner.output))
+    check("the marks are saved and the bar is empty again", os.path.exists(planner.saved) and planner.bar.share == 0)
+    click(500, 200, Qt.MouseButton.RightButton)
+    check("a right click means never blast it", planner.marks.forbid == [(500, 200)])
+    planner.marks.start = None
+    planner.start()
+    check("a plan without a detonator says what is missing", "Shift+click" in planner.status)
+    click(300, 200, held=Qt.KeyboardModifier.ShiftModifier)
+    check("marking the detonator starts the plan by itself", planner.status.startswith("Planning") and until(done, 30) and planner.chain and not problems)
+
+    # one window, and how it was left
+    name = "poe2-tools-test-%d" % os.getpid()
+    check("without a window there is nothing to call", not w.show_open("sales", None, name))
+    server = w.listen(window, name)
+    window.setWindowState = window.raise_ = window.activateWindow = lambda *_: None  # nothing comes on the screen
+    second = subprocess.Popen([sys.executable, "-c", "import sys; from poe2.app import window as w; w.make_app(); sys.exit(not w.show_open('sales', None, %r))" % name],
+                              cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    check("a second start shows its page in the open window", until(lambda: window.page == "sales") and second.wait(10) == 0)
+    window.fold(True)
+    page.open_tab("public 19")
+    window.close()
+    again = w.Window(scan, None, prices, planner)
+    again.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    again.restore()
+    check("the window remembers its tab and menu, beside the settings", again.stash.tab == "public 19" and again.narrow and jobs.options()["max_cost"] == 50)
+    check("a place on a screen that is gone is not used", not w.on_screen(90000, 50, 1000, 700) and w.on_screen(40, 40, 1000, 700))
+    again.stash.close_jobs()
+    server.close()
+
+print("".join(problems))
+check("nothing failed unseen", not problems)
+print("%d failure(s)" % len(failures))
+sys.stdout.flush()
+sys.exit(1 if failures else 0)

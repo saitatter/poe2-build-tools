@@ -13,8 +13,11 @@ python -m ruff check .
 python tests/test_market.py
 python tests/test_upgrades.py
 python tests/test_tools.py
-python -m pip install numpy scipy pillow
+python -m pip install numpy scipy pillow PyQt6
 python tests/test_expedition.py
+python tests/test_stash.py
+python tests/test_stash_scan.py
+python tests/test_app.py
 ```
 
 `tests/test_pob_mcp.py` needs Path of Building, your own `config.json`, build

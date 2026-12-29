@@ -1,12 +1,12 @@
 """Offline tests of the Expedition planner; needs numpy, scipy and Pillow. Usage: python test_expedition.py"""
-import itertools, os, sys, tempfile, time, types
+import itertools, os, sys
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.items import expedition as e
-from poe2.items.expedition_window import Marks, Window, marks_layer
+from poe2.items.expedition_marks import Marks, marks_layer
 
 failures = []
 
@@ -79,52 +79,10 @@ marks.keep_off(50, 50, 20)
 marks.keep_off(52, 50)
 check("a click in a red circle removes it", marks.avoid == [])
 
-# the window, hidden, with made-up mouse events
-try:
-    import tkinter
-    root = tkinter.Tk()
-except Exception as error:
-    print("SKIP the window: %s" % error)
-else:
-    root.withdraw()
-    with tempfile.TemporaryDirectory() as folder:
-        window = Window(root, Image.new("RGB", (600, 400)), Marks([("remnant", 100, 200), ("currency", 500, 200)], (300, 200)), 3, None,
-                        110, 38, values, True, os.path.join(folder, "marks.json"), os.path.join(folder, "plan.png"))
-
-        def mouse(x, y, button):
-            x, y = window.on_canvas(x, y)
-            return types.SimpleNamespace(x=x, y=y, num=button, state=0)
-
-        window.press(mouse(100, 200, 1))
-        window.release(mouse(100, 200, 1))
-        window.start()
-        until = time.time() + 30
-        while time.time() < until and not os.path.exists(window.output):
-            root.update()
-            time.sleep(0.02)
-        check("the window shows the plan for a marked remnant", "important: 1 of 1" in window.status.get())
-        check("the marks are saved", os.path.exists(window.saved))
-        check("the progress bar is gone when the plan is there", not window.fill.place_info())
-        layer = lambda **more: np.asarray(marks_layer((300, 200), lambda x, y: (x / 2, y / 2), 0.5, window.marks, window.chain, 38,
-                                                      dict(dict(lines=0, numbers=0, frames=0), **more)))[..., 3]
-        window.marks.must = []
-        check("everything faded out leaves the map free", not layer().any())
-        check("the lines get fainter", 0 < layer(lines=30).max() < layer(lines=90).max())
-        # Shift+click on the detonator is all it takes: no Enter needed
-        window.marks.start, window.chain = None, []
-        window.start()
-        check("a plan without a detonator says what is missing", "Shift+click" in window.status.get())
-        event = mouse(300, 200, 1)
-        event.state = 1
-        window.press(event)
-        window.release(event)
-        check("the plan starts by itself after the detonator is marked", window.status.get().startswith("Planning"))
-        until = time.time() + 30
-        while time.time() < until and ("Uncovers" not in window.status.get() or "better one" in window.status.get()):
-            root.update()
-            time.sleep(0.02)
-        check("and is shown", bool(window.chain))
-        window.close()
+layer = lambda **more: np.asarray(marks_layer((300, 200), lambda x, y: (x / 2, y / 2), 0.5, Marks([("remnant", 100, 200)], (300, 200)), chain, 38,
+                                              dict(dict(lines=0, numbers=0, frames=0), **more)))[..., 3]
+check("everything faded out leaves the map free", not layer().any())
+check("the lines get fainter", 0 < layer(lines=30).max() < layer(lines=90).max())
 
 # against every order of the targets themselves: spots between targets can only add to it
 for seed in range(4):

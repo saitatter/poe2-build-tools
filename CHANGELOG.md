@@ -3,13 +3,19 @@
 ## Unreleased
 
 ### Features
+- One app for everything (`poe2-tools.bat`, PyQt6): stash, to do list, Expedition planner, wealth, sales and settings, with a menu on
+  the left. `stash-map.bat` and `expedition.bat` open it on their page; a second start shows the window that is open already.
+- Every button says what it does, beside the mouse and in the line at the bottom of the window.
+- The right click menu of an item is in groups: price, sale and taking it off the tab. On an empty place it has the pricing options.
+- The settings are in groups, each with an explanation.
+- The progress of what runs is a bar on the row of buttons, and in the menu on every page.
 - Importing the public tabs shows the items as they are read, lets you look through the tabs meanwhile, reads new listings first and
   keeps what was read when stopped.
 - Pricing several tabs works on all of them together and searches the items first that are likely to be worth the most.
 - "To do" in the stash window lists what to put up for sale, what is priced too high or too low, and what left the public tabs since the
   last import, to be confirmed as sold with a click. The `stash` tool has the same list as `todo`.
 - "All tabs" shows the items of every tab in one list; Enter in the search field searches there, a double click opens the item in its tab.
-- The stash window has keys (Ctrl+F, arrows, Ctrl+Tab, Escape), remembers its place and tab, and keeps rare buttons under "More".
+- The stash window has keys (Ctrl+F, arrows, Ctrl+Tab, Escape), and remembers its place and tab.
 - `stash` gives an agent the stash tabs as data, without the window: tables filtered by what is unlisted, over- or underpriced, everything
   known about one item, and marks for what was sold. Pricing and importing run in the background and can be followed and stopped.
 - "Price all tabs" prices every tab with unpriced items while the tabs stay open to look at. The window also shows
@@ -107,6 +113,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- No console window stays open beside the app.
 - Imported items are priced again: the current Path of Building lists its bases in another way, so most of them had a class that no
   price search knew. Import once more to correct tabs that were imported before.
 - The list of the stash window follows typing in the search field without delay.
@@ -167,6 +174,7 @@
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors
+- The windows are in `poe2/app` and use PyQt6 instead of tkinter; `python -m poe2.items.stash_map` is now `python -m poe2.app stash`.
 - What the stash window knows and what it draws are modules of their own, apart from the window.
 - The stash scanner that moved the mouse and pressed Ctrl+C is gone: GGG allows one action per key press. No tool sends input to the game.
 - The programs are in the package `poe2`, one folder per subject with a README each. Run them from the project folder as

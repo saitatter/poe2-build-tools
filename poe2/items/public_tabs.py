@@ -1,7 +1,7 @@
 """Your public stash tabs, read from the trade site: what is in them, with its place and price if it has one. Nothing is sent to the game.
 
 Usage: python -m poe2.items.public_tabs ACCOUNT [--open data/stash_open.txt]
-Only public tabs can be seen. Each becomes a tab of stash_map, in data/tabs.
+Only public tabs can be seen. Each becomes a tab of the app, in data/tabs.
 """
 import argparse, functools, json, os, re, time
 from concurrent.futures import ThreadPoolExecutor

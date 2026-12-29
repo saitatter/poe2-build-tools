@@ -133,9 +133,9 @@ def rebuild_guide(arguments):
 
 
 def stash_map(arguments):
-    from poe2.items import stash_map as window
-    window.start()
-    return "The window \"%s\" is open: prices on the picture of the tab, details of the item under the mouse. It reads new scans and prices by itself." % window.TITLE
+    from poe2 import app
+    app.start()
+    return "The window \"%s\" is open on its stash page: prices on the picture of the tab, details of the item under the mouse. It reads new scans and prices by itself." % app.TITLE
 
 
 def stash(arguments):

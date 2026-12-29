@@ -71,7 +71,8 @@ Affinities grow with every worn item that has a matching modifier. `affinity_val
 </p>
 
 ### Price your stash
-Run `stash-map.bat`, press **Collect a tab**, and in the game press PrintScreen once with the stash open, then Ctrl+C on each item. The window shows
+Install the packages of the app once with `python -m pip install PyQt6 pillow numpy scipy`, then run `poe2-tools.bat`. On its **Stash** page press
+**Import public tabs**, or **Collect a tab** and in the game PrintScreen once with the stash open, then Ctrl+C on each item. The window shows
 the tab with a price on every item; point at one for how sure the price is, whether crafting on it first pays and what it lacks for a better paid
 combination. The program sends nothing to the game: it reads what you copied and where your mouse is.
 
@@ -79,24 +80,26 @@ combination. The program sends nothing to the game: it reads what you copied and
   <img src="docs/screenshots/stash-window.jpg" alt="The stash window: a picture of the tab with a price on every item and the details of a ring" width="100%">
 </p>
 
-Prices come in item by item, with a progress bar, the time left and the waits for the trade site's limit counted down.
+Prices come in item by item, with a progress bar, the time left and the waits for the trade site's limit counted down. Point at any button to read what it does.
 
 | Button | What it does |
 |---|---|
 | Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
-| Price items, Stop | asks the trade site item by item; what was priced is kept |
-| Import listings | reads your public tabs from the trade site: places and listed prices, nothing to copy |
-| Price check | while on, every item you copy with Ctrl+C is priced, also one that is in no tab |
-| Open on trade, Modifiers... | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |
-| Search again, Copy note | asks the price of one item again; copies `~price 2 chaos` to paste in the game |
+| Price this tab, Price all tabs, Stop | asks the trade site item by item; what was priced is kept |
+| Import public tabs | reads your public tabs from the trade site: places and listed prices, nothing to copy |
+| Price on Ctrl+C | while on, every item you copy with Ctrl+C is priced, also one that is in no tab |
+| Open, Compare by | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |
+| Search, Copy | asks the price of one item again; copies `~price 2 chaos` to paste in the game |
 | Show as list, Search | the items in a sortable list; only those with the typed words in name, class or modifiers |
 | The tabs above the items, + | keeps several tabs side by side |
-| Wealth | a chart of what your priced tabs ask over time and what you have sold |
-| Right click on an item | marks it salvaged, disenchanted or sold, so that it leaves the tab; it can be brought back |
-| Listed for, Sold for, Withdrawn | records what happened to an item; rules are learned from what sold |
-| Sales and rules | your listings, sales and what they say about your prices |
+| Wealth page | a chart of what your priced tabs ask over time and what you have sold |
+| To do page | what to list, what is priced too high or too low, and what was probably sold |
+| Right click on an item | everything you can do with it, in groups; what is salvaged, disenchanted or sold leaves the tab and can be brought back |
+| Right click on an empty place | the tab and the pricing options |
+| Listed, Sold, Withdrawn | records what happened to an item; rules are learned from what sold |
+| Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
-| Import character, Settings | refreshes the build; edits `config.json` and the pricing options |
+| Settings page | `config.json` and the pricing options, and a button to import the character again |
 
 <p align="center">
   <img src="docs/screenshots/stash-settings.jpg" alt="The settings window with league, character, build, budgets and pricing options" width="60%">
@@ -110,7 +113,7 @@ filter ranks high.
 are not searched. Every fifth of those is still searched, so an expensive one ends the shortcut, and none of them is advised to be destroyed.
 
 ### Plan an Expedition
-Take a screenshot with the map overlay open and copy it, then run `expedition.bat`. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
+Take a screenshot with the map overlay open and copy it, then run `expedition.bat`, or press **Copied screenshot** on the Expedition page of the app. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
 
 <p align="center">
   <img src="docs/screenshots/expedition-auto.jpg" alt="An Expedition map before and after planning: icons framed by kind and a numbered chain of 15 explosives" width="100%">
@@ -140,7 +143,7 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 <details>
 <summary><strong>Setup and limits</strong></summary>
 
-- It needs three packages: `python -m pip install numpy scipy pillow`. The icons are downloaded once from poe2db.tw.
+- It needs four packages: `python -m pip install PyQt6 pillow numpy scipy`. The icons are downloaded once from poe2db.tw.
 - **Calibrate once.** The placement range and blast size are estimates. Place one explosive as far from the detonator as the game allows, take a
   screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.
 - The golden chest looks different in the game than in the downloaded icons. Show it once:
@@ -243,7 +246,7 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `price_item` | what people ask for an item like yours |
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
-| `stash_map` | opens a window with that tab (`stash-map.bat`, usable on its own): prices, buttons to scan, price, import and set up, sales marks and rules |
+| `stash_map` | opens the app on its stash page (`poe2-tools.bat`, usable on its own): prices, buttons to collect, price and import, sales marks and settings |
 | `stash` | your stash tabs without the window: what is unlisted or priced wrong, details of an item, marks, and pricing or importing in the background |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant; with `plan` one table that also says what to craft on first |
 | `sales` | what you listed, what it sold for and the share of the asking price you really get |
@@ -304,7 +307,7 @@ python -m poe2.trade.search_item --prices "regal orb"
 - `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
 - `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
 - For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
-- Or run `stash-map.bat` to collect a tab by hand and see the prices on its picture (`pip install numpy pillow`).
+- Or run `stash-map.bat` to collect a tab by hand and see the prices on its picture (`pip install PyQt6 pillow numpy scipy`).
 
 </details>
 
@@ -319,8 +322,8 @@ python -m poe2.trade.search_item --prices "regal orb"
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](poe2/README.md). `test_market.py`, `test_upgrades.py`, `test_tools.py` and `test_expedition.py` in
-`tests/` run offline; `test_pob_mcp.py` needs Path of Building and a build of your own.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](poe2/README.md). The tests in `tests/` run offline, except that
+`test_engine.py` needs Path of Building; `test_pob_mcp.py` needs Path of Building and a build of your own.
 
 ## License
 

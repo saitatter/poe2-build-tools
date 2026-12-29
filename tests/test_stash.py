@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as folder:
     shown = tools.TOOLS["stash"][2]["properties"]
     check("the MCP tool offers what there is", set(shown["show"]["enum"]) == set(stash.SHOW) and set(shown["state"]["enum"]) == set(stash.STATES))
     triage.OPEN = kept
-    check("reading tabs needs neither the window nor Pillow", not {"PIL", "tkinter", "numpy"} & set(sys.modules))
+    check("reading tabs needs neither the window nor Pillow", not {"PIL", "PyQt6", "numpy"} & set(sys.modules))
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

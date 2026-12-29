@@ -1,4 +1,4 @@
-"""What the buttons of stash_map do, without the window: the programs they start, their progress, the settings and the sales.
+"""What the buttons of the app do, without the window: the programs they start, their progress, the settings and the sales.
 
 Every job is one of the command line programs in a process of its own, so nothing here needs an AI agent.
 """
@@ -115,13 +115,22 @@ def import_command():
     return ["poe2.character.pob_sync"]
 
 
+def python(window=False):
+    """The Python to start a program with. The app runs in pythonw, which has no console; its programs need the one with a (hidden) console,
+    or everything they start in turn would open a console window of its own."""
+    folder, name = os.path.split(sys.executable)
+    other = {"pythonw.exe": "python.exe"} if not window else {"python.exe": "pythonw.exe"}
+    path = os.path.join(folder, other.get(name.lower(), name))
+    return path if os.path.exists(path) else sys.executable
+
+
 class Job:
     """One program. events(): what it has reported since the last call; over: it has ended."""
 
     def __init__(self, kind, command):
         self.kind, self.over, self.failed, self.text = kind, False, False, ""
         self.waiting = queue.Queue()
-        self.process = subprocess.Popen([sys.executable, "-u", "-m"] + command, cwd=config.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen([python(), "-u", "-m"] + command, cwd=config.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         threading.Thread(target=self._read, daemon=True).start()
 

@@ -21,19 +21,19 @@ ROOT = config.ROOT
 ITEMS = os.path.join(ROOT, "data", "stash_items.txt")
 SCANNED = os.path.join(ROOT, "data", "stash_raw.txt")
 REPORT = os.path.join(ROOT, "data", "triage_report.md")
-DETAILS = os.path.join(ROOT, "data", "triage_items.json")  # the same for stash_map
+DETAILS = os.path.join(ROOT, "data", "triage_items.json")  # the same for the app
 OPEN, TABS = os.path.join(ROOT, "data", "stash_open.txt"), os.path.join(ROOT, "data", "tabs")  # Tab 1 and the other tabs of it
 BASE_CLASSES = {"Bows", "Quivers", "Helmets", "Body Armours", "Gloves", "Boots", "Rings", "Amulets", "Belts", "Jewels"}
 MIN_BASE_ILVL = 75
 ARMOUR = {"Helmets", "Body Armours", "Gloves", "Boots"}  # the build wants evasion bases
 WEAPONS_MARTIAL = {"Bows", "Crossbows", "Quarterstaves", "Spears", "One Hand Maces", "Two Hand Maces", "Talismans"}
 WEAPONS_CASTER = {"Wands", "Staves", "Sceptres"}
-PROGRESS = "PROGRESS "  # starts the lines that stash_map reads
+PROGRESS = "PROGRESS "  # starts the lines that the app reads
 ORDER = ["EQUIP", "CRAFT", "SELL", "CHECK", "BASE", "SALVAGE", "DISENCHANT", "KEEP"]
 
 
 def details_of(path):
-    """Where the prices of an items file are kept: each tab of stash_map has its own, and other lists do not write over them."""
+    """Where the prices of an items file are kept: each tab of the app has its own, and other lists do not write over them."""
     path = os.path.abspath(path)
     if path == OPEN:
         return DETAILS
@@ -238,7 +238,7 @@ def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_se
     """reuse: take prices from the history where it can, so that fewer searches are made.
     plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
     progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
-    and the details for stash_map are saved after every item.
+    and the details for the app are saved after every item.
     details_file: where they are kept; a list with one file per item when the items come from several tabs."""
     market = market or Market()
     items = [parse(t) for t in texts]
@@ -409,10 +409,10 @@ def main():
     options.add_argument("--no-prices", action="store_true")
     options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST", help="also try whether crafting first pays")
     options.add_argument("--no-history", action="store_true", help="search every item, do not take prices from the history")
-    options.add_argument("--details", help="for stash_map: the file of the tab, instead of the one that belongs to the items file")
-    options.add_argument("--tab", nargs=2, action="append", metavar=("FILE", "DETAILS"), help="for stash_map: a tab and the file of its prices, instead of the "
+    options.add_argument("--details", help="for the app: the file of the tab, instead of the one that belongs to the items file")
+    options.add_argument("--tab", nargs=2, action="append", metavar=("FILE", "DETAILS"), help="for the app: a tab and the file of its prices, instead of the "
                          "items file; give it once per tab: the most promising items of all of them are priced first")
-    options.add_argument("--progress", action="store_true", help="for stash_map: report every item, wait out the trade limits")
+    options.add_argument("--progress", action="store_true", help="for the app: report every item, wait out the trade limits")
     args = options.parse_args()
     if args.plan is not None and (args.no_prices or args.no_upgrades):
         options.error("--plan needs prices and Path of Building")
