@@ -127,6 +127,8 @@ class StashPage(QWidget):
         self.clock.timeout.connect(self.watch)
         self.clock.start(500)
         self.watch()
+        if self.tab not in self.names():  # the first tab was taken away
+            self.open_tab(self.names()[1])
 
     # -- what is on the page
     def build(self):
@@ -193,6 +195,10 @@ class StashPage(QWidget):
         self.strip.setDrawBase(False)
         self.strip.setUsesScrollButtons(True)
         self.strip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.strip.setMovable(True)
+        self.strip.tabMoved.connect(self.moved)
+        self.strip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.strip.customContextMenuRequested.connect(lambda place: self.tab_menu(self.strip.tabData(self.strip.tabAt(place))).popup(self.strip.mapToGlobal(place)))
         self.strip.currentChanged.connect(lambda n: n >= 0 and self.strip.tabData(n) != self.tab and self.open_tab(self.strip.tabData(n)))
         self.new = button("", "add", "Makes an empty tab to collect items in.", self.new_tab)
         self.sum = label("")
@@ -784,8 +790,67 @@ class StashPage(QWidget):
                 self.strip.setTabData(n, name)
                 self.strip.setTabToolTip(n, "The items of every tab in one list." if name == stash_jobs.ALL else "From the trade site; Import public tabs reads it again." if public
                                          else "Collected by hand with Ctrl+C.")
+                if name != stash_jobs.ALL and len(names) > 2:
+                    cross = button("", "withdrawn", "Takes the tab away. A right click on the tabs brings it back.", lambda name=name: self.remove_tab(name))
+                    cross.setProperty("cross", "true")
+                    cross.setIconSize(QSize(10, 10))
+                    cross.setFixedSize(16, 16)
+                    self.strip.setTabButton(n, QTabBar.ButtonPosition.RightSide, cross)
         self.strip.setCurrentIndex(names.index(self.tab) if self.tab in names else 0)
         self.strip.blockSignals(False)
+
+    def moved(self, *_):
+        """A tab was dragged. The list of all tabs stays the first."""
+        names = self.names()
+        if names[0] != stash_jobs.ALL:
+            return self.strip.moveTab(names.index(stash_jobs.ALL), 0)  # comes back here
+        stash_jobs.arrange(self.base, names)
+
+    def tab_menu(self, name):
+        menu = self.menu = QMenu(self)
+        last = stash_jobs.removed_tab(self.base)
+        for text, glyph, command, possible in (
+                ("Take this tab away", "withdrawn", lambda: self.remove_tab(name), name and name != stash_jobs.ALL and len(self.names()) > 2),
+                ("Bring back \"%s\"" % last if last else "Bring back a tab", "back", self.restore_tab, last)):
+            action = menu.addAction(icon(glyph), text)
+            action.triggered.connect(lambda _=False, command=command: command())
+            action.setEnabled(bool(possible))
+        return menu
+
+    def writes(self, name):
+        """Whether a job that runs now writes into this tab."""
+        public = name.startswith("public ")
+        if self.job and self.job.kind == "public" or self.outside and self.outside.get("kind") == "import":
+            return public
+        return bool(self.busy() and name == self.tab or self.outside and name in self.outside.get("steps", []))
+
+    def remove_tab(self, name):
+        if self.writes(name):
+            return self.say("%s is being worked on now: press Stop first, or wait until it has ended" % name)
+        others = [n for n in self.names() if n not in (name, stash_jobs.ALL)]
+        if name == self.tab and self.busy():
+            return self.say("wait until what is running has ended")
+        try:
+            stash_jobs.remove_tab(self.base, name, self.files[1])
+        except (ValueError, OSError) as error:
+            return self.say("the tab is still there: %s" % error)
+        stash_jobs.snapshot(self.wealth_file, name, 0.0)
+        if name == self.tab:
+            self.open_tab(others[0])
+        else:
+            self.fill_tabs()
+            self.reread()
+        self.say("%s was taken away; a right click on the tabs brings it back" % name)
+
+    def restore_tab(self):
+        if self.busy():
+            return self.say("wait until what is running has ended")
+        try:
+            name = stash_jobs.restore_tab(self.base)
+        except (ValueError, OSError) as error:
+            return self.say(str(error))
+        self.open_tab(name)
+        stash_jobs.snapshot(self.wealth_file, name, stash_tab.selling(self.items))
 
     def new_tab(self):
         if self.busy():

@@ -249,17 +249,94 @@ def price_note(value, rates):
 
 
 # -- several tabs
+FIRST = "Tab 1"  # the tab of the command line
 ALL = "All tabs"  # the view of the window with the items of every tab
 
 
 def tabs(path):
-    """{name: (scan file, file of its prices)}: the tab of the command line first, then those saved beside it."""
-    folder = os.path.join(os.path.dirname(path), "tabs")
-    found = {"Tab 1": (path, None)}
+    """{name: (scan file, file of its prices)}: the tab of the command line and those saved beside it, in the order the user gave them."""
+    folder, kept = os.path.join(os.path.dirname(path), "tabs"), _read(_order(path))
+    found = {FIRST: (path, None)}
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".txt"):
             found[name[:-4]] = (os.path.join(folder, name), os.path.join(folder, name[:-4] + ".json"))
-    return found
+    if kept.get("closed") and not os.path.exists(path) and len(found) > 1:
+        del found[FIRST]  # taken away; it is there again when something is collected in it
+    place = {name: n for n, name in enumerate(kept.get("order", []))}
+    return dict(sorted(found.items(), key=lambda tab: place.get(tab[0], len(place))))
+
+
+def _order(path):
+    return os.path.join(os.path.dirname(path), "tab_order.json")
+
+
+def arrange(path, names):
+    """The order of the tabs from now on. A tab that is not named comes after them."""
+    _write(_order(path), dict(_read(_order(path)), order=[name for name in names if name != ALL]))
+
+
+def _removed(path):
+    """The folders of the tabs that were taken away, the last one at the end."""
+    folder = os.path.join(os.path.dirname(path), "removed_tabs")
+    found = [os.path.join(folder, name) for name in os.listdir(folder)] if os.path.isdir(folder) else []
+    return sorted(one for one in found if os.path.exists(os.path.join(one, "tab.json")))
+
+
+def removed_tab(path):
+    """The name of the tab that restore_tab() would bring back, or None."""
+    folders = _removed(path)
+    return _read(os.path.join(folders[-1], "tab.json")).get("name") if folders else None
+
+
+def _move_all(moves):
+    """All or none, so that a tab is never in two halves."""
+    done = []
+    try:
+        for old, new in moves:
+            os.replace(old, new)
+            done.append((old, new))
+    except OSError:
+        for old, new in reversed(done):
+            os.replace(new, old)
+        raise
+
+
+def remove_tab(path, name, prices=None):
+    """Takes a tab away. Its files are moved into data/removed_tabs, not deleted. prices: the file with those of Tab 1."""
+    have = tabs(path)
+    if name not in have:
+        raise ValueError("no tab \"%s\"" % name)
+    if len(have) == 1:
+        raise ValueError("this is the only tab")
+    scan, priced = have[name]
+    stem = os.path.splitext(scan)[0]
+    files = [f for f in (scan, priced or prices, stem + ".icons.json", stem + ".png") if f and os.path.exists(f)]
+    folder = os.path.join(os.path.dirname(path), "removed_tabs", "%d" % time.time_ns())
+    _write(os.path.join(folder, "tab.json"), {"name": name, "files": {os.path.basename(f): f for f in files}})
+    try:
+        _move_all([(f, os.path.join(folder, os.path.basename(f))) for f in files])
+    except OSError:
+        os.remove(os.path.join(folder, "tab.json"))
+        os.rmdir(folder)
+        raise
+    if name == FIRST:
+        _write(_order(path), dict(_read(_order(path)), closed=True))
+
+
+def restore_tab(path):
+    """Brings the tab back that was taken away last, and returns its name."""
+    folders = _removed(path)
+    if not folders:
+        raise ValueError("no tab was taken away")
+    kept = _read(os.path.join(folders[-1], "tab.json"))
+    if any(os.path.exists(f) for f in kept["files"].values()):
+        raise ValueError("there is a tab \"%s\" again already" % kept["name"])
+    _move_all([(os.path.join(folders[-1], name), f) for name, f in kept["files"].items()])
+    os.remove(os.path.join(folders[-1], "tab.json"))
+    os.rmdir(folders[-1])
+    if kept["name"] == FIRST:
+        _write(_order(path), dict(_read(_order(path)), closed=False))
+    return kept["name"]
 
 
 def new_tab(path, name):

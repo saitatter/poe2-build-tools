@@ -169,7 +169,7 @@ def mark(base, wanted, state, price=None, name=None, off=False):
     if state not in STATES:
         raise ValueError("state is one of " + ", ".join(STATES))
     if state == "back":
-        path = stash_jobs.tabs(base)[read(base, name or "Tab 1")[0].name][0]
+        path = stash_jobs.tabs(base)[read(base, name or next(iter(stash_jobs.tabs(base))))[0].name][0]
         return "the last item taken off is back" if stash_tab.bring_back(path) else "nothing was taken off this tab"
     gone = [e for e in (_left if state == "sold" else unsettled)(base) if wanted and wanted.strip().lower() in e["title"].lower() and name in (None, e["tab"])]
     if state in ("sold", "removed") and len(gone) == 1 and "@" not in wanted:

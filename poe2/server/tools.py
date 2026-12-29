@@ -582,7 +582,7 @@ TOOLS = {
                       "min_worth": {"type": "number", "description": "Least estimate in exalted"},
                       "limit": {"type": "integer", "description": "Most rows, default 40"},
                       "state": {"type": "string", "enum": ["listed", "sold", "withdrawn", "undo", "salvaged", "disenchanted", "removed", "back"],
-                                "description": "For mark. salvaged, disenchanted and removed take it off the tab; for an item that an import no longer found: sold, or removed when it was not sold; back returns the last one taken off (of tab, default Tab 1)"},
+                                "description": "For mark. salvaged, disenchanted and removed take it off the tab; for an item that an import no longer found: sold, or removed when it was not sold; back returns the last one taken off (of tab, default the first tab)"},
                       "price": text_property("For mark listed or sold, e.g. '2 chaos'"),
                       "off": {"type": "boolean", "description": "With sold: also take it off the tab"}})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "

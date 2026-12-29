@@ -40,6 +40,8 @@ QPushButton[chip="true"]:checked { background: %(GOLD)s; color: %(INK)s; }
 QPushButton[nav="true"] { background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 14px; color: #b8bcc6; }
 QPushButton[nav="true"]:hover { background: #1a1c21; color: %(TEXT)s; }
 QPushButton[nav="true"]:checked { background: #23211c; border-left-color: %(GOLD)s; color: #fff2c6; }
+QPushButton[cross="true"] { background: transparent; border: none; border-radius: 8px; padding: 0; }
+QPushButton[cross="true"]:hover { background: #a33a2c; }
 QLineEdit, QComboBox, QSpinBox { background: %(FIELD)s; border: 1px solid %(EDGE)s; border-radius: 4px; padding: 5px 8px; selection-background-color: %(DONE)s; }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: %(GOLD)s; }
 QComboBox QAbstractItemView { background: %(FIELD)s; border: 1px solid %(EDGE)s; selection-background-color: %(DONE)s; }

@@ -36,7 +36,7 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
 
 from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtWidgets import QPushButton
+from PyQt6.QtWidgets import QTabBar, QPushButton
 
 from poe2.app import card, look, pages, session, stash as page_module, window as w
 from poe2.app.expedition import ExpeditionPage
@@ -263,6 +263,29 @@ with tempfile.TemporaryDirectory() as folder:
           and page.bar.share == window.working.share > 0.3 and not page.actions["price"].isEnabled() and page.actions["stop"].isEnabled())
     page.stop()
     check("pricing can be stopped, and others see it", page.job is None and page.actions["price"].isEnabled() and "stopped in the window" in jobs.last_board()["says"])
+    order = page.names()
+    page.strip.moveTab(1, 2)
+    check("a dragged tab stays where it was put", page.names() == [jobs.ALL, order[2], order[1]] + order[3:] == [jobs.ALL] + list(jobs.tabs(page.base)))
+    page.strip.moveTab(0, 2)
+    check("the list of all tabs stays the first", page.names()[0] == jobs.ALL and page.names()[1:] == list(jobs.tabs(page.base)))
+    page.open_tab("Tab 1")
+    had, others = [i["title"] for i in page.items], [n for n in page.names() if n not in (jobs.ALL, "Tab 1")]
+    working = jobs.Board("a test", "price", ["Tab 1"])
+    page.outside = jobs.running()
+    page.remove_tab("Tab 1")
+    working.end(False, "ended")
+    page.outside = None
+    check("a tab that is being priced is not taken away", "Tab 1" in page.names())
+    next(page.strip.tabButton(n, QTabBar.ButtonPosition.RightSide) for n in range(page.strip.count()) if page.strip.tabData(n) == "Tab 1").click()
+    check("the x takes a tab away, the first one too", page.names() == [jobs.ALL] + others and page.tab == others[0] and not os.path.exists(page.base))
+    again = page_module.StashPage(page.base, None, page.files[1])
+    check("it stays away when the app starts again", again.names() == [jobs.ALL] + others and again.tab == others[0])
+    again.close_jobs()
+    page.tab_menu(None).actions()[1].trigger()
+    check("and comes back with its items", page.tab == "Tab 1" and [i["title"] for i in page.items] == had and jobs.removed_tab(page.base) is None and not problems)
+    jobs.arrange(page.base, order)
+    page.fill_tabs()
+
     beside = jobs.Board("an agent", "price", ["Tab 1", "Rings"])
     beside.post(done=1, total=4, words="1 of 4 done")
     page.follow()
