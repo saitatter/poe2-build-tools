@@ -231,12 +231,20 @@ with tempfile.TemporaryDirectory() as folder:
 
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 
-        from tkinter import simpledialog
         window.choose("All")
         window.pin(mouse)
-        asked, simpledialog.askstring = simpledialog.askstring, lambda *a, **k: "2 chaos"
         window.marks["sold"].invoke()
-        simpledialog.askstring = asked
+        dialog = window.asking_price
+        root.update()
+        middle = lambda one: (one.winfo_rootx() + one.winfo_width() / 2, one.winfo_rooty() + one.winfo_height() / 2)
+        # a title bar lies between the place asked for and the place of the contents
+        check("a small window opens over the middle of the main one", not root.winfo_viewable()
+              or all(abs(a - b) <= 60 for a, b in zip(middle(dialog), middle(root))))
+        check("the price is asked as a number and an orb from a list", tuple(dialog.orbs["values"]) == ("ex", "chaos", "div")
+              and (dialog.amount.get(), dialog.orbs.get()) == ("2", "chaos"))
+        dialog.amount.delete(0, "end")
+        dialog.amount.insert(0, "2")
+        dialog.done()
         check("an item can be marked as sold from the window", window.pinned["mark"]["got"] == 30 and m.badge(window.pinned, window.rates)[0][0] == "SOLD"
               and "Marked sold for 2 chaos (30 ex)" in window.words.get("1.0", "end"))
         window.marks["undo"].invoke()

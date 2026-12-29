@@ -10,11 +10,19 @@ SWITCHES = (("craft", "When pricing, also check whether crafting first pays"), (
             ("reuse_history", "Use learned prices where possible, so the trade site is asked less"))
 
 
+def centred(top, root, size=None):
+    """Puts a small window over the middle of the main one, not in the corner of the screen. size: (width, height), else what it needs."""
+    top.update_idletasks()
+    width, height = size or (top.winfo_reqwidth(), top.winfo_reqheight())
+    x = root.winfo_rootx() + (root.winfo_width() - width) // 2
+    y = root.winfo_rooty() + (root.winfo_height() - height) // 2
+    top.geometry(("%dx%d" % size if size else "") + "+%d+%d" % (max(0, x), max(0, y)))
+
+
 def text_window(root, title, text, colours):
     import tkinter as tk
     top = tk.Toplevel(root)
     top.title(title)
-    top.geometry("900x600")
     words = tk.Text(top, wrap="word", background=colours[0], foreground=colours[1], relief="flat", padx=12, pady=10, font=("Consolas", 10))
     slide = tk.Scrollbar(top, command=words.yview)
     words.configure(yscrollcommand=slide.set)
@@ -22,6 +30,48 @@ def text_window(root, title, text, colours):
     words.pack(side="left", fill="both", expand=True)
     words.insert("end", text)
     words.configure(state="disabled")
+    centred(top, root, (900, 600))
+    return top
+
+
+ORBS = ("ex", "chaos", "div")
+
+
+def price_window(root, title, name, value, rates, chosen):
+    """A number and the orb it is in. value: the suggestion in exalted or None; chosen(text such as "2 chaos") when it is confirmed."""
+    import tkinter as tk
+    from tkinter import ttk
+    worth = {"ex": 1.0, "chaos": rates.get("chaos"), "div": rates.get("divine")}
+    orb = next((o for o in ("div", "chaos") if value and worth[o] and value >= 0.95 * worth[o]), "ex")
+    top = tk.Toplevel(root)
+    top.title(title)
+    top.resizable(False, False)
+    top.transient(root)
+    ttk.Label(top, text=name).grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(10, 4))
+    amount = ttk.Entry(top, width=14)
+    if value:
+        amount.insert(0, "%g" % round(value / worth[orb], 1))
+    amount.grid(row=1, column=0, padx=(10, 4), pady=4)
+    orbs = ttk.Combobox(top, values=ORBS, state="readonly", width=8)
+    orbs.set(orb)
+    orbs.grid(row=1, column=1, padx=(0, 10), pady=4, sticky="w")
+
+    def done(*_):
+        text, orb = amount.get().strip().replace(",", "."), orbs.get()
+        top.destroy()
+        if text:
+            chosen("%s %s" % (text, orb))
+
+    buttons = ttk.Frame(top)
+    buttons.grid(row=2, column=0, columnspan=2, sticky="e", padx=10, pady=(4, 10))
+    ttk.Button(buttons, text="OK", command=done).pack(side="left", padx=4)
+    ttk.Button(buttons, text="Cancel", command=top.destroy).pack(side="left")
+    top.bind("<Return>", done)
+    top.bind("<Escape>", lambda _: top.destroy())
+    amount.focus_set()
+    amount.select_range(0, "end")
+    centred(top, root)
+    top.amount, top.orbs, top.done = amount, orbs, done
     return top
 
 
@@ -70,5 +120,6 @@ def settings_window(root, saved):
         saved()
 
     ttk.Button(top, text="Save", command=save).grid(row=row, column=1, sticky="e", padx=10, pady=10)
+    centred(top, root)
     top.entries, top.save = entries, save
     return top

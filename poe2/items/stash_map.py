@@ -529,14 +529,13 @@ class Window:
         item = self.pinned
         if not item:
             return
-        price = None
-        if state in ("listed", "sold"):
-            from tkinter import simpledialog
-            suggested = (item.get("mark") or {}).get("asked") or item["worth"]
-            price = simpledialog.askstring("%s for" % state.title(), "%s\nPrice, for example \"20 ex\", \"2 chaos\" or \"1.5 div\":" % item["title"],
-                                           parent=self.root, initialvalue="%g ex" % round(suggested, 1) if suggested else "")
-            if price is None:
-                return
+        if state not in ("listed", "sold"):
+            return self.marked(item, state)
+        suggested = (item.get("mark") or {}).get("asked") or item["worth"]
+        self.asking_price = stash_dialogs.price_window(self.root, "%s for" % state.title(), item["title"], suggested, self.rates,
+                                                       lambda price: self.marked(item, state, price))
+
+    def marked(self, item, state, price=None):
         try:
             stash_jobs.mark(self.rates, item, state, price)
         except ValueError as error:

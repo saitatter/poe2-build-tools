@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- Listed for and Sold for ask for a number and an orb from a list, filled in with the estimate.
 - `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the
   price is, whether and how to craft on it for profit, and what it lacks for better paid combinations.
 - The `stash_map` window works without an AI agent: you collect a tab with PrintScreen and Ctrl+C on each item, and buttons price the items one by one with progress and time left, import the
@@ -81,6 +82,7 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- The small windows of the stash window open over its middle instead of the corner of the screen.
 - A unique that costs under 10 ex on poe.ninja is asked on the trade site, where it can be listed for many times more. The stash
   window names prices in the nearest orb: exalted, chaos or divine.
 - Magic jewels are priced, whatever their item level. An item without a price says why instead of a question mark, and is under
