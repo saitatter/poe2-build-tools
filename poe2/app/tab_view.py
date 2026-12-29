@@ -48,6 +48,14 @@ class TabView(QWidget):
         found = item_at(self.page.items, self.page.grid, self.scale, self.at, place.x() * ratio, place.y() * ratio) if self.scale else None
         return found if found and self.page.shown(found) else None
 
+    def place_of(self, item):
+        """Where an item is on this widget."""
+        if not self.scale:
+            return None
+        ratio = self.devicePixelRatioF()
+        left, top, right, bottom = (round(v / ratio) for v in box_of(item, self.page.grid, self.scale, self.at))
+        return QRect(left, top, right - left, bottom - top)
+
     def mouseMoveEvent(self, event):
         self.page.look(self.item(event.position()))
 

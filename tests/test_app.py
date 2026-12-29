@@ -41,7 +41,7 @@ from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, pages, plate, session, stash as page_module, stash_work, window as w
+from poe2.app import card, pages, plate, session, stash as page_module, stash_menu, stash_work, window as w
 from poe2.app.expedition import ExpeditionPage
 from poe2.core import program
 
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as folder:
     # the real sales, settings, clipboard and report of the user are not touched
     sales.FILE, jobs.CONFIG, jobs.OPTIONS, jobs.BOARD = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json", "board.json"))
     copied = []
-    stash_work.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
+    page_module.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
     config.write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
     scan, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan, "w", encoding="utf-8") as f:
@@ -152,21 +152,21 @@ with tempfile.TemporaryDirectory() as folder:
     words = lambda menu: [a.text() for a in menu.actions() if a.text()]
     press = lambda menu, text: next(a for a in menu.actions() if a.text().startswith(text)).trigger()
     page.keep(page.items[0])
-    menu = page.menu_for(page.items[0])
+    menu = stash_menu.menu_for(page, page.items[0])
     heads = [a.defaultWidget().text() for a in menu.actions() if hasattr(a, "defaultWidget")][1:]
     check("the menu of an item is in groups, each line explained", heads == ["PRICE", "SALE", "TAKE OFF THE TAB"]
           and all(a.statusTip() for a in menu.actions() if a.text()) and "Salvaged" in words(menu) and "Undo what was recorded" not in words(menu))
     before = [i["title"] for i in page.items]
     press(menu, "Salvaged")
     check("a salvaged item leaves the tab, also for pricing", len(page.items) == 2 and len(read_items(scan)) == 2 and [how for _, how, _ in stash_tab.gone(scan)] == ["salvaged"])
-    press(page.menu_for(page.items[0]), "Sold for")
+    press(stash_menu.menu_for(page, page.items[0]), "Sold for")
     page.dialog.done_()
     check("an item sold from the menu leaves it too", len(page.items) == 1 and not problems)
-    press(page.menu_for(None), "Bring back")
-    press(page.menu_for(None), "Bring back")
+    press(stash_menu.menu_for(page, None), "Bring back")
+    press(stash_menu.menu_for(page, None), "Bring back")
     check("both can be brought back, a sale with its mark", [i["title"] for i in page.items] == before and not stash_tab.gone(scan)
           and not sales.Ledger(jobs.LocalMarket(page.rates)).rows and not problems)
-    press(page.menu_for(None), "Use learned prices")
+    press(stash_menu.menu_for(page, None), "Use learned prices")
     check("a pricing option is switched in the menu of an empty place", jobs.options()["reuse_history"] is False)
 
     # recording, notes, the list
@@ -215,7 +215,7 @@ with tempfile.TemporaryDirectory() as folder:
     page.strip.setCurrentIndex(1)
     check("a click on a tab opens it", page.tab == "Tab 1" and len(page.items) == 3)
     shop = stash_work.Market("Test")
-    shop.divine, shop._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
+    shop.divine, shop.rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
     art = os.path.join(folder, "art.png")
     Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art)
     entry = {"listing": {"price": {"type": "~b/o", "amount": 2, "currency": "chaos"}, "stash": {"name": "19", "x": 10, "y": 0}},
@@ -253,10 +253,10 @@ with tempfile.TemporaryDirectory() as folder:
     stash_hand.clipboard = lambda: RING.replace("Dire", "Copied")
     jobs.remember(price_after_collecting=False)
     page.open_tab("Rings")
-    page.collect()
+    page.work.collect()
     copies[0] = 1
-    check("the window collects what is copied", until(lambda: page.hand.items) and page.actions["collect"].text() == "Done collecting")
-    page.collect()
+    check("the window collects what is copied", until(lambda: page.work.hand.items) and page.actions["collect"].text() == "Done collecting")
+    page.work.collect()
     check("and shows it", until(lambda: [i["title"] for i in page.items] == ["Copied Loop, Ruby Ring"]))
     page.open_tab("Tab 1")
     result = dict(KNOWN, text=RING.replace("Dire", "Lone"), title="Lone Loop, Ruby Ring", worth=45.0, price={"typical": 45.0, "at": time.time() - 7200}, state="done")
@@ -268,22 +268,22 @@ with tempfile.TemporaryDirectory() as folder:
 
     acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
     stash_hand.clipboard = lambda: result["text"]
-    page.price_check()
+    page.work.price_check()
     copies[0] += 1
-    check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
+    check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
           and "Searched 2 hours ago" in said() and "--details" not in commands[0])
-    page.price_check()
+    page.work.price_check()
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
     page.checked = None
 
     # a job reports progress and the window follows it
     acting('import json, time; print("PROGRESS " + json.dumps({"phase": "pricing", "done": 1, "total": 3, "searches": 2, "item": "x"}), flush=True); time.sleep(30)')
-    page.price()
+    page.work.price()
     jobs.subprocess.Popen = real
     check("progress and the time left are shown, on every page", until(lambda: "1 of 3 done" in page.bar.words) and "about 2:00 left" in page.bar.words
           and page.bar.share == window.working.share > 0.3 and not page.actions["price"].isEnabled() and page.actions["stop"].isEnabled())
-    page.stop()
-    check("pricing can be stopped, and others see it", page.job is None and page.actions["price"].isEnabled() and "stopped in the window" in jobs.last_board()["says"])
+    page.work.stop()
+    check("pricing can be stopped, and others see it", page.work.job is None and page.actions["price"].isEnabled() and "stopped in the window" in jobs.last_board()["says"])
     order = page.names()
     page.strip.moveTab(1, 2)
     check("a dragged tab stays where it was put", page.names() == [jobs.ALL, order[2], order[1]] + order[3:] == [jobs.ALL] + list(jobs.tabs(page.base)))
@@ -292,10 +292,10 @@ with tempfile.TemporaryDirectory() as folder:
     page.open_tab("Tab 1")
     had, others = [i["title"] for i in page.items], [n for n in page.names() if n not in (jobs.ALL, "Tab 1")]
     working = jobs.Board("a test", "price", ["Tab 1"])
-    page.outside = jobs.running()
+    page.work.outside = jobs.running()
     page.remove_tab("Tab 1")
     working.end(False, "ended")
-    page.outside = None
+    page.work.outside = None
     check("a tab that is being priced is not taken away", "Tab 1" in page.names())
     next(page.strip.tabButton(n, QTabBar.ButtonPosition.RightSide) for n in range(page.strip.count()) if page.strip.tabData(n) == "Tab 1").click()
     check("the x takes a tab away, the first one too", page.names() == [jobs.ALL] + others and page.tab == others[0] and not os.path.exists(page.base))
@@ -309,15 +309,15 @@ with tempfile.TemporaryDirectory() as folder:
 
     beside = jobs.Board("an agent", "price", ["Tab 1", "Rings"])
     beside.post(done=1, total=4, words="1 of 4 done")
-    page.follow()
-    check("a job of an agent is shown, and no second one starts", "an agent: pricing 2 tabs together" in page.bar.words and page.start("price", ["x"]) is False
+    page.work.follow()
+    check("a job of an agent is shown, and no second one starts", "an agent: pricing 2 tabs together" in page.bar.words and page.work.start("price", ["x"]) is False
           and not any(page.actions[n].isEnabled() for n in ("price", "all", "collect")))
     page.open_tab("Rings")
     page.open_tab("Tab 1")
-    page.stop()
+    page.work.stop()
     check("the tabs can be looked at meanwhile, and Stop asks it to end", page.tab == "Tab 1" and beside.asked_to_stop())
     beside.end(True, "stopped at Tab 1")
-    page.follow()
+    page.work.follow()
     check("its end is told", "stopped at Tab 1" in page.bar.words and page.actions["price"].isEnabled() and not problems)
     check("the command for Claude Code names the server", pages.assistant().startswith("claude mcp add --scope user pob --env PYTHONPATH=")
           and pages.assistant().endswith("-m poe2.server.pob_mcp"))
@@ -403,7 +403,7 @@ with tempfile.TemporaryDirectory() as folder:
           and written["skills"] == ["Lightning Arrow", "Bow Shot"] and written["kept"] == 1 and jobs.options()["max_cost"] == 50)
     acting('print("Price models are ready")')
     settings.estimates.click()
-    check("the price models are fetched as a job, and its end is told", until(lambda: page.job is None) and "Price models are ready" in page.bar.words)
+    check("the price models are fetched as a job, and its end is told", until(lambda: page.work.job is None) and "Price models are ready" in page.bar.words)
     jobs.subprocess.Popen = real
     settings.fields["max_cost"].setText("many")
     settings.save()

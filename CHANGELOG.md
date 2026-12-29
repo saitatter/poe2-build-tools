@@ -41,6 +41,7 @@
 - Sorting items (`triage`) is split into choosing the order, pricing, saving and reporting.
 - `Market` is three parts: requests and their limits (`site.py`), currency and unique prices (`rates.py`), searches for gear (`market.py`). Ranking upgrades is
   split into measuring, judging and describing.
+- The stash page is made of parts instead of inheriting them: the row of tabs, the list, what runs, the menu and the card.
 
 ### CI & Build
 - Every change of the app is built, started and installed on GitHub. A release has the installer, the portable zip and their checksums.

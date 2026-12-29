@@ -271,11 +271,11 @@ class Settings:
                 group.addLayout(across)
                 self.fields[key] = field
             if heading == "BUILD":
-                self.refresh = button("Import character now", "character", "Refreshes the build with the gear and tree your character has in the game now.", tabs.refresh)
+                self.refresh = button("Import character now", "character", "Refreshes the build with the gear and tree your character has in the game now.", tabs.work.refresh)
                 group.addWidget(self.refresh, 0, Qt.AlignmentFlag.AlignLeft)
             if heading == "PRICING":
                 self.estimates = button("Get price models", "import", "Downloads the StashSage price models of your league, or newer ones; they take about 550 MB on the disk. Pricing then "
-                                        "searches the items first that look valuable, and marks the others as probably cheap meanwhile.", tabs.get_estimates)
+                                        "searches the items first that look valuable, and marks the others as probably cheap meanwhile.", tabs.work.get_estimates)
                 self.models = label("", "quiet", wrap=True)
                 group.addWidget(self.models)
                 group.addWidget(self.estimates, 0, Qt.AlignmentFlag.AlignLeft)
