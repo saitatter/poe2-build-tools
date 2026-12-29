@@ -50,8 +50,12 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 
 ## Triage (what to sell, keep, break down)
 - Items: the user runs `collect-items.bat` and presses Ctrl+C on each item (clipboard is only read). PoE2 has no stash API.
-- When the user asks to price a stash tab: open `stash_map`. There they press Collect a tab, PrintScreen once and Ctrl+C on each item;
-  then `triage_items` with `file=data/stash_open.txt` and `plan=true` (the window updates itself). Never offer to read the tab for them.
+- Questions about the stash (what to list, what is priced wrong, what an item is worth): use `stash`, not the window. `items` with
+  `show=unlisted|overpriced|underpriced|uncertain`, `item` for one (its text goes into `sell_plan` or `compare_item`), `import` to read the public
+  tabs again, `price` to price in the background; ask `status` now and then instead of waiting. What an import no longer finds is sold or
+  moved: ask before marking it. Uncertain prices (?) are said as such.
+- When the user wants to add a tab that is not public: open `stash_map`. There they press Collect a tab, PrintScreen once and Ctrl+C on each item;
+  then `stash` with `action=price` and `tab=Tab 1` (the window updates itself). Never offer to read the tab for them.
   In the table "not tried" is an open question, never "not worth crafting": say which items that is. The window also works on its own
   (buttons, sales marks). For questions about what sells, `sales` with `action=rules`: add what you see in the data as a guess, with the
   number of sales behind it.

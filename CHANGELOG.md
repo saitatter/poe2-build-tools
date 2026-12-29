@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Features
+- `stash` gives an agent the stash tabs as data, without the window: tables filtered by what is unlisted, over- or underpriced, everything
+  known about one item, and marks for what was sold. Pricing and importing run in the background and can be followed and stopped.
+- "Price all tabs" prices every tab with unpriced items, one after the other, while the tabs stay open to look at. The window also shows
+  what an agent is running, and never runs a second job beside it.
+- An import of the public tabs says what is no longer there since the last one, which was probably sold.
 - A tab without a screenshot, such as an imported one, is drawn like the game's stash: navy behind items, ornamented empty places
   and a golden frame.
 - The tabs of the stash window are side by side above the items, as in the game's stash, with "+" for a new one.
@@ -95,6 +100,10 @@
 - `best_supports` works for skills that hold others (Mirage Deadeye): both damages, duration, cooldown and supports for a free socket.
 
 ### Fixes
+- Imported items are priced again: the current Path of Building lists its bases in another way, so most of them had a class that no
+  price search knew. Import once more to correct tabs that were imported before.
+- Narrow items show the icon of the orb instead of a squeezed name.
+- An import says when it is waiting for the limit of the trade site, and fetches the pictures of the items several at a time.
 - A sale or listing marked in the stash window while a tab is being priced is no longer lost when the pricing ends.
 - An item whose price note changed keeps the price that was found for it, and is not searched again.
 - `triage_items` with the file of another stash tab no longer writes over the prices of Tab 1.

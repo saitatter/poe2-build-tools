@@ -38,12 +38,12 @@ def load(path, details=DETAILS):
     found = []
     for row, column, height, width, text in read_scan(path) if os.path.exists(path) else []:
         item = known.get(bare(text))
-        if item and item["text"].strip() != text:  # listed, or its price changed, since it was priced
-            item = dict(item, text=text, listed=noted(parse(text)["note"], saved.get("rates", {})))
         if item is None:
             plain = parse(text)
             item = dict({k: plain[k] for k in ("text", "title", "class", "rarity", "ilvl", "corrupted", "unidentified")},
                         verdict=None, why="", worth=None, price=None, craft=None, listed=None, closest=[])
+        if item["text"].strip() != text or item["listed"] is None and "\nNote: " in text:  # listed, or its price changed, since it was priced
+            item = dict(item, text=text, listed=noted(parse(text)["note"], saved.get("rates", {})))
         found.append(dict(item, cell=(row, column, height, width), state=item.get("state") or ("done" if item["verdict"] else "waiting")))
     notes = []
     if saved.get("problem"):
@@ -162,7 +162,7 @@ def details(item, rates):
             out.append(("plain", "%s: ~%s" % (name, cost(asked))))
             out += [("good" if part >= 1 else "quiet", "    %s %s%s" % ("has" if part >= 1 else "needs", need, " (%.0f%% there)" % (part * 100) if 0 < part < 1 else ""))
                     for need, part in needs]
-    notes = [n for n in item["why"].split("; ") if n and not n.startswith(("~", "on trade only ~", "listed now", "no price:", "unidentified"))]
+    notes = [n for n in re.split(r"; (?![^(]*\))", item["why"]) if n and not n.startswith(("~", "on trade only ~", "listed now", "no price:", "unidentified"))]
     if notes:
         out += [("head", "NOTES")] + [("plain", n[:1].upper() + n[1:]) for n in notes]
     if item["text"]:
@@ -171,10 +171,15 @@ def details(item, rates):
     return out
 
 
+def selling(items):
+    """What the items to sell ask for together, in exalted."""
+    return sum(i["worth"] for i in items if i["verdict"] in ("SELL", "CRAFT") and i["worth"])
+
+
 def total(items, rates):
-    selling = [i["worth"] for i in items if i["verdict"] in ("SELL", "CRAFT") and i["worth"]]
+    count = sum(bool(i["verdict"] in ("SELL", "CRAFT") and i["worth"]) for i in items)
     gain = sum((i["craft"] or {}).get("net") or 0 for i in items if i["verdict"] == "CRAFT")
-    return "%d items | %d to sell, asking up to %s together%s" % (len(items), len(selling), money(sum(selling), rates),
+    return "%d items | %d to sell, asking up to %s together%s" % (len(items), count, money(selling(items), rates),
                                                            " | crafting first: about +%s" % money(gain, rates) if gain else "")
 
 

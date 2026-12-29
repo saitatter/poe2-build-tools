@@ -14,6 +14,8 @@
 | `public_tabs.py` | | your public stash tabs from the trade site, as tabs of the stash window |
 | `one.py` | | one item: its price now, a search with chosen modifiers, the page of that search on the trade site |
 | `stash_hand.py` | | collects a tab from what the user copies: PrintScreen for the picture, Ctrl+C per item |
-| `stash_jobs.py` | | the programs, progress, settings and sales behind the buttons of `stash_map` |
+| `stash.py` | `stash` | the same tabs as text for an agent: tables, one item, marks; starts, follows and stops background jobs |
+| `stash_run.py` | | prices several tabs or imports the public ones in the background; also "Price all tabs" of the window |
+| `stash_jobs.py` | | the programs, progress, settings and sales, and the board that says what runs now, behind the buttons of `stash_map` |
 | `stash_dialogs.py` | | the settings and text windows of `stash_map` |
 | `triage.py` | `triage_items` | equip, sell, keep as base, salvage or disenchant; points at items one modifier short of a well paid combination (`triage-items.bat`) |

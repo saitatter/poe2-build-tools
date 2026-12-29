@@ -12,7 +12,7 @@
 - Prefer rebase merges for PRs with several focused commits; squash a PR only
   when it represents one change.
 - Run `ruff check .`, `python tests/test_market.py`, `python tests/test_upgrades.py`, `python tests/test_tools.py` and
-  `python tests/test_expedition.py` and `python tests/test_stash_scan.py` (need numpy, scipy and Pillow); run
+  `python tests/test_expedition.py` and `python tests/test_stash.py` and `python tests/test_stash_scan.py` (need numpy, scipy and Pillow); run
   `python tests/test_engine.py` (a build made for the test) and `python tests/test_pob_mcp.py` when Path of Building behaviour changes (parts `gear`, `swaps`, `instills`, `supports`, `craft`, `everything` for those tools).
   Report checks actually performed and their limits.
 - When advice or a number turns out wrong, fix the cause: a test, or a check or warning in the tool that gave it. A note alone is

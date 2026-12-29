@@ -244,6 +244,7 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
 | `stash_map` | opens a window with that tab (`stash-map.bat`, usable on its own): prices, buttons to scan, price, import and set up, sales marks and rules |
+| `stash` | your stash tabs without the window: what is unlisted or priced wrong, details of an item, marks, and pricing or importing in the background |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant; with `plan` one table that also says what to craft on first |
 | `sales` | what you listed, what it sold for and the share of the asking price you really get |
 

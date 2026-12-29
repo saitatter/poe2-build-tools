@@ -8,9 +8,11 @@ from poe2.core import config
 from poe2.items.items import parse
 from poe2.items.triage import PROGRESS
 from poe2.trade import rules, sales
-from poe2.trade.market import Market
+from poe2.trade.market import Market, MarketError
 
 CONFIG = os.path.join(config.ROOT, "config.json")
+BOARD = os.path.join(config.ROOT, "data", "stash_job.json")
+SILENT = 20  # seconds without a sign after which the program behind the board is taken for dead
 OPTIONS = os.path.join(config.ROOT, "data", "window.json")
 DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
@@ -142,6 +144,69 @@ class Job:
             self.process.kill()
 
 
+# -- the board: what runs now, for the window, for stash_run and for the MCP tool. Only one of them works at a time.
+def last_board():
+    return Market._load(BOARD)
+
+
+def running(now=None):
+    """The board while something runs, else None."""
+    state = last_board()
+    return state if state.get("running") and (now or time.time()) - state["beat"] < SILENT else None
+
+
+def ask_to_stop():
+    """The program behind the board ends itself; nothing is killed from outside."""
+    state = running()
+    if state:
+        _write(BOARD + ".stop", {"id": state["id"]})
+    return bool(state)
+
+
+def board_words(state):
+    names = {"price": "pricing", "import": "importing the public tabs", "public": "importing the public tabs", "plan": "planning crafting"}
+    where = " %s (%d of %d)" % (state["step"], state["at"] + 1, len(state["steps"])) if len(state["steps"]) > 1 else " " + state["step"] if state["kind"] == "price" else ""
+    return "%s%s | %s" % (names.get(state["kind"], state["kind"]), where, state["words"])
+
+
+class Board:
+    def __init__(self, by, kind, steps, name=None):
+        """by: who started it; steps: the names of what it does one after the other; name: the id, when another process announced it."""
+        now = time.time()
+        self.state = {"id": name or "%d-%d" % (os.getpid(), now * 1000), "by": by, "kind": kind, "steps": list(steps), "step": (list(steps) or [""])[0], "at": 0,
+                      "done": 0, "total": 0, "words": "starting", "began": now, "beat": now, "running": True, "failed": False, "says": ""}
+        self.written = 0
+        self.post()
+
+    def post(self, **news):
+        """At most once a second."""
+        self.state.update(news, beat=time.time())
+        if self.state["beat"] - self.written >= 1 or not self.state["running"]:
+            self.written = self.state["beat"]
+            try:
+                Market._save(BOARD, self.state)
+            except (MarketError, OSError):
+                pass  # it is only told; the next sign comes in a second
+
+    def end(self, failed, says):
+        self.post(running=False, failed=failed, says=says)
+
+    def asked_to_stop(self):
+        return _read(BOARD + ".stop").get("id") == self.state["id"]
+
+
+def imported_words(event):
+    """What an import found, from its last event."""
+    text = "%d items in %d public tabs" % (event["got"], len(event["tabs"]))
+    if event["total"] > event["got"]:
+        text += " (the site names only %d of %d)" % (event["got"], event["total"])
+    if event.get("left"):
+        text += "; no longer there since the last import, sold or moved: " + ", ".join(event["left"][:10]) + (" and %d more" % (len(event["left"]) - 10) if len(event["left"]) > 10 else "")
+    if event.get("missing"):
+        text += "; not shown by the site any more, the old copy is kept: " + ", ".join(event["missing"])
+    return text
+
+
 # -- one item
 def one_command(item_file, chosen=None, details=None):
     """chosen: the file with the modifiers to search for; details: the file of the tab to write the price in."""
@@ -239,7 +304,10 @@ class Progress:
     def words(self, now=None):
         now = now or time.time()
         if self.phase != "pricing":
-            return "%s | %s so far" % (self.phase, clock(now - self.began))
+            text = {"public": "reading your public tabs on the trade site", "pictures": "fetching the pictures of the items"}.get(self.phase, self.phase)
+            text += ": %d of %d" % (self.done, self.total) if self.total else ""
+            text += " | waiting for the trade site limit: %s" % clock(self.until - now) if self.until > now else ""
+            return "%s | %s so far" % (text, clock(now - self.began))
         text = "%d of %d done" % (self.done, self.total)
         text += " | waiting for the trade site limit: %s" % clock(self.until - now) if self.until > now else " | now: %s" % self.item
         text += " | %d priced from history" % self.saved if self.saved else ""

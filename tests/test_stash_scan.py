@@ -158,7 +158,7 @@ known = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
                    "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}, {"name": "Chaos Orb", "cost": 9.0, "stop": 45.0}]}}
 with tempfile.TemporaryDirectory() as folder:
     # the real sales, settings and report of the user are not touched
-    sales.FILE, jobs.CONFIG, jobs.OPTIONS = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json"))
+    sales.FILE, jobs.CONFIG, jobs.OPTIONS, jobs.BOARD = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json", "board.json"))
     scan_file, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan_file, "w", encoding="utf-8") as f:
         f.write("===== tab 2,0 1x1 =====\n%s\n===== tab 2,1 1x1 =====\n%s\n===== tab 0,2 4x2 =====\n%s\n" % (RING, RING, BOW))
@@ -284,6 +284,9 @@ with tempfile.TemporaryDirectory() as folder:
         check("the icon stands for the name of the orb", stash_paint.with_icon("listed 2 chaos", window.orbs()) == ("listed 2", "chaos", "")
               and stash_paint.with_icon("2 chaos?", window.orbs()) == ("2", "chaos", "?") and stash_paint.with_icon("no price", window.orbs()) is None
               and not m.PRICE.search("Adds 1 to 5 chaos damage"))
+        slim = dict(window.items[0], cell=(0, 0, 4, 1), worth=15.0, craft=None, listed=None, mark=None, uses=[])
+        narrow = [m.paint(window.picture, (12, 12, 60, 12, 12), [slim], window.rates, (800, 800), icons=icons)[0] for icons in ((), window.orbs())]
+        check("a narrow item has the icon too", (0, 255, 255) in {c for _, c in narrow[1].getcolors(10 ** 6)})
         window.pinned = window.items[0]
         window.written = None
         window.choose("All")
@@ -470,6 +473,19 @@ with tempfile.TemporaryDirectory() as folder:
         check("progress and the time left are shown", "1 of 3 done" in window.doing.get() and "about 2:00 left" in window.doing.get()
               and str(window.actions["Price items"]["state"]) == "disabled" and str(window.actions["Stop"]["state"]) == "normal")
         window.stop()
+        check("others see on the board that it ended", not jobs.running() and "stopped in the window" in jobs.last_board()["says"])
+        beside = jobs.Board("an agent", "price", ["Tab 1", "Rings"])
+        beside.post(done=1, total=4, words="1 of 4 done")
+        window.follow()
+        check("a job of an agent is shown, and no second one starts", "an agent: pricing Tab 1 (1 of 2)" in window.doing.get() and window.start("price", ["x"]) is False
+              and [str(window.actions[n]["state"]) for n in ("Price items", "Price all tabs", "Collect a tab", "Stop")] == ["disabled"] * 3 + ["normal"])
+        window.open_tab("Rings")
+        window.open_tab("Tab 1")
+        window.stop()
+        check("the tabs can be looked at meanwhile, and Stop asks it to end", window.tab == "Tab 1" and window.job is None and beside.asked_to_stop())
+        beside.end(True, "stopped at Tab 1")
+        window.follow()
+        check("its end is told", "stopped at Tab 1" in window.doing.get() and str(window.actions["Price items"]["state"]) == "normal" and not problems)
         check("pricing can be stopped", window.job is None and str(window.actions["Price items"]["state"]) == "normal" and not problems)
 
         jobs._write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
@@ -499,6 +515,10 @@ progress.take({"phase": "pricing", "done": 0, "total": 4, "searches": 4, "item":
 progress.take({"phase": "pricing", "done": 2, "total": 4, "searches": 2, "item": "b"}, now=130)
 check("the time left follows the searches made so far", progress.seconds_left(now=130) == 30)
 progress.take({"phase": "limit", "wait": 90}, now=130)
+reading = jobs.Progress(now=100)
+reading.take({"phase": "public", "done": 10, "total": 63}, now=100)
+reading.take({"phase": "limit", "wait": 60}, now=100)
+check("so is one while the public tabs are read", reading.words(now=110) == "reading your public tabs on the trade site: 10 of 63 | waiting for the trade site limit: 0:50 | 0:10 so far")
 check("a wait for the trade site is counted down", "waiting for the trade site limit: 1:30" in progress.words(now=130))
 
 

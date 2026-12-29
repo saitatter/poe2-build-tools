@@ -4,18 +4,21 @@ Usage: python -m poe2.items.public_tabs ACCOUNT [--open data/stash_open.txt]
 Only public tabs can be seen. Each becomes a tab of stash_map, in data/tabs.
 """
 import argparse, functools, json, os, re, time
+from concurrent.futures import ThreadPoolExecutor
 
 from poe2.core import cli, config
 from poe2.core.pob_engine import INSTALL
-from poe2.items import stash_icons, stash_jobs, triage
+from poe2.items import stash_icons, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
 from poe2.trade.kinds import KINDS
 from poe2.trade.listings import mods, quality
 from poe2.trade.market import TRADE, Market, RateLimited
 
+AT_ONCE = 6  # pictures fetched at the same time, from GGG's image server and not the trade site
 PAGE = 10  # listings in one answer of the site
 CLASSES = dict({kind.item: kind.item_class for kind in KINDS.values()}, Shield="Shields")
-BASE = re.compile(r'itemBases\["([^"]+)"\]\s*=\s*\{\s*type = "([^"]+)"(?:,\s*subType = "([^"]+)")?')
+# the key is the name in older versions of Path of Building; in newer ones it is an id and the name is the first field
+BASE = re.compile(r'itemBases\["([^"]+)"\]\s*=\s*\{\s*(?:name = "([^"]+)",\s*)?type = "([^"]+)"(?:,\s*subType = "([^"]+)")?')
 RULE = "\n--------\n"
 
 
@@ -26,22 +29,32 @@ def bases(folder=INSTALL):
     path = os.path.join(folder, "Data", "Bases")
     for name in os.listdir(path) if os.path.isdir(path) else []:
         with open(os.path.join(path, name), encoding="utf-8") as f:
-            for base, kind, sub in BASE.findall(f.read()):
-                found[base] = "%s Flasks" % sub if kind == "Flask" and sub in ("Life", "Mana") else CLASSES.get(kind, kind)
+            for key, name, kind, sub in BASE.findall(f.read()):
+                found[name or key] = "%s Flasks" % sub if kind == "Flask" and sub in ("Life", "Mana") else CLASSES.get(kind, kind)
     return found
+
+
+def class_of(kind):
+    """The item class for the kind of item the site names, which is written like Path of Building's."""
+    return CLASSES.get(kind, kind)
+
+
+def plain(text):
+    """Without the links of the site: "[Mace|Two Hand Mace]" is "Two Hand Mace"."""
+    return re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", text)
 
 
 def text_of(entry, known):
     """A listing as the text the game copies. known: bases()"""
     item, price = entry["item"], (entry.get("listing") or {}).get("price")
     shown = {p.get("type"): p["name"] for p in item.get("properties", [])}
-    kind = "Stackable Currency" if item.get("frameType") == 5 else known.get(item.get("baseType")) or shown.get(109, "")
+    kind = "Stackable Currency" if item.get("frameType") == 5 else known.get(item.get("baseType")) or class_of(plain(shown.get(109, "")))
     head = ["Item Class: " + kind, "Rarity: " + item.get("rarity", "Currency" if item.get("frameType") == 5 else "Normal")]
     sections = [head + [line for line in (item.get("name"), item.get("typeLine") or item.get("baseType")) if line]]
     stats = ["Stack Size: %s" % item["stackSize"]] if item.get("stackSize") else []
     stats += ["Quality: +%d%%" % quality(item)] if quality(item) else []
     for prop in item.get("properties", []):
-        name = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", prop["name"])
+        name = plain(prop["name"])
         if name in ("Evasion Rating", "Armour", "Energy Shield") and prop.get("values"):
             stats.append("%s: %s" % (name, prop["values"][0][0]))
     sections.append(stats)
@@ -111,16 +124,45 @@ def listings(market, account, say=lambda event: None):
     return found, max(total, len(wanted))
 
 
+def fetch_pictures(addresses, folder, get, say):
+    """{address: file or None}. Those that are there already are not fetched again."""
+    addresses, found = sorted(addresses), {}
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        for number, (address, path) in enumerate(zip(addresses, pool.map(lambda a: stash_icons.item_picture(a, folder, get), addresses))):
+            found[address] = path
+            say({"phase": "pictures", "done": number + 1, "total": len(addresses)})
+    return found
+
+
+def tab_name(entry):
+    stash = (entry.get("listing") or {}).get("stash") or {}
+    return "public " + ("".join(c for c in str(stash.get("name", "")) if c.isalnum() or c in " -_").strip()[:20] or "tab")
+
+
+def changes(open_path, entries, known):
+    """(titles of the items that are not in the public tabs any more, public tabs that the site no longer shows). Ask before save()."""
+    same = lambda item: (item["title"], item["ilvl"], tuple(item["mods"]))  # not the class: older imports wrote it wrong
+    now = {same(parse(text_of(entry, known))) for entry in entries}
+    shown, left, missing = {tab_name(entry) for entry in entries}, [], []
+    for name, (path, _) in stash_jobs.tabs(open_path).items():
+        if name.startswith("public "):
+            if name not in shown:
+                missing.append(name)
+                continue
+            left += [item["title"] for item in (parse(row[4]) for row in stash_tab.read_scan(path)) if same(item) not in now]
+    return left, missing
+
+
 def save(market, open_path, entries, known, get=stash_icons.download, say=lambda event: None):
     """Writes each stash tab as a tab of the window. {name of the tab: number of items}"""
     tabs, pictures = {}, {}
     folder = os.path.join(os.path.dirname(open_path), "tabs")
-    for number, entry in enumerate(entries):
+    art = fetch_pictures({entry["item"].get("icon", "") for entry in entries}, os.path.join(os.path.dirname(open_path), "icons", "items"), get, say)
+    for entry in entries:
         stash = (entry.get("listing") or {}).get("stash") or {}
-        name = "public " + ("".join(c for c in str(stash.get("name", "")) if c.isalnum() or c in " -_").strip()[:20] or "tab")
+        name = tab_name(entry)
         tabs.setdefault(name, []).append((stash.get("y", 0), stash.get("x", 0), entry["item"].get("h", 1), entry["item"].get("w", 1), text_of(entry, known)))
-        say({"phase": "pictures", "done": number, "total": len(entries)})
-        picture = stash_icons.item_picture(entry["item"].get("icon", ""), os.path.join(os.path.dirname(open_path), "icons", "items"), get)
+        picture = art[entry["item"].get("icon", "")]
         if picture:
             pictures.setdefault(name, {})["%d,%d" % (stash.get("y", 0), stash.get("x", 0))] = os.path.relpath(picture, folder).replace(os.sep, "/")
     os.makedirs(folder, exist_ok=True)
@@ -155,9 +197,12 @@ def main():
 
     def run():
         market = Market(stash_jobs.settings().get("league") or config.LEAGUE)
+        market.on_wait = lambda seconds: seconds > 3 and say({"phase": "limit", "wait": seconds})
         entries, total = listings(market, args.account, say)
+        # only a complete answer can say what is gone
+        left, missing = changes(os.path.abspath(args.open), entries, bases()) if entries and len(entries) >= total else ([], [])
         tabs = save(market, os.path.abspath(args.open), entries, bases(), say=say)
-        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total})
+        say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": left, "missing": missing})
         return ""
     cli.run(run)
 

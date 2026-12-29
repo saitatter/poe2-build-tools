@@ -167,9 +167,12 @@ def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=Non
         pen.rectangle(box, outline="#ffffff" if working else COLOURS.get(item["verdict"], MUTED), width=4 if item is marked or working else 2)
         for number, (text, colour) in enumerate(reversed(badge(item, rates))):
             high = letters.getbbox("Ag")[3] + 3
-            if letters.getlength(text) > right - left - 4 and text.startswith(("listed ", "SOLD ")):
+            def wide(some):  # with the icon in the place of the orb's name
+                parts = with_icon(some, icons) if icons else None
+                return letters.getlength(parts[0]) + high + letters.getlength(parts[2]) if parts else letters.getlength(some)
+            if wide(text) > right - left - 4 and text.startswith(("listed ", "SOLD ")):
                 text = text.split(" ", 1)[1]  # the colour still says which it is
-            while text and letters.getlength(text) > right - left - 4 and " " in text:
+            while text and wide(text) > right - left - 4 and " " in text:
                 text = text.rsplit(" ", 1)[0] if text.startswith("identify") else text.replace(" ", "", 1)
             if right - left < 8:
                 break

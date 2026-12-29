@@ -138,6 +138,12 @@ def stash_map(arguments):
     return "The window \"%s\" is open: prices on the picture of the tab, details of the item under the mouse. It reads new scans and prices by itself." % window.TITLE
 
 
+def stash(arguments):
+    from poe2.items import stash as tabs
+    given = {k: v for k, v in arguments.items() if v is not None}
+    return tabs.value(**{k: given[k] for k in ("action", "tab", "item", "show", "find", "min_worth", "limit", "state", "price", "off") if k in given})
+
+
 def triage_items(arguments):
     from poe2.items import items, triage
     text = arguments.get("items")
@@ -561,6 +567,24 @@ TOOLS = {
     "stash_map": (stash_map, "Opens a window for the user, who can collect a tab by hand (PrintScreen, then Ctrl+C on each item: nothing is sent to the game), "
                   "price it, import, set options and mark sales without an agent. It shows the last collected tab with a price on every item; "
                   "what is collected there is priced with triage_items file=data/stash_open.txt and plan=true.", schema({})),
+    "stash": (stash, "The user's stash tabs as data, without the window: read, price, import and mark them. Tab 1 is the one collected by hand, 'public ...' those imported from "
+              "the trade site. tabs: a line per tab. items: a table (filter with show, find, min_worth). item: everything known about one, with its text for sell_plan, "
+              "price_item or compare_item. price: prices one tab, or all with something unpriced, IN THE BACKGROUND with the options of the window; import: reads the public tabs again in the background "
+              "and says what is no longer there (sold or moved: ask the user before marking). status, stop: of that job. mark: what the user says happened to an item. "
+              "Only the user sells or lists: this writes to files in data/ only, and an open window follows by itself.",
+              schema({"action": {"type": "string", "enum": ["tabs", "items", "item", "price", "import", "status", "stop", "mark"], "description": "default tabs"},
+                      "tab": text_property("Name of a tab; default all"),
+                      "item": text_property("For item and mark: the ref from items, as 'public 19@0,10', or words only one item has"),
+                      "show": {"type": "string", "enum": ["all", "waiting", "unlisted", "listed", "overpriced", "underpriced", "uncertain", "marked", "equip", "craft", "sell",
+                                                          "check", "base", "salvage", "disenchant", "keep"], "description": "unlisted: worth selling, no price on it yet; over/underpriced: "
+                               "listed far from the estimate"},
+                      "find": text_property("Words in the name, class or modifiers"),
+                      "min_worth": {"type": "number", "description": "Least estimate in exalted"},
+                      "limit": {"type": "integer", "description": "Most rows, default 40"},
+                      "state": {"type": "string", "enum": ["listed", "sold", "withdrawn", "undo", "salvaged", "disenchanted", "removed", "back"],
+                                "description": "For mark. salvaged, disenchanted and removed take it off the tab; back returns the last one taken off (of tab, default Tab 1)"},
+                      "price": text_property("For mark listed or sold, e.g. '2 chaos'"),
+                      "off": {"type": "boolean", "description": "With sold: also take it off the tab"}})),
     "triage_items": (triage_items, "For collected items: equip, sell (approximate price), keep as base, salvage or "
                      "disenchant. Default items: the newest collected or scanned list in data/. Trade searches are paced, so a call "
                      "can take minutes; call again for the rest (prices are cached 6 h).",

@@ -16,7 +16,7 @@ import argparse, json, os, subprocess, sys, tempfile, time, webbrowser
 from PIL import Image
 
 from poe2.core import config
-from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs, stash_tab
+from poe2.items import one, stash_dialogs, stash_hand, stash_icons, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_paint import BACK, COLOURS, MUTED, PRICE, RARITY, TEXT, box_of, font, item_at, paint, tab_picture, words_picture
 from poe2.items.stash_tab import GROUPS, LEGEND, SAYS, details, in_group, listed_price, load, matches, money, total, unsure
@@ -75,6 +75,7 @@ class Window:
         self.root, self.path, self.given, self.file = root, path, image, details_file
         self.items, self.rates, self.notes, self.group, self.over, self.pinned = [], {}, [], "All", None, None
         self.stamp, self.due, self.job, self.progress, self.message, self.plans, self.written = None, None, None, None, "", {}, None
+        self.board, self.outside = None, None  # what the own job tells others, and a job of stash_run that runs beside the window
         self.asking = None  # the item a plan is asked for
         self.left = []  # items marked as no longer in the tab
         self.base, self.tab, self.files = path, "Tab 1", (path, details_file)  # the tab of the command line, and the file of its prices
@@ -94,12 +95,13 @@ class Window:
         actions = tk.Frame(root, background=PANEL)
         actions.pack(side="top", fill="x")
         self.actions = {}
-        for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Import listings", self.import_listings, FIELD, TEXT),
+        for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"),
+                                           ("Price all tabs", self.price_all, FIELD, TEXT), ("Import listings", self.import_listings, FIELD, TEXT),
                                            ("Stop", self.stop, FIELD, TEXT),
                                            ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
                                            ("Price check", self.price_check, FIELD, TEXT), ("Wealth", self.wealth, FIELD, TEXT),
                                            ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
-            self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(8, 0), pady=8)
+            self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(6, 0), pady=8)
         self.status = tk.StringVar()
         work = tk.Frame(root, background=PANEL)
         work.pack(side="top", fill="x")
@@ -184,7 +186,7 @@ class Window:
     # -- what is on disk
     def saved(self):
         from poe2.items.stash_grid import picture_beside
-        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in (self.path, self.file, picture_beside(self.path))]
+        return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in (self.path, self.file, picture_beside(self.path), stash_jobs.sales.FILE)]  # sales: an agent marks them too
 
     def read(self):
         try:
@@ -196,7 +198,7 @@ class Window:
         except (OSError, ValueError, KeyError) as error:
             self.notes = ["cannot read the scan: %s" % error]
             return False
-        if not (self.job and self.job.kind == "price"):  # left behind by a pricing that was stopped
+        if not self.pricing():  # left behind by a pricing that was stopped
             for item in items:
                 item["state"] = "waiting" if item["state"] == "working" else item["state"]
         if self.checked:
@@ -229,16 +231,26 @@ class Window:
         self.message = text
         self.controls()
 
+    def pricing(self):
+        """Whether this tab is being priced, by the window or beside it."""
+        beside = self.outside
+        return bool(self.job and self.job.kind == "price" or beside and beside["kind"] == "price" and beside["step"] == self.tab)
+
     def start(self, kind, command):
         if self.job:
             return False
+        self.outside = stash_jobs.running()
+        if self.outside:
+            self.controls()
+            return False
+        self.board = stash_jobs.Board("the stash window", kind, [self.tab])
         self.job, self.progress, self.message = stash_jobs.Job(kind, command), stash_jobs.Progress(), ""
         self.controls()
         return True
 
     def collect(self):
         """Starts and ends collecting by hand."""
-        if self.job:
+        if self.job or self.outside:
             return
         if self.hand:
             return self.collected()
@@ -283,7 +295,7 @@ class Window:
     def import_listings(self):
         """What is in the public tabs, from the trade site."""
         from tkinter import simpledialog
-        if self.job or self.hand:
+        if self.job or self.hand or self.outside:
             return
         account = stash_jobs.settings().get("account")
         if not account:
@@ -307,13 +319,34 @@ class Window:
             self.message = "the site shows no listing of this account: is a tab public, and is the league right?"
             return
         self.open_tab(sorted(found["tabs"])[0])
-        missed = " (the site names only %d of %d)" % (found["got"], found["total"]) if found["total"] > found["got"] else ""
-        self.message = "%d listed items in %d public tabs%s; Price items compares them with the market" % (found["got"], len(found["tabs"]), missed)
+        self.message = stash_jobs.imported_words(found)
 
     def price(self):
         if not self.items:
             return self.say("nothing to price: scan the stash first")
         self.start("price", stash_jobs.price_command(self.path, stash_jobs.options(), self.file))
+
+    def price_all(self):
+        """Every tab with items that are not priced yet, one after the other, beside the window: the tabs can be looked at meanwhile."""
+        if self.job or self.hand or self.single:
+            return
+        try:
+            stash_run.start("price", by="Price all tabs", base=self.base)
+        except (ValueError, OSError) as error:
+            return self.say(str(error))
+        self.message = ""
+        self.beside()
+        self.controls()
+
+    def beside(self):
+        """Follows a job that an agent or Price all tabs started."""
+        before, self.outside = self.outside, None if self.job else stash_jobs.running()
+        if before and not self.outside:
+            state = stash_jobs.last_board()
+            self.message = (state.get("says") or "it ended without a message") if state.get("id") == before["id"] else ""
+            self.fill_tabs()
+            self.stamp = None
+        return bool(before or self.outside)
 
     def refresh(self):
         self.start("import", stash_jobs.import_command())
@@ -334,14 +367,22 @@ class Window:
         if self.job:
             self.job.stop()
             self.job, self.message = None, "stopped; what was priced is kept, Price items goes on from there"
+            self.board.end(True, "stopped in the window; what was priced is kept")
             self.stamp = None
             self.controls()
+        elif self.outside:
+            stash_jobs.ask_to_stop()
 
     def follow(self):
         self.follow_single()
         job = self.job
         if not job:
+            if self.beside():
+                self.controls()
             return
+        if self.board.asked_to_stop():
+            return self.stop()
+        self.board.post(done=self.progress.done, total=self.progress.total, words=self.progress.words())
         for event in job.events():
             if event["phase"] == "imported":
                 self.imported = event
@@ -350,13 +391,13 @@ class Window:
         if job.over:
             self.job = None
             self.finished(job)
+            self.board.end(job.failed, self.message)
         self.controls()
 
     def finished(self, job):
         self.stamp = None  # read the files again, also to settle items left as "working"
         if job.kind == "price" and not job.failed and self.read():
-            selling = sum(i["worth"] for i in self.items if i["verdict"] in ("SELL", "CRAFT") and i["worth"])
-            stash_jobs.snapshot(self.wealth_file, self.tab, selling)
+            stash_jobs.snapshot(self.wealth_file, self.tab, stash_tab.selling(self.items))
         if job.kind == "price":
             self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
         elif job.kind == "public":
@@ -373,10 +414,10 @@ class Window:
 
     def controls(self):
         job = self.job
-        for name in ("Price items", "Import character", "Import listings"):
-            self.actions[name].configure(state="disabled" if job or self.hand else "normal")
-        self.actions["Collect a tab"].configure(state="disabled" if job else "normal", text="Done collecting" if self.hand else "Collect a tab")
-        self.actions["Stop"].configure(state="normal" if job else "disabled")
+        for name in ("Price items", "Price all tabs", "Import character", "Import listings"):
+            self.actions[name].configure(state="disabled" if job or self.hand or self.outside else "normal")
+        self.actions["Collect a tab"].configure(state="disabled" if job or self.outside else "normal", text="Done collecting" if self.hand else "Collect a tab")
+        self.actions["Stop"].configure(state="normal" if job or self.outside else "disabled")
         self.actions["Price check"].configure(state="disabled" if self.hand else "normal", text="Stop price check" if self.checking else "Price check")
         if job and job.kind == "price":
             share = 100 * self.progress.done / self.progress.total if self.progress.total else 0
@@ -385,11 +426,13 @@ class Window:
         elif job:
             self.bar.configure(mode="indeterminate")
             self.bar.step(8)
-            if job.kind == "public" and self.progress.phase == "pictures":
-                return self.doing.set("fetching the pictures of the items: %d of %d" % (self.progress.done, self.progress.total))
-            self.doing.set({"import": "importing the character", "public": "reading your public tabs on the trade site" + (
-                               ": %d of %d" % (self.progress.done, self.progress.total) if self.progress.total else ""),
-                            "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
+            if job.kind == "public":
+                return self.doing.set(self.progress.words())
+            self.doing.set({"import": "importing the character", "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
+        elif self.outside and not self.single:
+            state = self.outside
+            self.bar.configure(mode="determinate", value=100 * state["done"] / state["total"] if state["total"] else 0)
+            self.doing.set("%s: %s" % (state["by"], stash_jobs.board_words(state)))
         elif self.hand or self.checking or self.single:
             self.bar.configure(mode="determinate", value=0)
             self.doing.set(self.message)
@@ -788,7 +831,7 @@ class Window:
 
     def planning(self):
         item = self.current()
-        can = bool(item) and not self.job and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
+        can = bool(item) and not self.job and not self.outside and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
         self.plan.configure(state="normal" if can else "disabled", background=GOLD if can else FIELD,
                             text="Planning..." if self.job and self.job.kind == "plan" else "Plan crafting for this item" if item else "Click an item to plan crafting")
         for state, button in self.marks.items():
@@ -797,7 +840,7 @@ class Window:
         searchable = bool(item) and not item["unidentified"]
         priced = bool(item) and (item.get("worth") is not None or bool((item.get("learned") or {}).get("price")))
         # a tab that is being priced is written by that job
-        busy = self.single is not None or bool(self.job and self.job.kind == "price" and item is self.pinned)
+        busy = self.single is not None or bool(self.pricing() and item is self.pinned)
         for key, possible in (("page", searchable), ("mods", searchable and not busy), ("again", searchable and not busy), ("note", priced)):
             self.tools[key].configure(state="normal" if possible else "disabled")
 
@@ -806,6 +849,7 @@ class Window:
             self.single.stop()
         if self.job:
             self.job.stop()
+            self.board.end(True, "the window was closed; what was priced is kept")
         self.root.destroy()
 
 
