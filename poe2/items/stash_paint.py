@@ -122,31 +122,6 @@ def with_icon(text, icons):
     return text[:found.end(1)], found.group(2), text[found.end():]
 
 
-def words_picture(parts, icons, letters):
-    """A see-through picture of one line, [(text, colour)], with icons instead of the names of the orbs: for places that
-    can hold a picture but not pictures between words."""
-    side = letters.getbbox("Ag")[3]
-    pieces = []  # (text or orb, colour, width)
-    for text, colour in parts:
-        done = 0
-        for found in PRICE.finditer(text):
-            if found.group(2) in icons:
-                before = text[done:found.end(1)]
-                pieces += [(before, colour, letters.getlength(before)), (found.group(2), None, side + 3)]
-                done = found.end()
-        pieces.append((text[done:], colour, letters.getlength(text[done:])))
-    picture = Image.new("RGBA", (max(1, int(sum(p[2] for p in pieces)) + 2), side + 5), (0, 0, 0, 0))
-    pen, x = ImageDraw.Draw(picture), 0
-    for what, colour, width in pieces:
-        if colour is None:
-            small = icons[what].resize((side, side), Image.LANCZOS)
-            picture.paste(small, (round(x) + 3, 2), small)
-        else:
-            pen.text((x, picture.height / 2), what, fill=colour, font=letters, anchor="lm")
-        x += width
-    return picture
-
-
 def paint(picture, grid, items, rates, size, shown=lambda item: True, marked=None, empty=(), icons=()):
     """(picture of this size with the prices on it, scale, place of the tab in it)"""
     scale = min(size[0] / picture.width, size[1] / picture.height)

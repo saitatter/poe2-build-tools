@@ -39,7 +39,7 @@ from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, pages, plate, session, stash as page_module, window as w
+from poe2.app import card, pages, plate, session, stash as page_module, stash_work, window as w
 from poe2.app.expedition import ExpeditionPage
 
 app = w.make_app()
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as folder:
     # the real sales, settings, clipboard and report of the user are not touched
     sales.FILE, jobs.CONFIG, jobs.OPTIONS, jobs.BOARD = (os.path.join(folder, n) for n in ("sales.json", "config.json", "window.json", "board.json"))
     copied = []
-    page_module.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
+    stash_work.QGuiApplication = types.SimpleNamespace(clipboard=lambda: types.SimpleNamespace(setText=copied.append))
     jobs._write(jobs.CONFIG, {"league": "A", "character": "B", "build": "C", "skills": ["x"], "budgets": [20], "ehp_weight": 0.5, "kept": 1})
     scan, prices = os.path.join(folder, "open.txt"), os.path.join(folder, "prices.json")
     with open(scan, "w", encoding="utf-8") as f:
@@ -198,13 +198,13 @@ with tempfile.TemporaryDirectory() as folder:
     check("the arrows go to the next item", tuple(right) == (2, 1) and tuple(page.pinned["cell"][:2]) == (2, 0))
 
     opened = []
-    kept_market, kept_open = page_module.Market, page_module.webbrowser.open
-    page_module.Market, page_module.webbrowser.open = Quiet, opened.append
+    kept_market, kept_open = stash_work.Market, stash_work.webbrowser.open
+    stash_work.Market, stash_work.webbrowser.open = Quiet, opened.append
     page.tools["page"].click()
     page.tools["mods"].click()
     picked = page.dialog.chosen()
     page.dialog.close()
-    page_module.Market, page_module.webbrowser.open = kept_market, kept_open
+    stash_work.Market, stash_work.webbrowser.open = kept_market, kept_open
     check("the trade page and the modifiers to choose need no search", opened and "trade2/search/poe2/" in opened[0] and picked == [("+30 to maximum Life", 24)] and not problems)
 
     # tabs
@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory() as folder:
           and page.strip.tabData(page.strip.currentIndex()) == "Rings")
     page.strip.setCurrentIndex(1)
     check("a click on a tab opens it", page.tab == "Tab 1" and len(page.items) == 3)
-    store = page_module.Market("Test")
+    store = stash_work.Market("Test")
     store.divine, store._rate = lambda: 300.0, lambda currency: {"chaos": 15.0, "exalted": 1.0}.get(currency)
     art = os.path.join(folder, "art.png")
     Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(art)

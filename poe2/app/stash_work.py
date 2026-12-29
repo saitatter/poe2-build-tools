@@ -1,0 +1,336 @@
+"""What the stash page runs: collecting, importing, pricing a tab, all of them or one item, and how far it is."""
+import json, os, tempfile, time, webbrowser
+
+from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtWidgets import QInputDialog
+
+from poe2.app import dialogs
+from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
+from poe2.items.items import is_item, parse
+from poe2.items.stash_tab import money
+from poe2.trade.market import Market, MarketError
+
+
+class Work:
+    # -- jobs
+    def say(self, text):
+        self.message = text
+        self.controls()
+
+    def pricing(self):
+        """Whether this tab is being priced, by the window or beside it."""
+        beside = self.outside
+        return bool(self.job and self.job.kind == "price" or beside and beside["kind"] == "price" and (self.tab == stash_jobs.ALL or self.tab in beside["steps"]))
+
+    def start(self, kind, command):
+        if self.job:
+            return False
+        self.outside = stash_jobs.running()
+        if self.outside:
+            self.controls()
+            return False
+        self.board = stash_jobs.Board("the stash window", kind, [self.tab])
+        self.job, self.progress, self.message = stash_jobs.Job(kind, command), stash_jobs.Progress(), ""
+        self.controls()
+        return True
+
+    def collect(self):
+        """Starts and ends collecting by hand."""
+        if self.job or self.outside:
+            return
+        if self.hand:
+            return self.collected()
+        if self.tab == stash_jobs.ALL:
+            return self.say("open the tab to collect first, or a new one with +")
+        self.checking = False
+        self.hand = stash_hand.Collector(self.path, stash_hand.screen())
+        self.copied, self.stamp, self.pinned = stash_hand.clipboard_change(), None, None
+        self.say("In the game, with the stash open: press PrintScreen (for the picture), then Ctrl+C on each item.")
+        self.ears.start(100)
+
+    def listen(self):
+        """One change of the clipboard is one key press of the user; it is read once."""
+        if not (self.hand or self.checking):
+            return self.ears.stop()
+        change = stash_hand.clipboard_change()
+        if change == self.copied:
+            return
+        content = stash_hand.clipboard()
+        if content is None:  # another program holds it: try again
+            return
+        self.copied = change
+        if self.hand:
+            said = self.hand.take(content, stash_hand.cursor())
+            if said:
+                self.say(said)
+        elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
+            self.price_one({"text": content.replace("\r\n", "\n").strip()})
+
+    def collected(self):
+        hand, self.hand, self.stamp = self.hand, None, None
+        if not hand.finish():
+            return self.say("nothing was copied; the earlier list is back")
+        self.say("%d items collected" % len(hand.items))
+        if stash_jobs.options()["price_after_collecting"] and self.read():
+            self.price()
+
+    def import_listings(self):
+        """What is in the public tabs, from the trade site."""
+        if self.job or self.hand or self.outside:
+            return
+        account = stash_jobs.settings().get("account")
+        if not account:
+            account = QInputDialog.getText(self, "Import public tabs", "Your account name, as the site shows it (Name#1234).\nOnly public tabs can be seen.")[0].strip()
+            if not account:
+                return
+            try:
+                stash_jobs.save_account(account)
+            except (ValueError, OSError) as error:
+                return self.say(str(error))
+        self.imported = None
+        self.start("public", stash_jobs.public_command(account, self.base))
+
+    def listings_read(self, job):
+        found = self.imported
+        if job.failed or not found:
+            self.message = "import failed: " + job.last_line()
+        elif not found["tabs"]:
+            self.message = "the site shows no listing of this account: is a tab public, and is the league right?"
+        else:
+            if self.tab not in found["tabs"]:
+                self.open_tab(sorted(found["tabs"])[0])
+            self.message = stash_jobs.imported_words(found)
+
+    def price(self):
+        if self.tab == stash_jobs.ALL:
+            return self.price_all()
+        if not self.items:
+            return self.say("nothing to price: import or collect a tab first")
+        self.start("price", stash_jobs.price_command(self.path, stash_jobs.options(), self.file))
+
+    def price_all(self):
+        """Every tab with items that are not priced yet, together, beside the window: the tabs can be looked at meanwhile."""
+        if self.job or self.hand or self.single:
+            return
+        try:
+            stash_run.start("price", by="Price all tabs", base=self.base)
+        except (ValueError, OSError) as error:
+            return self.say(str(error))
+        self.message = ""
+        self.beside()
+        self.controls()
+
+    def beside(self):
+        """Follows a job that an agent or Price all tabs started."""
+        before, self.outside = self.outside, None if self.job else stash_jobs.running()
+        if before and not self.outside:
+            state = stash_jobs.last_board()
+            self.message = (state.get("says") or "it ended without a message") if state.get("id") == before["id"] else ""
+            self.fill_tabs()
+            self.stamp = None
+        return bool(before or self.outside)
+
+    def refresh(self):
+        self.start("import", stash_jobs.import_command())
+
+    def get_estimates(self):
+        self.start("estimates", stash_jobs.estimates_command())
+
+    def ask(self):
+        """sell_plan for the kept item: it loads Path of Building and waits for the limits of the trade site."""
+        item = self.current()
+        if not item or self.job:
+            return
+        handle, name = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(item["text"])
+        command = ["poe2.crafting.sell_plan", name, "--max-cost", "%g" % stash_jobs.options()["max_cost"]]
+        self.asking = item["text"], name
+        if not self.start("plan", command + (["--price", "%g" % item["worth"]] if item["worth"] else [])):
+            os.remove(name)
+
+    def stop(self):
+        if self.job:
+            self.job.stop()
+            reading, models = self.job.kind == "public", self.job.kind == "estimates"
+            self.job, self.message = None, ("stopped; what was read is kept, the next import reads the rest first" if reading
+                                            else "stopped; the price models are not ready, get them again" if models
+                                            else "stopped; what was priced is kept, pricing goes on from there")
+            self.board.end(True, "stopped in the window; " + ("what was read is kept" if reading else "the price models are not ready" if models else "what was priced is kept"))
+            self.stamp = None
+            self.controls()
+        elif self.outside:
+            stash_jobs.ask_to_stop()
+
+    def follow(self):
+        self.follow_single()
+        job = self.job
+        if not job:
+            if self.beside():
+                self.controls()
+            return
+        if self.board.asked_to_stop():
+            return self.stop()
+        self.board.post(done=self.progress.done, total=self.progress.total, words=self.progress.words())
+        for event in job.events():
+            if event["phase"] == "imported":
+                self.imported = event
+            elif event["phase"] == "saved":
+                self.fill_tabs()  # a tab may be new
+            else:
+                self.progress.take(event)
+        if job.over:
+            self.job = None
+            self.finished(job)
+            self.board.end(job.failed, self.message)
+        self.controls()
+
+    def finished(self, job):
+        self.stamp = None  # read the files again, also to settle items left as "working"
+        if job.kind == "price" and not job.failed and self.read():
+            stash_jobs.snapshot(self.wealth_file, self.tab, stash_tab.selling(self.items))
+        if job.kind == "price":
+            self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
+        elif job.kind == "public":
+            self.fill_tabs()
+            self.listings_read(job)
+        elif job.kind == "import":
+            self.message = "import failed: " + job.last_line() if job.failed else "character imported"
+            self.dialog = dialogs.text_dialog(self.window(), "Import character", job.text)
+        elif job.kind == "estimates":
+            self.message = ("no price models: " if job.failed else "") + job.last_line()
+        else:
+            text, name = self.asking
+            os.remove(name)
+            self.plans[text] = "No plan: " + job.last_line() if job.failed else job.text
+            self.message = "crafting plan ready" if not job.failed else "no plan"
+            self.opened = True
+            self.tell()
+
+    def controls(self):
+        """Which buttons can be pressed now, and what the progress says."""
+        job, runs = self.job, bool(self.job or self.outside)
+        for name in ("price", "all", "import"):
+            self.actions[name].setEnabled(not runs and not self.hand)
+        self.actions["collect"].setEnabled(not runs)
+        self.actions["collect"].setText("Done collecting" if self.hand else "Collect a tab")
+        self.actions["check"].setEnabled(not self.hand)
+        self.actions["check"].setText("Stop price on Ctrl+C" if self.checking else "Price on Ctrl+C")
+        self.actions["stop"].setEnabled(runs)
+        done = total_ = 0
+        if job:
+            done, total_ = self.progress.done, self.progress.total
+            words = self.progress.words() if job.kind in ("price", "public", "estimates") else {"import": "importing the character", "plan": "planning, the trade site is asked slowly"}[
+                job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began)
+        elif self.outside and not self.single:
+            done, total_ = self.outside["done"], self.outside["total"]
+            words = "%s: %s" % (self.outside["by"], stash_jobs.board_words(self.outside))
+        elif self.hand or self.checking or self.single:
+            words = self.message
+        else:
+            priced = sum(i.get("state", "done") == "done" for i in self.items)
+            words = " | ".join(filter(None, ["%d of %d priced" % (priced, len(self.items)) if self.items else "", self.message]))
+        self.bar.show_progress(words, done, total_)
+        self.told(words, done, total_, runs)
+        self.planning()
+
+    # -- one item
+    def current(self):
+        return self.pinned or self.checked
+
+    def open_page(self, chosen=None):
+        item = self.current()
+        if item:
+            try:
+                webbrowser.open(one.link(Market(), parse(item["text"]), chosen))
+            except (MarketError, OSError) as error:
+                self.say(str(error))
+
+    def choose_mods(self):
+        item = self.current()
+        if not item:
+            return
+        try:
+            choices = one.choices(Market(), parse(item["text"]))
+        except (MarketError, OSError) as error:
+            return self.say(str(error))
+        if not choices:
+            return self.say("the trade site cannot search for any modifier of this item")
+        self.dialog = dialogs.mods_dialog(self.window(), item["title"], choices, lambda chosen: self.price_one(item, chosen), self.open_page)
+
+    def search_again(self):
+        item = self.current()
+        if item:
+            self.price_one(item)
+
+    def price_one(self, item, chosen=None):
+        """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits."""
+        if self.single:
+            self.waiting_single = item, chosen
+            return
+        files = []
+        for content in (item["text"], None if chosen is None else json.dumps(chosen)):
+            if content is None:
+                files.append(None)
+                continue
+            handle, name = tempfile.mkstemp(suffix=".txt")
+            with os.fdopen(handle, "w", encoding="utf-8") as f:
+                f.write(content)
+            files.append(name)
+        inside = next((i["home"][2] for i in self.items if i["text"] == item["text"]), None)  # the file its price is written in
+        self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], inside))
+        self.single_of = inside, [f for f in files if f], item["text"]
+        self.say("searching the trade site for %s" % item.get("title", "the copied item"))
+
+    def follow_single(self):
+        job = self.single
+        if not job:
+            return
+        inside, files, asked = self.single_of
+        for event in job.events():
+            if event["phase"] == "limit":
+                self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
+            elif event["phase"] == "result":
+                entry = event["item"]
+                if inside:
+                    self.read()
+                    self.stamp = self.saved()
+                    # show it, also when it was only copied and not the one in the panel
+                    self.checked = None
+                    self.pinned = next((i for i in self.items if i["text"] == asked), self.pinned)
+                else:
+                    self.pinned, self.checked = None, entry
+                    stash_jobs.learn([entry], self.rates)
+                self.opened = True
+                self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.rates) if entry["worth"] is not None else "no price")
+                self.choose(self.group)
+        if job.over:
+            self.single = None
+            if job.failed:
+                self.message = "no price: " + job.last_line()
+            for name in files:
+                os.remove(name)
+            if self.waiting_single:
+                (item, chosen), self.waiting_single = self.waiting_single, None
+                self.price_one(item, chosen)
+        self.controls()
+
+    def price_check(self):
+        """While on, every item copied with Ctrl+C is priced."""
+        if self.hand:
+            return
+        self.checking = not self.checking
+        if self.checking:
+            self.copied = stash_hand.clipboard_change()  # not what was copied before
+            self.ears.start(100)
+        self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
+
+    def copy_note(self):
+        item = self.current()
+        value = item and ((item.get("learned") or {}).get("price") or item.get("worth"))
+        if value is not None:
+            self.copy_text(stash_jobs.price_note(value, self.rates))
+
+    def copy_text(self, note):
+        QGuiApplication.clipboard().setText(note)
+        self.say("copied \"%s\": paste it in the price field of the item" % note)
