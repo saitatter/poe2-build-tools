@@ -41,9 +41,12 @@ def headers(state):
 
 first, second = Market(), Market()
 check("the first search does not wait", first._wait("search") == 0)
+clock, now = time.time, time.time()
+site.time.time = lambda: now  # stands still: a busy computer may need more than a second for these lines
 first._pace("search")
 second._reload_rate()
-check("another program keeps the 12 s gap", 11 < second._wait("search") <= 12)
+check("another program keeps the 12 s gap", second._wait("search") == 12)
+site.time.time = clock
 check("downloads have their own shorter gap", second._wait("fetch") == 0)
 
 first._note(headers("1:10:0,29:300:0"), "search")
