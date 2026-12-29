@@ -1,28 +1,15 @@
-"""Read the items of an open stash tab: find the items in a screenshot, hover each one once and press Ctrl+C.
+"""Where the items are in a picture of a stash tab: the grid, the occupied cells and one box per item.
 
-WARNING: scripted input into the game (mouse moves and Ctrl+C, no clicks on items). GGG restricts automation; use it
-only if you accept that, and do not touch the mouse while it runs. The stash must already be open. Coordinates in the
-arguments are for a 2560x1440 game window; other heights are scaled. Normal (12x12) and quad (24x24) tabs are told apart.
-
-  python -m poe2.items.stash_scan [--label tab1] [--out data/stash_raw.txt] [--triage]
-  python -m poe2.items.stash_scan --plan        # the open tab alone: scan, price, and is crafting first worth it
-  python -m poe2.items.stash_scan --tab-click 975,171 --shot tab2.png   # open a tab from the tab list and look at it
-  python -m poe2.items.stash_scan --points "bow:1840,300;helm:2115,215"  # copy whatever is under these points
-  python -m poe2.items.stash_scan --image stash.png --replay scan.txt    # offline test, no input at all
+It only looks at a picture that the user copied. Nothing is sent to the game.
+Positions are for a 2560x1440 game window; other heights are scaled. Normal (12x12) and quad (24x24) tabs are told apart.
 """
-import argparse, ctypes, os, re, sys, time
+import os, re
 
 import numpy
-from PIL import Image, ImageGrab, PngImagePlugin
+from PIL import Image, PngImagePlugin
 
-from poe2.items.collect_items import clipboard_text
-from poe2.items.items import is_item
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GRID = "23,170,70.17,12,12"        # x, y, cell size, columns, rows of a normal tab
-TAB_LIST = (900, 120, 1035, 660)    # the only area --tab-click may click
 CLOSE_BUTTON = (826, 78, 850, 102)  # red button of the stash panel
-AWAY = (1300, 900)
 
 HEIGHT = 1440                       # window height that all of these are for; the game scales the panel with it
 CLEAR = 60                          # cells smaller than this many pixels are enlarged before looking for items
@@ -31,67 +18,6 @@ TINTS = ((42, 1, 1), (0, 0, 28))    # background of an item you cannot use, and 
 SIZES = dict({"Belts": (1, 2), "Body Armours": (3, 2)}, **dict(
     [(kind, (1, 1)) for kind in ("Rings", "Amulets", "Jewels", "Charms")] + [(kind, (2, 2)) for kind in ("Gloves", "Boots", "Helmets")]))  # height, width
 SHAPES = [(height, width) for height in (1, 2, 3, 4) for width in (1, 2)]
-
-
-class Game:
-    """The running game window. Every action first checks that the game still has the focus."""
-
-    def __init__(self):
-        self.user32 = ctypes.windll.user32
-        self.user32.SetProcessDPIAware()
-        self.window = self.user32.FindWindowW(None, "Path of Exile 2")
-        if not self.window:
-            sys.exit("Path of Exile 2 is not running")
-        self._key(0x12), self._key(0x12, up=True)  # a tapped Alt lets Windows change the foreground window
-        self.user32.SetForegroundWindow(self.window)
-        time.sleep(0.7)
-        self.check()
-        self.move(AWAY, 0.35)
-
-    def check(self):
-        if self.user32.GetForegroundWindow() != self.window:
-            sys.exit("the game is not in the foreground; stopped")
-
-    def _key(self, code, up=False):
-        self.user32.keybd_event(code, self.user32.MapVirtualKeyW(code, 0), 2 if up else 0, 0)
-
-    def move(self, point, wait):
-        self.check()
-        self.user32.SetCursorPos(int(point[0]), int(point[1]))
-        time.sleep(wait)
-
-    def screenshot(self):
-        return ImageGrab.grab().convert("RGB")
-
-    def click_tab(self, point):
-        left, top, right, bottom = TAB_LIST
-        if not (left <= point[0] <= right and top <= point[1] <= bottom):
-            sys.exit("not a tab list position; nothing clicked")
-        self.move(point, 0.2)
-        self.user32.mouse_event(2, 0, 0, 0, 0)
-        time.sleep(0.06)
-        self.user32.mouse_event(4, 0, 0, 0, 0)
-        time.sleep(0.9)
-        self.move(AWAY, 0.35)
-
-    def copy_at(self, point, wait):
-        """The text Ctrl+C gives for whatever is under the point, or ''."""
-        self.move(point, wait)
-        before = self.user32.GetClipboardSequenceNumber()
-        self._key(0x11)
-        time.sleep(0.015)
-        self._key(0x43)
-        time.sleep(0.03)
-        self._key(0x43, up=True)
-        self._key(0x11, up=True)
-        for _ in range(20):
-            if self.user32.GetClipboardSequenceNumber() != before:
-                time.sleep(0.02)
-                text = clipboard_text()
-                if text:
-                    return text.replace("\r\n", "\n").strip()
-            time.sleep(0.015)
-        return ""
 
 
 def scale_of(image):
@@ -261,29 +187,15 @@ def size_of(text):
     return (1, 1) if "Stack Size:" in text else SIZES.get(kind.group(1).strip()) if kind else None
 
 
-def scan(found, read):
-    """Hover the middle of each box once. read(row, column) takes fractions of a cell and returns the item text or ''.
-
-    When the text belongs to an item of another size than the box, or there is none, the cells of the box are read one by one.
-    Returns (items as (row, column, height, width, text), number of hovers, cells that gave no text).
-    """
-    items, unread, hovers = [], [], 0
-    for row, column, height, width, sure in found:
-        text, hovers = read(row + height / 2, column + width / 2), hovers + 1
-        if is_item(text) and sure and size_of(text) in (None, (height, width)):
-            items.append((row, column, height, width, text))
-            continue
-        cells = [(row + r, column + c) for r in range(height) for c in range(width)]
-        for r, c in cells:
-            if len(cells) > 1:
-                text, hovers = read(r + 0.5, c + 0.5), hovers + 1
-            size = size_of(text)
-            if not is_item(text):
-                unread.append((r, c))
-            # a cell of a bigger item: the item next to it may have been read already
-            elif size == (1, 1) or not any(text == other and r - y in range(-1, h + 1) and c - x in range(-1, w + 1) for y, x, h, w, other in items):
-                items.append((r, c, 1, 1, text))
-    return items, hovers, unread
+def box_at(found, row, column, text):
+    """(row, column, height, width) of the item in this cell, whose copied text is given. found: boxes()"""
+    top, left, height, width = next((box[:4] for box in found if box[0] <= row < box[0] + box[2] and box[1] <= column < box[1] + box[3]),
+                                    (row, column, 1, 1))
+    size = size_of(text)
+    if size and size != (height, width):  # the picture alone can take two small items for one
+        top, left = top + (row - top) // size[0] * size[0], left + (column - left) // size[1] * size[1]
+        height, width = size
+    return top, left, height, width
 
 
 def read_recording(path):
@@ -307,87 +219,3 @@ def save_picture(image, grid, path):
     info = PngImagePlugin.PngInfo()
     info.add_text("grid", "%.2f,%.2f,%.4f,%d,%d" % (x - left, y - top, cell, columns, rows))
     image.crop((left, top, round(x + cell * columns + edge), round(y + cell * rows + edge))).save(path, pnginfo=info)
-
-
-def point(text):
-    x, y = text.split(",")
-    return int(x), int(y)
-
-
-def main():
-    options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    options.add_argument("--grid", help="x,y,cell,columns,rows; default: found in the picture")
-    options.add_argument("--label", default="tab")
-    options.add_argument("--out", help="append the items here (default data/stash_raw.txt)")
-    options.add_argument("--triage", action="store_true", help="sort and price the items afterwards")
-    options.add_argument("--fresh", action="store_true", help="write only this tab, into data/stash_open.txt or --out")
-    options.add_argument("--plan", nargs="?", type=float, const=100.0, metavar="MAX_COST",
-                         help="like --fresh, then price the items and try whether crafting first pays")
-    options.add_argument("--tab-click", type=point, help="x,y of a tab name in the tab list")
-    options.add_argument("--shot", help="only save a screenshot here (after --tab-click)")
-    options.add_argument("--points", help="name:x,y;name:x,y - copy what is under each")
-    options.add_argument("--image", help="screenshot for an offline test")
-    options.add_argument("--replay", help="earlier scan file that stands in for the game")
-    args = options.parse_args()
-    if bool(args.image) != bool(args.replay):
-        options.error("--image and --replay go together")
-
-    game = None if args.image else Game()
-    if game and args.points:
-        for item in args.points.split(";"):
-            name, xy = item.split(":")
-            print("===== %s =====\n%s" % (name, game.copy_at(point(xy), 0.5)))
-        return
-    image = Image.open(args.image).convert("RGB") if args.image else game.screenshot()
-    # never hover or click unless the stash panel is really open: a click would walk the character
-    if not stash_is_open(image):
-        sys.exit("the stash does not look open; nothing done")
-    if game and args.tab_click:
-        game.click_tab(args.tab_click)
-        image = game.screenshot()
-    if args.shot:
-        image.save(args.shot)
-        print("saved", args.shot)
-        return
-
-    grid = tab_grid(image, args.grid)
-    x, y, cell = grid[:3]
-    recording = read_recording(args.replay) if args.replay else None
-
-    def read(row, column):
-        if recording is not None:
-            # the middle of a box can lie on the line between two cells, so any cell that touches it will do
-            return next((recording[c] for c in sorted(recording, key=lambda c: abs(c[0] + 0.5 - row) + abs(c[1] + 0.5 - column))
-                         if abs(c[0] + 0.5 - row) <= 0.5 and abs(c[1] + 0.5 - column) <= 0.5), "")
-        centre = (x + cell * column, y + cell * row)
-        return game.copy_at(centre, 0.11) or game.copy_at(centre, 0.25)
-
-    started = time.time()
-    occupied = occupied_cells(image, grid)
-    items, hovers, unread = scan(boxes(image, grid, occupied), read)
-    if game:
-        game.move(AWAY, 0)
-    print("%d x %d tab" % grid[3:])
-    out = args.out or (None if args.image else os.path.join(ROOT, "data", "stash_raw.txt"))
-    if (args.fresh or args.plan is not None) and not args.image:
-        out = args.out or os.path.join(ROOT, "data", "stash_open.txt")
-        if os.path.exists(out):
-            os.replace(out, out + ".old")  # only what is open now, and the earlier list is kept once
-    if out:
-        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "a", encoding="utf-8", newline="\n") as f:
-            f.writelines("===== %s %d,%d %dx%d =====\n%s\n" % ((args.label,) + item) for item in items)
-        if args.fresh or args.plan is not None:
-            save_picture(image, grid, picture_beside(out))
-    print("%s: %d items, %d occupied cells, %d hovers, %.1f s"
-          % (args.label, len(items), len(occupied), hovers, time.time() - started))
-    if unread:
-        print("cells that gave no text:", " ".join("%d,%d" % u for u in unread))
-    if (args.triage or args.plan is not None) and out:
-        sys.argv = ["triage.py", out] + (["--plan", str(args.plan)] if args.plan is not None else [])
-        from poe2.items import triage
-        triage.main()
-
-
-if __name__ == "__main__":
-    main()

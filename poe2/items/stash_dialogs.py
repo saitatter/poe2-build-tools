@@ -6,7 +6,7 @@ FIELDS = (("league", "League"), ("character", "Character"), ("build", "Path of B
           ("disabled_skills", "Skills to switch off"), ("budgets", "Upgrade budgets, exalted"), ("ehp_weight", "EHP weight (0.5: 2% EHP = 1% damage)"),
           ("planner", "Maxroll planner id"), ("guide_build", "Guide build"))
 NUMBERS = (("max_cost", "Most exalted to spend crafting one item"), ("min_sell", "Worth listing from, exalted"))
-SWITCHES = (("craft", "When pricing, also check whether crafting first pays"), ("price_after_scan", "Price right after a scan"),
+SWITCHES = (("craft", "When pricing, also check whether crafting first pays"), ("price_after_collecting", "Price right after collecting a tab"),
             ("reuse_history", "Use learned prices where possible, so the trade site is asked less"))
 
 

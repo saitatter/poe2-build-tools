@@ -4,8 +4,8 @@
 
 ### Features
 - `stash_map` (`stash-map.bat`) shows the last scanned stash tab in a window with the price on every item. Pointing at an item shows how sure the
-  price is, whether and how to craft on it for profit, and what it lacks for better paid combinations. `scan_stash` opens it.
-- The `stash_map` window works without an AI agent: buttons scan the stash, price the items one by one with progress and time left, import the
+  price is, whether and how to craft on it for profit, and what it lacks for better paid combinations.
+- The `stash_map` window works without an AI agent: you collect a tab with PrintScreen and Ctrl+C on each item, and buttons price the items one by one with progress and time left, import the
   character, edit the settings and plan crafting. It opens before the first scan too.
 - Items can be marked in the window as listed, sold or withdrawn. Rules learned from the sales say which items bring more or less than their
   estimate or do not sell; `sales` with `action=rules` gives them with the data.
@@ -68,8 +68,6 @@
 - `price_item` and `triage_items` price blank (Normal) bases, Exceptional ones by their quality and sockets, and items with a fractured
   modifier as something to craft on; `sell_plan` also plans blank items.
 - `triage_items` with `plan` answers for a whole tab with one table: sell, craft first or destroy, with prices.
-- `scan_stash` (`python -m poe2.items.stash_scan`) reads the open stash tab, normal or quad: it hovers each item once and presses Ctrl+C. This is
-  scripted input, which GGG restricts, so it is optional and at your own risk.
 - `sales` keeps what was listed and what it sold for; after five sales `sell_plan` counts your real share of the asking price instead of 80%.
 - `what_next` also says for every worn item whether a bone or the Reforging Bench is worth a try, with the chance of better and worse.
 - `augment_value` also judges the sockets of an item to buy, counts augments you own as free and names the best for its price; `what_next` picks by price too.
@@ -129,6 +127,7 @@
 - The Expedition planner recognises a detonator partly covered by a label, plans as soon as you mark one and shows its progress above the map.
 
 ### Refactors
+- The stash scanner that moved the mouse and pressed Ctrl+C is gone: GGG allows one action per key press. No tool sends input to the game.
 - The programs are in the package `poe2`, one folder per subject with a README each. Run them from the project folder as
   `python -m poe2.trade.find_upgrades boots`; restart the MCP server after updating.
 - Lua scripts and tests have their own folders.

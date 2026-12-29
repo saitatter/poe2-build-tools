@@ -1,9 +1,9 @@
 """The last scanned stash tab in a window: the price on every item, and everything known about the one under the mouse.
 
 Usage: python -m poe2.items.stash_map [data/stash_open.txt] [--image SCREENSHOT]        (or stash-map.bat)
-No AI agent is needed. The buttons start the same programs as the command line: Scan stash reads the tab that is open in the game
-(scripted mouse and Ctrl+C, which GGG restricts: only when you press it), Price items asks the trade site slowly and fills in one item
-after the other, Import character refreshes the build, Settings edits config.json.
+No AI agent is needed, and nothing is sent to the game. Collect a tab: you press PrintScreen once with the stash open (for the picture)
+and Ctrl+C on each item; this window only reads the clipboard and where the mouse is. Price items asks the trade site slowly and fills
+in one item after the other, Import character refreshes the build, Settings edits config.json.
 
 Hover: details of the item. Click: keep them on screen, click again to let go. With an item kept you can plan crafting for it and
 mark it as listed, sold or withdrawn; rules are learned from what really sold (python -m poe2.trade.sales rules).
@@ -13,7 +13,7 @@ import argparse, json, os, re, subprocess, sys, tempfile, time
 from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import config
-from poe2.items import stash_dialogs, stash_jobs
+from poe2.items import stash_dialogs, stash_hand, stash_jobs
 from poe2.items.items import is_item, parse
 from poe2.items.triage import DETAILS
 
@@ -63,16 +63,16 @@ def load(path, details=DETAILS):
 
 def tab_picture(path, items, image=None):
     """(picture, (x, y, cell, columns, rows)). image: a full screenshot of the game given by hand"""
-    from poe2.items import stash_scan
-    beside = stash_scan.picture_beside(path)
+    from poe2.items import stash_grid
+    beside = stash_grid.picture_beside(path)
     if image:
         full = Image.open(image).convert("RGB")
-        return full, stash_scan.tab_grid(full)
+        return full, stash_grid.tab_grid(full)
     if os.path.exists(beside):
         with Image.open(beside) as saved:
             grid = saved.info.get("grid")
             if grid:
-                return saved.convert("RGB"), stash_scan.parse_grid(grid)
+                return saved.convert("RGB"), stash_grid.parse_grid(grid)
     size = 24 if any(r + h > 12 or c + w > 12 for r, c, h, w in (i["cell"] for i in items)) else 12
     cell = 840 / size
     grid = (12, 12, cell, size, size)
@@ -308,6 +308,7 @@ class Window:
         self.items, self.rates, self.notes, self.group, self.over, self.pinned = [], {}, [], "All", None, None
         self.stamp, self.due, self.job, self.progress, self.message, self.plans, self.written = None, None, None, None, "", {}, None
         self.asking = None  # the item a plan is asked for
+        self.hand, self.copied = None, None  # collecting by hand, and the clipboard seen last
         root.title(TITLE)
         root.configure(background=BACK)
 
@@ -319,7 +320,7 @@ class Window:
         actions = tk.Frame(root, background=PANEL)
         actions.pack(side="top", fill="x")
         self.actions = {}
-        for name, command, colour, ink in (("Scan stash", self.scan, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Stop", self.stop, FIELD, TEXT),
+        for name, command, colour, ink in (("Collect a tab", self.collect, GOLD, "#1a1a1a"), ("Price items", self.price, GOLD, "#1a1a1a"), ("Stop", self.stop, FIELD, TEXT),
                                            ("Import character", self.refresh, FIELD, TEXT), ("Sales and rules", self.history, FIELD, TEXT),
                                            ("Settings", lambda: stash_dialogs.settings_window(self.root, lambda: self.say("settings saved")), FIELD, TEXT)):
             self.actions[name] = button(actions, name, command, colour, ink, side="left", padx=(8, 0), pady=8)
@@ -365,7 +366,7 @@ class Window:
 
     # -- what is on disk
     def saved(self):
-        from poe2.items.stash_scan import picture_beside
+        from poe2.items.stash_grid import picture_beside
         return [os.path.getmtime(p) if os.path.exists(p) else 0 for p in (self.path, self.file, picture_beside(self.path))]
 
     def read(self):
@@ -395,7 +396,7 @@ class Window:
         self.root.after(500, self.watch)
 
     def show_status(self):
-        parts = [total(self.items, self.rates) if self.items else "no scan yet: open the stash in the game and press Scan stash"]
+        parts = [total(self.items, self.rates) if self.items else "no scan yet: open the stash in the game and press Collect a tab"]
         self.status.set(" | ".join(parts + self.notes))
 
     # -- jobs
@@ -410,12 +411,38 @@ class Window:
         self.controls()
         return True
 
-    def scan(self):
+    def collect(self):
+        """Starts and ends collecting by hand."""
         if self.job:
             return
-        self.root.iconify()  # the game must be in front, and nothing may cover the tab
-        self.root.update()
-        self.start("scan", stash_jobs.scan_command(self.path))
+        if self.hand:
+            return self.collected()
+        self.hand = stash_hand.Collector(self.path, (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+        self.copied, self.stamp, self.pinned = stash_hand.clipboard_change(), None, None
+        self.say("In the game, with the stash open: press PrintScreen (for the picture), then Ctrl+C on each item.")
+        self.listen()
+
+    def listen(self):
+        """One change of the clipboard is one key press of the user; it is read once."""
+        if not self.hand:
+            return
+        change = stash_hand.clipboard_change()
+        if change != self.copied:
+            content = stash_hand.clipboard()
+            if content is not None:  # otherwise another program holds it: try again
+                self.copied = change
+                said = self.hand.take(content, stash_hand.cursor())
+                if said:
+                    self.say(said)
+        self.root.after(100, self.listen)
+
+    def collected(self):
+        hand, self.hand, self.stamp = self.hand, None, None
+        if not hand.finish():
+            return self.say("nothing was copied; the earlier list is back")
+        self.say("%d items collected" % len(hand.items))
+        if stash_jobs.options()["price_after_collecting"] and self.read():
+            self.price()
 
     def price(self):
         if not self.items:
@@ -438,7 +465,7 @@ class Window:
         self.start("plan", command + (["--price", "%g" % item["worth"]] if item["worth"] else []))
 
     def stop(self):
-        if self.job and self.job.kind != "scan":
+        if self.job:
             self.job.stop()
             self.job, self.message = None, "stopped; what was priced is kept, Price items goes on from there"
             self.stamp = None
@@ -457,13 +484,7 @@ class Window:
 
     def finished(self, job):
         self.stamp = None  # read the files again, also to settle items left as "working"
-        if job.kind == "scan":
-            self.root.deiconify()
-            self.root.lift()
-            self.message = job.last_line() if job.failed else "scanned: " + job.text.splitlines()[-1]
-            if not job.failed and stash_jobs.options()["price_after_scan"] and self.read():
-                self.price()
-        elif job.kind == "price":
+        if job.kind == "price":
             self.message = "pricing failed: " + job.last_line() if job.failed else "all items are done"
         elif job.kind == "import":
             self.message = "import failed: " + job.last_line() if job.failed else "character imported"
@@ -477,9 +498,10 @@ class Window:
 
     def controls(self):
         job = self.job
-        for name in ("Scan stash", "Price items", "Import character"):
-            self.actions[name].configure(state="disabled" if job else "normal")
-        self.actions["Stop"].configure(state="normal" if job and job.kind != "scan" else "disabled")
+        for name in ("Price items", "Import character"):
+            self.actions[name].configure(state="disabled" if job or self.hand else "normal")
+        self.actions["Collect a tab"].configure(state="disabled" if job else "normal", text="Done collecting" if self.hand else "Collect a tab")
+        self.actions["Stop"].configure(state="normal" if job else "disabled")
         if job and job.kind == "price":
             share = 100 * self.progress.done / self.progress.total if self.progress.total else 0
             self.bar.configure(mode="determinate", value=share)
@@ -487,8 +509,11 @@ class Window:
         elif job:
             self.bar.configure(mode="indeterminate")
             self.bar.step(8)
-            self.doing.set({"scan": "reading the tab: leave the mouse alone (switching to another window stops it)", "import": "importing the character",
+            self.doing.set({"import": "importing the character",
                             "plan": "planning, the trade site is asked slowly"}[job.kind] + " | " + stash_jobs.clock(time.time() - self.progress.began))
+        elif self.hand:
+            self.bar.configure(mode="determinate", value=0)
+            self.doing.set(self.message)
         else:
             done = sum(i.get("state", "done") == "done" for i in self.items)
             self.bar.configure(mode="determinate", value=100 * done / len(self.items) if self.items else 0)
@@ -621,7 +646,7 @@ def already_open():
 
 
 def start():
-    """Opens the window in a process of its own, for the MCP server and the scanner."""
+    """Opens the window in a process of its own, for the MCP server."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen([sys.executable, "-m", "poe2.items.stash_map"], cwd=config.ROOT, creationflags=flags, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)

@@ -1,12 +1,12 @@
-"""Offline tests of the stash scanner on a drawn stash tab; needs numpy and Pillow. No input is sent. Usage: python test_stash_scan.py
+"""Offline tests of the stash window and of finding items in a picture of a drawn stash tab; needs numpy and Pillow. Usage: python test_stash_scan.py
 With data/test/stash_tab1.png and .txt (a real tab and its full scan, not in the repository) that tab is checked too."""
-import collections, os, subprocess, sys, tempfile
+import collections, os, sys, tempfile
 
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.core import config
-from poe2.items import stash_scan as s
+from poe2.items import stash_grid as s, stash_hand
 from poe2.items.items import read_items
 
 failures = []
@@ -51,18 +51,6 @@ check("every item is one box, also next to items of the same colour and when its
       found == [item[:4] + (True,) for item in sorted(ITEMS)])
 check("an empty tab has no boxes", s.boxes(tab([]), GRID, s.occupied_cells(tab([]), GRID)) == [])
 
-hovered = []
-texts = {(r + h / 2, c + w / 2): "Rarity: Rare\nItem %d" % min(n, 8) for n, (r, c, h, w, _, _) in enumerate(ITEMS)}  # the last two are equal
-items, hovers, unread = s.scan(found, lambda row, column: hovered.append((row, column)) or texts.get((row, column), ""))
-check("each item is hovered once, in its middle", sorted(hovered) == sorted(texts) and hovers == len(ITEMS) and not unread)
-check("two equal items next to each other stay two", len(items) == len(ITEMS))
-with tempfile.TemporaryDirectory() as folder:
-    path = os.path.join(folder, "scan.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.writelines("===== tab %d,%d %dx%d =====\n%s\n" % item for item in items)
-    check("the saved file keeps them apart", len(read_items(path)) == len(ITEMS))
-    check("a saved scan can be replayed", len(s.read_recording(path)) == len(ITEMS))
-
 def at_size(screen, times, quad):
     """A 2560x1440 screen at another window height, and with the tab four times at half size for a quad tab"""
     picture = screen.resize((round(2560 * times), round(1440 * times)), Image.LANCZOS)
@@ -86,32 +74,57 @@ def every_size(name, screen, cells, wanted):
         for quad in (False, True):
             picture = at_size(screen, times, quad)
             grid = s.tab_grid(picture)
-            turn = lambda at: int((at % 12 if quad else at) - 1e-6)
-            got = s.scan(s.boxes(picture, grid, s.occupied_cells(picture, grid)), lambda row, column: cells.get((turn(row), turn(column)), ""))
-            check("%s, %s tab at %d pixels: every item once" % (name, "quad" if quad else "normal", picture.height), grid[3] == (24 if quad else 12)
-                  and collections.Counter(i[4] for i in got[0]) == {text: n * (4 if quad else 1) for text, n in wanted.items()})
+            boxes = s.boxes(picture, grid, s.occupied_cells(picture, grid))
+            # the mouse on each cell that has an item, as in the collector
+            shifts = [(12 * i, 12 * j) for i in (0, 1) for j in (0, 1)] if quad else [(0, 0)]
+            inside = {s.box_at(boxes, row + down, column + right, text): text
+                      for down, right in shifts for (row, column), text in cells.items()}
+            check("%s, %s tab at %d pixels: every item has its box" % (name, "quad" if quad else "normal", picture.height), grid[3] == (24 if quad else 12)
+                  and collections.Counter(inside.values()) == {text: n * (4 if quad else 1) for text, n in wanted.items()})
 
 
 names = {(r + i, c + j): "Rarity: Rare\nItem %d" % n for n, (r, c, h, w, _, _) in enumerate(ITEMS) for i in range(h) for j in range(w)}
 every_size("drawn", full_screen(image), names, collections.Counter("Rarity: Rare\nItem %d" % n for n in range(len(ITEMS))))
-ring = "Item Class: Rings\nRarity: Rare\nA\nGold Ring"
-got = s.scan([(0, 0, 1, 2, True)], lambda row, column: ring if column < 1 else ring.replace("A", "B"))
-check("two rings taken for one item are read apart", [i[:4] for i in got[0]] == [(0, 0, 1, 1), (0, 1, 1, 1)])
-
-stray = [(0, 0, 1, 2, True), (1, 0, 1, 1, False)]
-check("a stray cell of the item above is not a second item", len(s.scan(stray, lambda row, column: "Rarity: Rare\nBelt")[0]) == 1)
-
-
-with tempfile.TemporaryDirectory() as folder:
-    black = os.path.join(folder, "closed.png")
-    Image.new("RGB", (2560, 1440)).save(black)
-    closed = subprocess.run([sys.executable, "-m", "poe2.items.stash_scan", "--image", black, "--replay", black],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, cwd=config.ROOT)
-    check("nothing is done when the stash is closed", closed.returncode != 0 and "does not look open" in closed.stderr)
-
 real = os.path.join(config.ROOT, "data", "test", "stash_tab1")
 if os.path.exists(real + ".png") and os.path.exists(real + ".txt"):
     every_size("real", full_screen(Image.open(real + ".png")), s.read_recording(real + ".txt"), collections.Counter(read_items(real + ".txt")))
+
+# collecting by hand: the picture of the user, then one copy for each item
+screen = full_screen(image)
+ImageDraw.Draw(screen).rectangle(s.CLOSE_BUTTON, fill=(150, 20, 20))
+ring = lambda name: "Item Class: Rings\nRarity: Rare\n%s\nGold Ring" % name
+armour = "Item Class: Staves\nRarity: Rare\nShell\nStaff"
+spot = lambda row, column: (X + CELL * (column + 0.5), Y + CELL * (row + 0.5))
+with tempfile.TemporaryDirectory() as folder:
+    path = os.path.join(folder, "open.txt")
+    hand = stash_hand.Collector(path, screen.size)
+    check("a cut picture is not taken", "whole screen" in hand.take(screen.crop((0, 0, 900, 900)), (0, 0)))
+    check("a picture without the stash is not taken", "not look open" in hand.take(Image.new("RGB", screen.size), (0, 0)))
+    hand.take(screen, (0, 0))
+    hand.take(armour, spot(1, 3))
+    hand.take(ring("A"), spot(2, 0))
+    hand.take(ring("B"), spot(2, 1))
+    hand.take(ring("B"), spot(2, 1))
+    hand.take("some chat text", spot(2, 1))
+    check("an item gets the box under the mouse, once", sorted(i[:4] for i in hand.items) == [(0, 2, 4, 2), (2, 0, 1, 1), (2, 1, 1, 1)])
+    check("the list and the picture are saved", len(read_items(path)) == 3 and os.path.exists(s.picture_beside(path)) and hand.finish())
+    hand = stash_hand.Collector(path, screen.size)
+    hand.take(screen, (0, 0))
+    hand.take("Item Class: Bows\nRarity: Rare\nX\nBow", spot(0, 0))
+    hand.take("Item Class: Bows\nRarity: Rare\nY\nBow", spot(1, 1))
+    check("two items seen as one box are both kept", sorted(i[:4] for i in hand.items) == [(0, 0, 1, 1), (1, 1, 1, 1)])
+    hand.finish()
+    hand = stash_hand.Collector(path, screen.size)
+    hand.take(screen, (0, 0))
+    for text, at in ((armour, spot(1, 3)), (ring("A"), spot(2, 0)), (ring("B"), spot(2, 1))):
+        hand.take(text, at)
+    hand.finish()
+    hand = stash_hand.Collector(path, screen.size)
+    check("collecting nothing gives the earlier tab back", not hand.finish() and len(read_items(path)) == 3 and os.path.exists(s.picture_beside(path)))
+    hand = stash_hand.Collector(path, screen.size)
+    for text in (armour, ring("A"), ring("A"), ring("B")):
+        hand.take(text, (0, 0))
+    check("without a picture the items are laid out, each once", [i[:4] for i in hand.items] == [(0, 0, 1, 1), (0, 1, 1, 1), (0, 2, 1, 1)])
 
 # the window with the prices
 import json, time, types
@@ -176,7 +189,7 @@ with tempfile.TemporaryDirectory() as folder:
         window.pinned = None
         window.hover(mouse)
         check("items of another group are not pointed at", window.over is None and not problems)
-        scan, stop = window.actions["Scan stash"], window.actions["Stop"]
+        scan, stop = window.actions["Collect a tab"], window.actions["Stop"]
         rest = scan["background"]
         scan.over(True)
         lit = scan["background"]
@@ -189,6 +202,27 @@ with tempfile.TemporaryDirectory() as folder:
         scan.configure(state="disabled")
         check("also a golden one", scan["background"] == m.OFF)
         scan.configure(state="normal")
+        kept = stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor
+        copies = [0]
+        stash_hand.clipboard_change, stash_hand.cursor = lambda: copies[0], lambda: (0, 0)
+        stash_hand.clipboard = lambda: RING.replace("Dire", "Copied")
+        jobs._write(jobs.OPTIONS, {"price_after_collecting": False})
+        window.collect()
+        copies[0] = 1
+        until = time.time() + 5
+        while time.time() < until and not window.hand.items:
+            root.update()
+        check("the window collects what is copied", len(window.hand.items) == 1 and window.actions["Collect a tab"]["text"] == "Done collecting")
+        window.collect()
+        stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
+        window.read()
+        window.choose("All")
+        check("and shows it", [i["title"] for i in window.items] == ["Copied Loop, Ruby Ring"] and not problems)
+        os.replace(scan_file + ".old", scan_file)
+        os.replace(s.picture_beside(scan_file) + ".old", s.picture_beside(scan_file))
+        window.read()
+        window.choose("All")
+
         check("the items that are not priced have a group", sum(m.in_group(i, "Not done") for i in window.items) == 1)
 
         from tkinter import simpledialog
@@ -364,6 +398,13 @@ check("a special copy is not trusted to the cheapest price", rich and rich[0]["w
 blank = known.of(triage.parse("Item Class: Jewels\nRarity: Unique\nRuby\n--------\nUnidentified"), None)
 check("an unidentified unique on a good base is pointed out", [u["tag"] for u in blank] == ["good base"] and uses.read_tiers(loot) == {"Ring": "t1", "Ruby": "t1"})
 check("other items have no such uses", known.of(triage.parse(RING), 5.0) == [])
+
+# nothing of this project may send input to the game
+import glob, re
+SENDS = re.compile(r"SetCursorPos|keybd_event|mouse_event|SendInput|SendKeys|pyautogui|pynput")
+found = [path for path in glob.glob(os.path.join(config.ROOT, "poe2", "**", "*.py"), recursive=True)
+         if not path.endswith("pob_engine.py") and SENDS.search(open(path, encoding="utf-8").read())]  # there: names PoB's own stubs
+check("no script moves the mouse or presses keys", not found)
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

@@ -12,7 +12,7 @@ from poe2.trade.market import Market
 
 CONFIG = os.path.join(config.ROOT, "config.json")
 OPTIONS = os.path.join(config.ROOT, "data", "window.json")
-DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_scan": True, "reuse_history": True}
+DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
 SLOWEST = 90.0  # and at most: a long wait at the start would otherwise make the estimate far too high
 
@@ -81,10 +81,6 @@ def _number(name, text):
 
 
 # -- the programs
-def scan_command(path):
-    return ["poe2.items.stash_scan", "--fresh", "--out", path]
-
-
 def price_command(path, chosen):
     return (["poe2.items.triage", path, "--progress", "--min-sell", "%g" % chosen["min_sell"]]
             + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"]))

@@ -13,7 +13,7 @@
   <a href="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-build-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
-  <img src="https://img.shields.io/badge/MCP-38%20tools-b45309" alt="MCP server with 38 tools">
+  <img src="https://img.shields.io/badge/MCP-37%20tools-b45309" alt="MCP server with 37 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -41,7 +41,7 @@
 - **Selling help** - Prices from similar listings, and whether a cheap improvement pays before you sell.
 - **Windows you can use on their own** - The stash prices and the Expedition planner need no AI assistant.
 - **Expedition routes** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
-- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide. Only the optional stash scanner sends input to the game (mouse moves and Ctrl+C).
+- **Read-only by design** - The tools never buy, sell, message or play. You get links; you decide. None of them sends input to the game.
 
 Not affiliated with or endorsed by Grinding Gear Games.
 
@@ -71,22 +71,19 @@ Affinities grow with every worn item that has a matching modifier. `affinity_val
 </p>
 
 ### Price your stash
-Open a stash tab in the game, run `stash-map.bat` and press **Scan stash**. The window shows the tab with a price on every item; point at one for how
-sure the price is, whether crafting on it first pays and what it lacks for a better paid combination.
+Run `stash-map.bat`, press **Collect a tab**, and in the game press PrintScreen once with the stash open, then Ctrl+C on each item. The window shows
+the tab with a price on every item; point at one for how sure the price is, whether crafting on it first pays and what it lacks for a better paid
+combination. The program sends nothing to the game: it reads what you copied and where your mouse is.
 
 <p align="center">
   <img src="docs/screenshots/stash-window.jpg" alt="The stash window: a picture of the tab with a price on every item and the details of a ring" width="100%">
 </p>
 
-Prices come in item by item, with the time left and the waits for the trade site's limit counted down:
-
-<p align="center">
-  <img src="docs/screenshots/stash-progress.jpg" alt="The stash window while pricing: a progress bar, the count of items done and the wait for the trade site" width="100%">
-</p>
+Prices come in item by item, with a progress bar, the time left and the waits for the trade site's limit counted down.
 
 | Button | What it does |
 |---|---|
-| Scan stash | reads the open tab: moves the mouse over each item once and presses Ctrl+C (see the warning below) |
+| Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
 | Price items, Stop | asks the trade site item by item; what was priced is kept |
 | Listed for, Sold for, Withdrawn | records what happened to an item; rules are learned from what sold |
 | Sales and rules | your listings, sales and what they say about your prices |
@@ -103,8 +100,6 @@ filter ranks high.
 
 **Fewer requests over time.** An item like one you sold or one searched lately takes that price, and items whose modifiers have only ever been cheap
 are not searched. Every fifth of those is still searched, so an expensive one ends the shortcut, and none of them is advised to be destroyed.
-
-> **Warning:** scanning sends input to the game, which GGG's rules restrict. It happens only when you press the button or ask for it. Use it at your own risk.
 
 ### Plan an Expedition
 Take a screenshot with the map overlay open and copy it, then run `expedition.bat`. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
@@ -240,7 +235,6 @@ You need Windows, Python 3.8 or newer and [Path of Building Community (PoE2)](ht
 | `price_item` | what people ask for an item like yours |
 | `sell_plan` | sell as it is, or improve it cheaply first: net profit, risk and when to stop |
 | `combos` | modifier combinations buyers look for, with current asking prices |
-| `scan_stash` | reads the open stash tab for you and prices it (scripted mouse and Ctrl+C, see the warning below) |
 | `stash_map` | opens a window with that tab (`stash-map.bat`, usable on its own): prices, buttons to scan, price, import and set up, sales marks and rules |
 | `triage_items` | equip, sell, keep as base, salvage or disenchant; with `plan` one table that also says what to craft on first |
 | `sales` | what you listed, what it sold for and the share of the asking price you really get |
@@ -301,9 +295,7 @@ python -m poe2.trade.search_item --prices "regal orb"
 - `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
 - `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
 - For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
-- Or let the scanner read the open stash tab: `python -m poe2.items.stash_scan --plan` (needs `pip install numpy pillow`, and the game on the
-  main screen). **Warning:** it moves the mouse and presses Ctrl+C in the game. It never clicks an item, but GGG restricts scripted
-  input and may act against accounts that use it. Everything else here works without it.
+- Or run `stash-map.bat` to collect a tab by hand and see the prices on its picture (`pip install numpy pillow`).
 
 </details>
 
