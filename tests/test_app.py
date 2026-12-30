@@ -359,8 +359,8 @@ with tempfile.TemporaryDirectory() as folder:
     page.work.glance = lambda text: (None, False)
     del page.work.price_one
     # the choices of a remnant
-    row = lambda name, count, low, high: {"name": name, "count": count, "low": low, "high": high}
-    event = {"phase": "choices", "rows": [row("Orb of <b>", 2, 0.6, 0.6), row("Uncut Spirit Gem (Level 17-19)", 1, 11.0, 70.0), row("Bauble", None, 0.046, 0.046), row("New", 1, None, None)],
+    row = lambda name, count, low, high, top=200: {"name": name, "count": count, "low": low, "high": high, "top": top, "edge": 400}
+    event = {"phase": "choices", "rows": [row("Orb of <b>", 2, 0.6, 0.6), row("Uncut Spirit Gem (Level 17-19)", 1, 11.0, 70.0, 260), row("Bauble", None, 0.046, 0.046, 320), row("New", 1, None, None, 380)],
              "rates": {"divine": 300.0, "chaos": 15.0}}
     acting('''import json, sys
 for line in sys.stdin:
@@ -413,60 +413,66 @@ for line in sys.stdin:
     work.listen()
     work.ears.start(100)
     check("the reading ends", until(lambda: not work.reading))
-    check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
+    check("and the prices are shown beside the rows of the list, instead of a panel", list_panel.isVisible() and not panel.isVisible())
     until(lambda: work.follow_look_up() or not work.looking)
     started = len(commands)
     work.read_choices(Image.new("RGB", (495, 900)))
     check("the next list is read by the same program", until(lambda: not work.reading) and len(commands) == started and not work.pictures)
-    shown = list_panel.table.text()
-    check("with their prices", "2\u00d7 Orb of &lt;b&gt;" in shown and "11 to 70" in shown and "0.05" in shown and "each" in shown and "no price" in shown)
+    shown = list_panel.text()
+    check("with their prices", "11 to 70" in shown and "0.05" in shown and "each" in shown and "no price" in shown)
     check("the picture is not kept", not os.path.exists(picture))
-    order_of = lambda: [list_panel.table.text().index(word) for word in ("Orb of", "Uncut", "Bauble", "New")]
-    check("in the order of the game", order_of() == sorted(order_of()))
-    list_panel.table.linkActivated.emit("price")
-    first = order_of()
-    check("a click on the heading puts the dearest first, and it is kept", first[1] < first[0] < first[2] < first[3] and jobs.options()["choices_by_price"] is True)
-    check("it can be drawn", not list_panel.grab().isNull() and not problems)
+    tags = list_panel.tags()
+    check("each beside its row, right of the list", [y for _, y, _, _ in tags] == [208, 268, 328, 388] and all(x == 443 for x, _, _, _ in tags))
+    check("the best one lit, and it can be drawn", [best for *_, best in tags] == [False, True, False, False] and not list_panel.grab().isNull() and not problems)
+    list_panel.move_to(-150)
+    check("they move with the list, and what left it is not shown", [y for _, y, _, _ in list_panel.tags()] == [178, 238])
+    list_panel.move_to(0, True)
+    check("nothing is shown while it cannot be told where the rows are", list_panel.tags() == [])
     list_panel.show_reading()
-    check("the panel opens before anything is read, with a spinner", list_panel.isVisible() and "<img" in list_panel.table.text() and list_panel.turn.isActive())
-    list_panel.show_choices([row("New", 1, None, None), row("Bauble", 1, 2.0, 2.0)], {}, loading=True)
-    check("a row whose price is still read has a spinner", "<img" in list_panel.table.text() and "no price" not in list_panel.table.text())
-    drawn = list_panel.table.grab().toImage()
-    check("that is drawn", any(drawn.pixelColor(x, y).name() == "#d8bd84" for x in range(drawn.width()) for y in range(drawn.height())))
+    check("a spinner before anything is read", "<img" in list_panel.text() and list_panel.turn.isActive())
+    list_panel.show_choices([row("New", 1, None, None), row("Bauble", 1, 2.0, 2.0, 260)], {}, loading=True)
+    check("a row whose price is still read has a spinner", list_panel.text().count("<img") >= 2 and "no price" not in list_panel.text())
     list_panel.show_nothing("no list")
-    check("without a list the panel says so and stays", list_panel.isVisible() and "no list" in list_panel.table.text() and not list_panel.turn.isActive())
+    check("without a list it says so for a moment", list_panel.isVisible() and "no list" in list_panel.text() and list_panel.going.isActive() and not list_panel.turn.isActive())
+    import numpy
+    from poe2.app import price_tags
+    lines = numpy.random.RandomState(1).rand(712, 126).astype("float32") * 255
+    check("how far a list was scrolled is read from two pictures of it",
+          [price_tags.moved(lines[100:600], lines[100 - by:600 - by], 1440)[0] for by in (0, 1, 63, -40)] == [0, 1, 63, -40]
+          and price_tags.moved(lines[:500], lines[:500][::-1], 1440)[1] > 14)
     acting('import json; print("PROGRESS " + json.dumps({"phase": "found", "name": "Skill: Repulsion", "value": 7.0, "icon": None}), flush=True)')
     work.found, work.looking = {}, None
-    work.show_list([row("Skill: Repulsion", 1, None, None)], {}, False, anew=True)
-    check("a gem has a spinner while its price is asked for", work.looking and "image/png" in list_panel.table.text() and "--look-up" in commands[-1])
+    work.show_list([row("Skill: Repulsion", 1, None, None)], {}, False)
+    check("a gem has a spinner while its price is asked for", work.looking and "image/png" in list_panel.text() and "--look-up" in commands[-1])
 
     def gathered():
         work.follow_look_up()
         return not work.looking
-    check("and then its price", until(gathered) and list_panel.rows[0]["low"] == 7.0 and "no price" not in list_panel.table.text() and not list_panel.turn.isActive())
+    check("and then its price", until(gathered) and list_panel.rows[0]["low"] == 7.0 and "no price" not in list_panel.text() and not list_panel.turn.isActive())
     acting("pass")
     asked = len(commands)
-    work.show_list([row("Skill: Silent", 1, None, None)], {}, False, anew=True)
-    check("what gets no answer is not asked again and again", until(gathered) and len(commands) == asked + 1 and "no price" in list_panel.table.text())
-    from poe2.app.price_panel import Slide, scrolled_by
-    named = lambda *names: [row(name, 1, 1.0, 1.0) for name in names]
-    check("a scrolled list is told from another one", (scrolled_by(named("a", "b", "c", "d"), named("c", "d", "e", "f")), scrolled_by(named("c", "d", "e"), named("b", "c", "d")),
-                                                       scrolled_by(named("a", "b"), named("x", "y"))) == (2, -1, 0))
-    list_panel.sorted = False
-    list_panel.show_choices(named("a", "b", "c", "d"), {})
-    list_panel.show_choices(named("b", "c", "d", "e"), {})
-    check("its rows slide to their new places", len(list_panel.table.findChildren(Slide)) == 1 and not list_panel.table.findChildren(Slide)[0].grab().isNull())
+    work.show_list([row("Skill: Silent", 1, None, None)], {}, False)
+    check("what gets no answer is not asked again and again", until(gathered) and len(commands) == asked + 1 and "no price" in list_panel.text())
     game, shot = overlay.game, overlay.picture
-    screens = [Image.new("RGB", (495, 900), colour) for colour in ("black", "white")]
-    overlay.game, overlay.picture = lambda: (0, 0, 1600, 900), lambda box: screens[-1]
-    work.follows, work.seen, work.looked, work.reading = True, work.glimpse(screens[0]), 0, None
+    rng = numpy.random.RandomState(2)
+    words = Image.fromarray(rng.randint(0, 255, (800, 320), "uint8")).convert("RGB")
+    scrolled = [0]
+    overlay.game = lambda: (0, 0, 1600, 900)
+    overlay.picture = lambda box: words.crop((0, 100 + scrolled[0], box[2], 100 + scrolled[0] + box[3]))
+    list_panel.show_choices([row("Bauble", 1, 2.0, 2.0, 300)], {})
+    work.follows, work.seen, work.looked, work.reading, work.drift, work.since, work.stale = True, None, 0, "held", 0, 0, False
     work.follow_list()
-    check("a list that moved is read again", work.reading and work.follows)
-    check("and the choices follow it", until(lambda: not work.reading) and len(list_panel.rows) == 4 and list_panel.rows[0]["name"] == "Orb of <b>")
+    scrolled[0], work.looked = 30, 0
+    work.follow_list()
+    check("the prices follow the list at once, before it is read again", list_panel.shift == -30 and work.stale)
+    work.reading, work.looked = None, 0
+    work.follow_list()
+    check("then it is read again", work.reading and work.follows)
+    check("and the rows are those of the new picture", until(lambda: not work.reading) and list_panel.rows[0]["name"] == "Orb of <b>" and list_panel.shift == 0)
+    overlay.game = lambda: None
     work.looked = 0
     work.follow_list()
-    check("a list that did not move is not", not work.reading)
-    work.follows = False
+    check("with another window in front they go away", not list_panel.isVisible() and not work.follows)
     overlay.game, overlay.picture = game, shot
     list_panel.hide()
     acting(answers)

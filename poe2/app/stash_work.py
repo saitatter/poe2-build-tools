@@ -1,13 +1,13 @@
 """What the stash page runs: collecting, importing, pricing a tab, all of them or one item, and how far it is."""
 import contextlib, html, json, os, tempfile, time, webbrowser
 
-from PIL import ImageChops, ImageStat
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QInputDialog
 
 from poe2.app import dialogs, overlay
 from poe2.app.look import with_orbs
-from poe2.app.price_panel import ChoicesPanel, PricePanel
+from poe2.app.price_panel import PricePanel
+from poe2.app.price_tags import PriceTags, moved, shrink, strip
 from poe2.app.upkeep import Upkeep
 from poe2.items import one, remnants, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
@@ -19,7 +19,8 @@ from poe2.trade.market import SEARCHED, Market, MarketError
 NOTHING = 0.5   # seconds after asking the game for the item until it is clear that none is under the mouse
 HELD = 2        # seconds Alt+E may be held; after that it was meant for something else
 TICK = 25       # milliseconds between two looks for Alt+E and for what the game answered
-FOLLOW = 0.15   # seconds between two pictures of the list while its choices are shown, to follow its scrolling
+FOLLOW = 0.03   # seconds between two pictures of the words of the list while its prices are shown, to follow its scrolling
+CHANGED, LOST = 1.5, 14  # how unlike two such pictures are, 0 to 255: read the list again; where its rows are is not known
 SOON = 0.1      # seconds after which, without an item from the game, the panel of the choices opens before anything is read
 KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
@@ -37,14 +38,15 @@ class Work:
         self.again = False  # whether price checking goes on after collecting
         self.watched = None  # the copied item whose price is waited for
         orbs = lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size)
-        self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), ChoicesPanel(orbs)
+        self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), PriceTags(orbs)
         self.held_down, self.wanted = False, None  # Alt+E: the keys are down; when they were pressed, until they are let go
         self.sight = None  # (when, picture) of the screen when the game was asked for the item
         self.reader = None  # the program that reads pictures of a remnant's list; it stays, so that no Alt+E waits for its start
         self.reading, self.listed = None, False  # the picture whose answer is wanted, and whether the last one had a list
         self.pictures = set()  # those the reader has not answered yet
         self.waiting = False  # whether the panel of the choices is open with nothing in it yet
-        self.follows, self.seen, self.looked, self.missed = False, None, 0.0, 0  # the list on the screen, while its choices are shown
+        self.follows, self.seen, self.looked, self.missed = False, None, 0.0, 0  # the list on the screen, while its prices are shown
+        self.drift, self.since, self.stale = 0, 0, False  # pixels it moved since the shown rows were read, and since the picture being read
         self.listing = [], {}, False  # the last list as it was read: rows, rates, whether newer prices come
         self.found, self.looking, self.not_before = {}, None, 0.0  # choice -> (price of a gem, file of its picture); the program that asks
         self.asked_for = []
@@ -167,27 +169,33 @@ class Work:
         box = overlay.game()
         return box and (box[0], box[1], min(box[2], round(box[3] * remnants.LEFT)), box[3])
 
-    @staticmethod
-    def glimpse(picture):
-        """The list alone, small: enough to tell that it moved. The world below and beside it moves all the time."""
-        wide, high = picture.size
-        return picture.crop((0, high // 10, wide * 9 // 10, high * 63 // 100)).convert("L").resize((90, 108))
-
     def follow_list(self):
-        """While the choices are shown: reads the list again when it looks different, as after scrolling it. Only pictures, nothing is sent."""
-        if not self.follows or self.reading or time.time() - self.looked < FOLLOW:
+        """While the prices are shown: moves them with the list when it is scrolled, and reads it again. Only pictures, nothing is sent."""
+        if not self.follows or time.time() - self.looked < FOLLOW:
             return
-        if not self.choices.isVisible():
+        box = self.choices.isVisible() and overlay.game()
+        if not box:  # another window is in front, or an item was priced
             self.follows = False
+            self.choices.hide()
             return
-        self.looked, box = time.time(), self.list_box()
-        picture = box and overlay.picture(box)
+        self.looked = time.time()
+        picture = overlay.picture(strip(box))
         if not picture:
             return
-        small = self.glimpse(picture)
-        if self.seen is None or ImageStat.Stat(ImageChops.difference(small, self.seen)).mean[0] > 2:
-            self.seen = small
-            self.read_choices(picture, again=True)
+        now = shrink(picture)
+        if self.seen is None or self.seen.shape != now.shape:
+            self.stale = True
+        else:
+            by, unlike = moved(self.seen, now, box[3])
+            self.drift, self.since = self.drift + by, self.since + by
+            self.stale = self.stale or bool(by) or unlike > CHANGED
+            self.choices.move_to(self.drift, self.choices.lost or unlike > LOST)
+        self.seen = now
+        if self.stale and not self.reading:
+            whole = overlay.picture(self.list_box())
+            if whole:
+                self.stale = False
+                self.read_choices(whole, again=True)
 
     def read_choices(self, picture, again=False):
         """When the list of a remnant is on it, what each choice is worth is shown beside it. again: to follow a list that is shown."""
@@ -196,9 +204,12 @@ class Work:
         with os.fdopen(handle, "wb") as f:
             remnants.part_of(picture).save(f, "PNG", compress_level=1)
         self.pictures.add(path)
-        self.reading, self.waiting = path, False
+        self.reading, self.waiting, self.since = path, False, 0
         if not again:
-            self.listed, self.follows, self.seen, self.missed = False, False, self.glimpse(picture), 0
+            self.listed, self.follows, self.seen, self.missed, self.stale = False, False, None, 0, False
+            box = overlay.game()
+            if box:
+                self.choices.place(box)
         self.reader.tell(path)
 
     def forget(self, path):
@@ -206,7 +217,7 @@ class Work:
         with contextlib.suppress(OSError):
             os.remove(path)
 
-    def show_list(self, rows, rates, more, anew=False):
+    def show_list(self, rows, rates, more):
         """Shows a list with what is known of its choices, and asks for what is not: their pictures, and the prices of gems."""
         self.listing = rows, rates, more
         shown, missing = [], []
@@ -220,8 +231,7 @@ class Work:
                 row = dict(row, gathering=bool(gem))
                 missing.append(row["name"])
             shown.append(row)
-        if anew or shown != self.choices.rows:
-            self.choices.show_choices(shown, rates, more)
+        self.choices.show_choices(shown, rates, more, self.drift)
         if missing and not self.looking:
             self.upkeep.give_way()
             self.asked_for = missing
@@ -271,13 +281,13 @@ class Work:
             empty, self.waiting = self.waiting, False
             if self.follows:  # the list again, after it moved
                 if event.get("rows"):
-                    self.missed = 0
+                    self.missed, self.drift = 0, self.since
                     self.show_list(event["rows"], event["rates"], bool(event.get("more")))
                 elif self.missed:  # twice without a list: the game has closed it
                     self.follows = False
                     self.choices.hide()
                 else:
-                    self.missed, self.seen = 1, None
+                    self.missed, self.stale = 1, True
                 continue
             self.note_alt_e("failed: %s" % event["failed"] if event.get("failed") else "%d choices%s" % (len(event["rows"]), ", by then closed" if closed else ""))
             if closed:
@@ -287,8 +297,9 @@ class Work:
                 self.say(why)
             elif event["rows"]:
                 self.listed = self.follows = True
+                self.drift = self.since
                 self.panel.hide()
-                self.show_list(event["rows"], event["rates"], bool(event.get("more")), anew=True)
+                self.show_list(event["rows"], event["rates"], bool(event.get("more")))
                 self.say("%d choices of a remnant priced" % len(event["rows"]))
                 continue
             else:

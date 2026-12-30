@@ -310,6 +310,9 @@ check("a gem has the range of the levels in maps, or the price of its own", rows
 skills = [(218, 714, "Skill Level 20: Conductive Runes"), (596, 715, "Vbrisium Pile"), (661, 714, "Support: Concussive Runes"), (162, 371, "Runeshape"), (1399, 579, "22")]
 check("a list without a single price is still a list", [r["name"] for r in remnants.choices(skills, have, 1440)] == [s for _, _, s in skills[:3]]
       and remnants.choices(skills[:1] + skills[3:], have, 1440) == [])
+apart = [(749, 449, "Skill:"), (751, 714, "Fragments Of The Past"), (812, 713, "Skill: Eternal March"), (875, 715, "Skill: Detonate Living")]
+check("a prefix read apart from its name belongs to it, and each choice says where it is", [(r["name"], r["top"], r["edge"]) for r in remnants.choices(apart, have, 1440)]
+      == [("Skill: Fragments Of The Past", 751, 715), ("Skill: Eternal March", 812, 715), ("Skill: Detonate Living", 875, 715)])
 check("the name of one orb somewhere is no list, one with a number is", remnants.choices(seen[-1:], have, 1440) == [] and len(remnants.choices(seen[:1], have, 1440)) == 1
       and remnants.choices([], have, 1440) == [])
 from PIL import Image

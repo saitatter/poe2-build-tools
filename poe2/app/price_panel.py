@@ -7,7 +7,7 @@ the keyboard only when you click into it. Nothing is sent to the game: a click b
 """
 import base64, calendar, contextlib, functools, html, re, time
 
-from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, QVariantAnimation
+from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF, QTextDocument
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
@@ -29,7 +29,6 @@ QLineEdit:hover, QLineEdit:focus { border-color: %s; }
 QToolTip { background: #1b1916; color: %s; border: 1px solid %s; padding: 6px; }
 """ % (WORDS, WORDS, LINE, LINE, BRONZE, WORDS, BRONZE)
 SHOWN = 10  # listings
-ART = 22    # pixels of the picture of a choice of a remnant
 SPIN, STEPS, TURN = "\x01", 12, 80  # stands for the spinner in words; its pictures of one round; milliseconds for each
 CURRENCIES = {"exalted": "ex", "divine": "div"}
 MODES = (("Exact", 1.0, "Similar items must roll at least what yours rolls."),
@@ -78,23 +77,6 @@ def _arc(step, size):
 def spinner(size=14):
     """The spinner as it stands now."""
     return _arc(int(time.monotonic() * 1000 / TURN) % STEPS, size)
-
-
-@functools.lru_cache(maxsize=None)
-def _nothing():
-    """A clear picture, so that a row without one is as high as the others."""
-    picture = QPixmap(1, 1)
-    picture.fill(Qt.GlobalColor.transparent)
-    kept = QBuffer()
-    kept.open(QIODevice.OpenModeFlag.WriteOnly)
-    picture.save(kept, "PNG")
-    return "data:image/png;base64," + base64.b64encode(bytes(kept.data())).decode()
-
-
-def art(path):
-    """The picture of a choice as rich text; a clear one of the same size without it."""
-    address = QUrl.fromLocalFile(path).toString() if path else _nothing()
-    return "<img src='%s' width='%d' height='%d'>" % (html.escape(address), ART, ART)
 
 
 def in_order(offers, rates, by, down):
@@ -323,13 +305,9 @@ class OverGame(QFrame):
             return
         window, _ = overlay.front()
         before, self.down = self.down, overlay.pressed()
-        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos()) and not self.belongs(QCursor.pos())
+        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos())
         if beside or window and window not in (self.over, int(self.winId())):
             self.hide()
-
-    def belongs(self, at):
-        """Whether a click here, beside the panel, is part of using it."""
-        return False
 
     def hideEvent(self, event):
         self.eyes.stop()
@@ -540,147 +518,3 @@ class PricePanel(OverGame):
 
     def text(self):
         return "\n".join([self.plate.text(), self.value.text(), self.listings.text()])
-
-
-def scrolled_by(old, new):
-    """How many rows the list in the game was scrolled between two readings, 0 when that cannot be told."""
-    names = lambda rows: [(row["name"], row["count"]) for row in rows]
-    old, new = names(old), names(new)
-    fits = {}
-    for by in range(1 - len(new), len(old)):
-        both = [(a, b) for a, b in zip(old[max(by, 0):], new[max(-by, 0):])]
-        fits[by] = sum(a == b for a, b in both)
-    best = max(fits, key=lambda by: (fits[by], -abs(by)), default=0)
-    return best if fits.get(best, 0) >= 2 else 0
-
-
-class Slide(QWidget):
-    """Lies over a table for a moment and moves the rows from where they were to where they are."""
-
-    def __init__(self, table, before, after, by, rows):
-        super().__init__(table)
-        self.before, self.after, self.done = before, after, 0.0
-        high = after.height() / after.devicePixelRatio()
-        head = table.fontMetrics().height() + 8  # the headings, with no picture
-        line = (high - 18 - head) / max(rows, 1)  # 8 of padding and 1 of border on each side
-        self.top, self.way = round(9 + head), by * line
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setGeometry(table.rect())
-        self.run = QVariantAnimation(self)
-        self.run.setDuration(180)
-        self.run.setStartValue(0.0)
-        self.run.setEndValue(1.0)
-        self.run.valueChanged.connect(self.step)
-        self.run.finished.connect(self.deleteLater)
-        self.run.start()
-        self.show()
-
-    def step(self, done):
-        self.done = 1 - (1 - done) ** 3  # it slows down as it arrives
-        self.update()
-
-    def paintEvent(self, _):
-        pen = QPainter(self)
-        pen.drawPixmap(0, 0, self.after)  # the frame and the headings
-        pen.setClipRect(1, self.top, self.width() - 2, self.height() - self.top - 1)
-        pen.fillRect(self.rect(), QColor(BOX))
-        pen.drawPixmap(0, round(-self.way * self.done), self.before)
-        pen.drawPixmap(0, round(self.way * (1 - self.done)), self.after)
-        pen.end()
-
-
-class ChoicesPanel(OverGame):
-    """What each choice of a remnant is worth, beside the list in the game. It has the order of the game until a heading is clicked."""
-    kept = "choices_panel"
-
-    def __init__(self, orbs=None):
-        super().__init__("Remnant choices")
-        self.setFixedWidth(NARROW)
-        self.orbs = orbs or (lambda text, size: html.escape(text))
-        self.rows, self.rates, self.loading = [], {}, False  # loading: newer prices are still to come
-        self.sorted = bool(stash_jobs.options().get("choices_by_price"))
-        self.table = self.boxed()
-        self.table.setToolTip("Prices of poe.ninja, for the whole stack. Click a heading to sort.\n"
-                              "The list in the game does not say the level of a gem: the range is that of the levels which drop in maps.")
-        self.table.linkActivated.connect(self.sort_by)
-        self.turn = QTimer(self)
-        self.turn.timeout.connect(self.fill)
-
-    def usual(self, room):
-        """Right of the list, which the game draws as wide as half the height of the screen."""
-        screen = QGuiApplication.primaryScreen().geometry()
-        return screen.topLeft() + QPoint(round(screen.height() * 0.55), 40)
-
-    def show_reading(self):
-        """Before anything is known."""
-        self.rows, self.loading = [], True
-        self.fill()
-        self.open()
-
-    def show_choices(self, rows, rates, loading=False):
-        """rows: what poe2.items.remnants.choices() gives. loading: their prices are being read again."""
-        by = scrolled_by(self.rows, rows) if self.isVisible() and not self.sorted else 0
-        for old in self.table.findChildren(Slide):
-            old.hide()
-            old.deleteLater()
-        before = self.table.grab() if by else None
-        self.rows, self.rates, self.loading = rows, rates, loading
-        self.fill()
-        self.open()
-        if by:
-            self.layout().activate()
-            Slide(self.table, before, self.table.grab(), by, len(rows))
-
-    def belongs(self, at):
-        """The list in the game, where the user drags to scroll it: it takes the left of the screen, a little over half as wide as that is high."""
-        screen = QGuiApplication.primaryScreen().geometry()
-        return at.x() - screen.left() < screen.height() * 0.55
-
-    def show_nothing(self, words):
-        """Says why there are no choices, instead of going away."""
-        self.rows, self.loading = [], False
-        self.turn.stop()
-        self.table.setText("<span style='color:%s'>%s</span>" % (DIM, html.escape(words)))
-        self.open()
-
-    def hideEvent(self, event):
-        self.turn.stop()
-        super().hideEvent(event)
-
-    def sort_by(self, column):
-        self.sorted = column == "price"
-        self.fill()
-        with contextlib.suppress(OSError):
-            stash_jobs.remember(choices_by_price=self.sorted)
-
-    def price(self, row):
-        if row["low"] is None:
-            return spinner() if self.loading or row.get("gathering") else "<span style='color:%s'>no price</span>" % DIM
-        said = "%.2f ex" % row["low"] if row["high"] < 0.1 else money(row["low"], self.rates, True) if row["low"] == row["high"] else between(row["low"], row["high"], row["low"], self.rates)
-        return self.orbs(said, 15) + (" each" if row["count"] is None else "") + (" " + spinner(12) if self.loading else "")
-
-    def fill(self):
-        turning = self.loading or any(row.get("gathering") for row in self.rows)
-        if turning and not self.turn.isActive():
-            self.turn.start(TURN)
-        elif not turning:
-            self.turn.stop()
-        if self.loading and not self.rows:  # nothing is read yet
-            self.table.setText("<p align='center'>%s</p>" % spinner(28))
-            return self.adjustSize()
-        numbered = list(enumerate(self.rows, 1))
-        best = max((row["low"] for row in self.rows if row["low"] is not None), default=None)
-        if self.sorted:
-            numbered.sort(key=lambda pair: -1 if pair[1]["low"] is None else pair[1]["low"], reverse=True)
-        lines = []
-        for number, row in numbered:
-            colour = GOLD if row["low"] is not None and row["low"] == best else WORDS
-            cell = "<td style='vertical-align:middle; color:%s'%s>%s</td>"
-            lines.append("<tr>%s%s%s%s</tr>" % (cell % (DIM, " align='right'", number), cell % (colour, "", art(row.get("icon"))),
-                                               cell % (colour, "", html.escape("%s\u00d7 %s" % (row["count"] or "?", row["name"]))),
-                                               cell % (colour, " align='right'", "<b>%s</b>" % self.price(row))))
-        head = "".join("<td align='%s'><a href='%s' style='color:%s; text-decoration:none'>%s</a></td>" % (side, key, WORDS if lit else DIM, name + (mark if lit else ""))
-                       for key, name, side, lit, mark in (("game", "#", "right", not self.sorted, ""), ("game", "", "left", False, ""), ("game", "Reward", "left", False, ""),
-                                                          ("price", "Price", "right", self.sorted, " \u25bc")))
-        self.table.setText("<table width='100%%' cellspacing='0' cellpadding='4'><tr>%s</tr>%s</table>" % (head, "".join(lines)))
-        self.adjustSize()

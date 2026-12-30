@@ -195,8 +195,12 @@ def look_up(names, market=None, folder=None, get=stash_icons.download):
 
 
 def choices(lines, values, high):
-    """The choices from the top down: [{"name", "count", "low", "high"}], the prices for all of a stack, None when not known.
+    """The choices from the top down: [{"name", "count", "low", "high", "top", "edge"}], the prices for all of a stack, None when not known,
+    and where each is: the top of its line and the right end of the list, in pixels of the picture.
     lines: read_lines(); high: height of the picture. The list is told from all other words by its right edge."""
+    before = [line for line in lines if re.match(r"(?i)\W*(skill|support)(\s+level\s+\d+)?\s*:\W*$", line[2])]  # sometimes read apart from the name
+    for top, right, prefix in before:
+        lines = [(t, r, "%s %s" % (prefix, text) if abs(t - top) <= high * SAME_EDGE and r > right else text) for t, r, text in lines if text != prefix or t != top]
     read = []
     for top, right, text in lines:
         count, name = split(text)
@@ -219,7 +223,8 @@ def choices(lines, values, high):
         if abs(right - edge) > high * SAME_EDGE or not first - room <= top <= last + room or len(letters(name)) < 4:
             continue
         said, low, most = price or (name, None, None)
-        found.append({"name": said, "count": count, "low": None if low is None else low * (count or 1), "high": None if most is None else most * (count or 1)})
+        found.append({"name": said, "count": count, "low": None if low is None else low * (count or 1), "high": None if most is None else most * (count or 1),
+                      "top": top, "edge": edge})
     return found
 
 
