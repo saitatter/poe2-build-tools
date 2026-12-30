@@ -36,6 +36,7 @@
 - Python 3.13 or newer is needed from the source; 3.8 is no longer tested.
 
 ### Fixes
+- The list of a remnant with a single priced choice below a skill or support is recognised.
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.
 - The walls of an Expedition are read again with newer SciPy, as the installed app has; it ended in an error.

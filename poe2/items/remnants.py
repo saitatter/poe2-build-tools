@@ -204,7 +204,7 @@ def choices(lines, values, high):
     read = []
     for top, right, text in lines:
         count, name = split(text)
-        read.append((top, right, count, name, known_price(name, values)))
+        read.append((top, right, count, name, known_price(name, values), text))
     known = [row for row in read if row[4]]
     near = lambda edge: [row for row in known if abs(row[1] - edge) <= high * SAME_EDGE]
     if not known:  # skills, supports and the like: then the shape of the list tells it
@@ -214,12 +214,12 @@ def choices(lines, values, high):
         if edge is not None and len(column(edge)) >= UNPRICED:
             known = column(edge)
     edge = max((row[1] for row in known), key=lambda e: (len(near(e)), e), default=None)
-    if edge is None or len(near(edge)) == 1 and not re.match(r"\W*[\dlI|]+\s*[xX\u00d7]", next(text for _, right, text in lines if right == edge)):
+    if edge is None or len(near(edge)) == 1 and not re.match(r"\W*[\dlI|]+\s*[xX\u00d7]", near(edge)[0][5]):
         return []  # the name of a single orb is on the screen for many reasons
     first, last = near(edge)[0][0], near(edge)[-1][0]
     room = high * 0.05  # one line above and below the known ones may be a choice without a price
     found = []
-    for top, right, count, name, price in sorted(read, key=lambda row: row[0]):
+    for top, right, count, name, price, _ in sorted(read, key=lambda row: row[0]):
         if abs(right - edge) > high * SAME_EDGE or not first - room <= top <= last + room or len(letters(name)) < 4:
             continue
         said, low, most = price or (name, None, None)

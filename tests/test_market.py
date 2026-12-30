@@ -315,6 +315,7 @@ check("a prefix read apart from its name belongs to it, and each choice says whe
       == [("Skill: Fragments Of The Past", 751, 715), ("Skill: Eternal March", 812, 715), ("Skill: Detonate Living", 875, 715)])
 check("the name of one orb somewhere is no list, one with a number is", remnants.choices(seen[-1:], have, 1440) == [] and len(remnants.choices(seen[:1], have, 1440)) == 1
       and remnants.choices([], have, 1440) == [])
+check("also when a skill without a price stands above it", len(remnants.choices([(218, 715, "Skill Level 20: Conductive Runes"), (229, 715, "2x Gemcutter's Prism")], have, 1440)) == 2)
 from PIL import Image
 check("only the side of the screen with the list is read", remnants.part_of(Image.new("RGB", (2560, 1440))).size == (792, 1440) and remnants.part_of(Image.new("RGB", (700, 900))).size == (700, 900))
 
