@@ -78,10 +78,35 @@ def game():
 
 
 def picture(box):
-    """This part of the screen, as it is now, or None."""
-    from PIL import ImageGrab
-    left, top, wide, high = box
-    try:
-        return ImageGrab.grab((left, top, left + wide, top + high), all_screens=True)
-    except OSError:
+    """This part of the screen, as it is now, or None. box: (left, top, width, height)"""
+    if os.name != "nt":
         return None
+    import ctypes
+    from ctypes import wintypes
+    from PIL import Image
+    user, gdi, (left, top, wide, high) = ctypes.windll.user32, ctypes.windll.gdi32, box
+    for call in (user.GetDC, gdi.CreateCompatibleDC, gdi.CreateCompatibleBitmap, gdi.SelectObject):
+        call.restype = wintypes.HANDLE
+    screen = wintypes.HANDLE(user.GetDC(None))
+    memory, bitmap = wintypes.HANDLE(gdi.CreateCompatibleDC(screen)), wintypes.HANDLE(gdi.CreateCompatibleBitmap(screen, wide, high))
+    try:
+        before = wintypes.HANDLE(gdi.SelectObject(memory, bitmap))
+        done = gdi.BitBlt(memory, 0, 0, wide, high, screen, left, top, 0x00CC0020)
+        gdi.SelectObject(memory, before)
+        head = (ctypes.c_uint32 * 10)(40, wide, 2 ** 32 - high, 1 | 32 << 16, 0, 0, 0, 0, 0, 0)  # 32 bits a pixel, the top line first
+        pixels = ctypes.create_string_buffer(wide * high * 4)
+        done = done and gdi.GetDIBits(memory, bitmap, 0, high, pixels, head, 0) == high
+    finally:
+        gdi.DeleteObject(bitmap)
+        gdi.DeleteDC(memory)
+        user.ReleaseDC(None, screen)
+    return Image.frombuffer("RGB", (wide, high), pixels, "raw", "BGRX", 0, 1) if done else None
+
+
+def leave_out(window):
+    """Keeps a window of this program out of pictures of the screen, so that the marks on the map do not hide the map from us."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    return bool(ctypes.windll.user32.SetWindowDisplayAffinity(wintypes.HWND(window), 0x11))

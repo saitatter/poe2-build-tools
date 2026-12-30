@@ -3,6 +3,7 @@
 Left click an icon: important, planned before everything else. Left drag: everything in the circle is important; a click or a
 circle on empty ground marks the place itself. Right click an icon: no blast may touch it. Right drag: no explosive there.
 The same click again takes a mark away. Shift + click: where the detonator is. Mouse wheel: zoom, middle button: move.
+On the game's map draws the plan over the map in the game, where it follows the map as you walk (map_marks.py).
 The sliders make the lines, the numbers and the frames see-through; holding the space bar hides them all.
 """
 import contextlib, hashlib, os, queue, threading
@@ -14,8 +15,10 @@ from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app.look import BACK, BAD, GOLD, GOOD, Bar, button, explain, label, pixmap
+from poe2.app.map_marks import MapMarks, Watch
 from poe2.core import store
 from poe2.items import expedition as e
+from poe2.items.expedition_follow import Follow
 from poe2.items.expedition_marks import SHOWN, VIEW, Marks, look, marks_layer
 
 DRAG = 8    # a shorter pull is a click
@@ -138,6 +141,9 @@ class ExpeditionPage(QWidget):
         self.image, self.marks, self.saved, self.guessed, self.pool = None, None, None, False, None
         self.chain, self.run, self.answers, self.loaded = [], 0, queue.Queue(), 0  # run, loaded: numbers that make late answers void
         self.shown, self.hidden, self.centre, self.zoomed, self.status = look(), False, (0, 0), 0, ""
+        self.over, self.watch, self.over_on = None, None, False  # the marks over the game, who looks where its map is, and whether they are wanted
+        self.eyes = QTimer(self)
+        self.eyes.timeout.connect(self.look_at_game)
         self.build(count, most)
         self.clock = QTimer(self)  # answers of the threads, only while something is worked out
         self.clock.timeout.connect(self.wait)
@@ -173,6 +179,9 @@ class ExpeditionPage(QWidget):
         for made in self.actions.values():
             made.setEnabled(False)
             row.addWidget(made)
+        self.on_game = button("On the game's map", "place", "Draws the planned explosives over the map in the game. Open the map there: a map without a plan is read and planned "
+                              "first. The marks follow the map as you walk and let every click through. Keep the map zoom.", self.show_on_game)
+        row.addWidget(self.on_game)
         row.addStretch(1)
         self.sliders = {}
         for name, text in (("lines", "Lines"), ("numbers", "Numbers"), ("frames", "Icon frames")):
@@ -255,6 +264,7 @@ class ExpeditionPage(QWidget):
         self.loaded += 1
         image, loaded = e.fit_height(image.convert("RGB")), self.loaded
         os.makedirs(self.folder, exist_ok=True)
+        self.stand_by()
         # the marks of the same screenshot come back
         saved = os.path.join(self.folder, "marks %s" % hashlib.md5(image.tobytes()).hexdigest()[:12])
         self.show_map(image, None, saved)
@@ -305,6 +315,7 @@ class ExpeditionPage(QWidget):
             self.start()
         else:
             self.say("The detonator was not found: Shift+click on it, the plan then starts by itself.", "ask")
+            self.tell_over("The detonator was not found: Shift+click it in PoE2 Tools")
 
     # -- where things are
     def scale(self):
@@ -383,6 +394,7 @@ class ExpeditionPage(QWidget):
         """The old chain no longer fits the marks."""
         self.run += 1
         self.chain = []
+        self.stand_by()
         self.canvas.stale()
         self.say("Marks changed: press Enter to plan." if self.marks.start else "Shift+click on the detonator.")
         store.save(self.saved, self.marks.state())
@@ -440,8 +452,68 @@ class ExpeditionPage(QWidget):
         self.say(text + ("" if self.measured else "   (distances are estimated)"), "done")
         m = self.marks
         e.draw(self.image, m.targets, m.start, self.chain, self.radius, m.indexes(m.must), m.indexes(m.forbid), m.avoid).save(self.output)
+        if self.over_on:
+            self.begin_over(False)
+
+    # -- over the game
+    def show_on_game(self):
+        """The button: the plan over the map in the game, or away with it."""
+        if self.over_on:
+            self.end_over()
+            return self.say("The marks over the game are off.")
+        self.over_on = True
+        self.on_game.setText("Hide from the game")
+        self.over = self.over or MapMarks()
+        self.begin_over(True)
+        self.say("Go back to the game and open the map: the plan is drawn on it." if self.chain else "Go back to the game and open the map: it is read and planned there.", "ask")
+
+    def begin_over(self, asked):
+        """asked: the user pressed the button, so the map that is open now is the one that is wanted."""
+        self.stand_by()
+        m, follow = self.marks, None
+        if self.chain:
+            follow = Follow(self.image, [t[1:3] for t in m.found])
+            self.over.plan(m.start, self.chain, self.radius)
+        self.watch = Watch(follow, asked, not (m and (m.added or m.must or m.forbid or m.avoid)))
+        self.watch.start()
+        self.eyes.start(50)
+
+    def stand_by(self):
+        """The plan is no longer valid: nothing is drawn until there is a new one."""
+        if self.watch:
+            self.watch.on, self.watch = False, None
+        if self.over:
+            self.over.plan((0, 0), [], 0)
+
+    def end_over(self):
+        self.stand_by()
+        self.over_on = False
+        self.eyes.stop()
+        self.on_game.setText("On the game's map")
+        if self.over:
+            self.over.words = ""
+            self.over.hide()
+
+    def tell_over(self, words):
+        if self.over_on:
+            self.over.tell(words)
+
+    def look_at_game(self):
+        watch = self.watch
+        self.over.follow(watch.seen if watch else None)
+        while watch and not watch.news.empty():
+            what, *more = watch.news.get()
+            if what == "new":
+                self.tell_over("Reading the map and planning...")
+                return self.take(more[0])
+            if what == "tired":
+                self.end_over()
+                self.say("No map was seen in the game for a long time: the marks over it are off.")
+                return
+            self.say("The plan is on the map in the game." if what == "found" else "The map of this plan is not on the screen: open it, at the same zoom.", "done" if what == "found" else "note")
 
     def close_jobs(self):
+        self.end_over()
         self.run += 1
         self.loaded += 1
         self.clock.stop()

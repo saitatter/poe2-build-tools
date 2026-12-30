@@ -126,6 +126,8 @@ are not searched. Every fifth of those is still searched, so an expensive one en
 ### Plan an Expedition
 Take a screenshot with the map overlay open and copy it, then press **Copied screenshot** on the Expedition page of the app. The planner finds the icons, searches for a chain of explosives that uncovers the most value and draws it on the map.
 
+Or press **On the game's map** and go back to the game with the map overlay open: the map is read and planned there, and the numbered places are drawn over it. They follow the map as you walk, let every click through and disappear when the map is closed. The next Expedition is planned when you open its map. You place the explosives yourself.
+
 <p align="center">
   <img src="docs/screenshots/expedition-auto.jpg" alt="An Expedition map before and after planning: icons framed by kind and a numbered chain of 15 explosives" width="100%">
 </p>
@@ -163,6 +165,8 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 - The golden chest looks different in the game than in the downloaded icons. Show it once:
   `python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"`, with the position on a 1440 pixel high screen. `detonator=X,Y` works the same way.
 - It does not see walls, water or the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
+- The marks over the game need Windowed Fullscreen, the map zoom the plan was made at, and four or more icons in view. While they are on, the app takes a picture
+  of the game's window about ten times a second to see where the map is; the pictures stay in memory. Screenshots do not show the marks.
 - So far it was tried on one map at 2560x1440. Reports from other maps and resolutions are welcome.
 
 </details>

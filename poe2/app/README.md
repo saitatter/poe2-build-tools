@@ -19,6 +19,7 @@ agent and sends nothing to the game. What it shows and starts is in [items](../i
 | `tab_view.py` | the picture of a tab, and which item is under the mouse |
 | `shortcut.py` | puts a shortcut on the desktop |
 | `expedition.py` | the Expedition page: marks on the map and the plan around them |
+| `map_marks.py` | the plan drawn over the map in the game, and the thread that sees where that map is |
 | `pages.py` | to do, wealth, sales and settings |
 | `session.py` | your sales from the trade site, with a login of the app's own (needs PyQt6-WebEngine) |
 | `dialogs.py` | the small windows: a price, the modifiers to compare by, a long text |

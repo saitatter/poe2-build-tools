@@ -58,6 +58,7 @@
   profit, risk and when to stop.
 - **Guides:** `simulate_set` tries a later stage of a guide with your gear, `rebuild_guide` makes the build from a Maxroll planner.
 - **Expedition planner:** finds the icons in a screenshot of the map, plans the chain of explosives around the places you mark and draws it.
+- **On the game's map** draws the planned explosives over the map in the game. The marks follow the map as you walk, and a new map is read and planned when you open it.
 - When poe.ninja does not answer, its last rates serve for up to three days, and the app and the reports say how old they are.
 - The app says when a new version is out, with a button to its page. It asks GitHub at most once a day and sends nothing about you; the Settings turn it off.
 

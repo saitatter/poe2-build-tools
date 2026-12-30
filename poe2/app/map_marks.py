@@ -1,0 +1,167 @@
+"""The planned explosives, drawn over the map of the game.
+
+A window without a frame lies over the game and lets every click through: it only shows. While it is on, a thread takes a picture of the
+game's window a few times a second, finds how far the map has moved since the plan was made, and the marks follow. Without the map, or
+with another window in front, nothing is drawn. Nothing is sent to the game.
+"""
+import queue, threading, time
+
+from PyQt6.QtCore import QPointF, QRect, Qt
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QWidget
+
+from poe2.app import overlay
+from poe2.items import expedition as e
+
+LOOK = 0.1      # seconds between two pictures while the map is followed
+IDLE = 0.4      # the same while there is no map
+FAR = 4         # seconds between two searches of the whole screen
+OTHER = 20      # seconds the map of the plan is missing until another map may take its place
+ICONS = 8       # so many icons make a map worth planning
+TIRED = 15 * 60 # seconds without a map until it switches itself off
+FIRST, NEXT = "#ffd050", "#00ff60"
+
+
+class Watch:
+    """The thread that looks at the game. What it finds is in seen; news: ("new", picture), ("found",), ("lost",) and ("tired",)."""
+
+    def __init__(self, follow, asked, other=True):
+        """follow: a Follow of the plan's map, None without a plan. asked: the user wants the open map planned if it is another one.
+        other: a new map may also take its place later, without asking; not when the plan has marks made by hand."""
+        self.follow, self.asked, self.other = follow, asked, other
+        self.seen, self.news, self.on = None, queue.Queue(), True  # seen: (box of the game, shift)
+        self.shift, self.missing, self.searched, self.sent = (0, 0), time.time(), 0, False
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        while self.on:
+            try:
+                wait = self.look()
+            except (OSError, ValueError):  # the game was closed or changed its size meanwhile
+                self.seen, wait = None, IDLE
+            time.sleep(wait)
+
+    def look(self):
+        """One picture; returns how long to wait for the next one."""
+        box = overlay.game()
+        shot = overlay.picture(box) if box else None
+        if not shot:
+            self.seen = None
+            return IDLE
+        frame, now, far = e.fit_height(shot), time.time(), False
+        found = self.follow and (self.follow.near(frame, self.shift) or self.follow.near(frame, self.shift, 90))
+        if not found and now - self.searched >= FAR:
+            self.searched, far = now, True
+            found = self.follow and self.follow.anywhere(frame)
+        if found:
+            if not self.seen:
+                self.news.put(("found",))
+            self.shift, self.missing, self.asked = found[0], now, False
+            self.seen = box, self.shift
+            return LOOK
+        if self.seen:
+            self.seen = None
+            self.news.put(("lost",))
+        if now - self.missing > TIRED:
+            self.on = False
+            self.news.put(("tired",))
+        elif far and not self.sent and (not self.follow or self.asked or self.other and now - self.missing > OTHER) and self.worth_planning(frame):
+            self.sent = True  # what follows is a plan, and a new Watch with it
+            self.news.put(("new", frame))
+        return IDLE
+
+    @staticmethod
+    def worth_planning(frame):
+        kinds = [f[0] for f in e.read(frame)]
+        return "detonator" in kinds and sum(kind not in e.MARKERS for kind in kinds) >= ICONS
+
+
+class MapMarks(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                            | Qt.WindowType.WindowTransparentForInput | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.places, self.radius, self.drawn, self.hidden_from_us = [], 0, None, False
+        self.words, self.until = "", 0  # said at the top of the game for some seconds
+
+    def plan(self, start, chain, radius):
+        """In pixels of the picture the plan was made on."""
+        self.places, self.radius, self.drawn = [start] + [c[:2] for c in chain], radius, None
+
+    def tell(self, words, seconds=6):
+        self.words, self.until, self.drawn = words, time.time() + seconds, None
+
+    def follow(self, seen):
+        """seen: (box of the game on the screen, shift of the map), or None."""
+        if self.words and time.time() > self.until:
+            self.words, self.drawn = "", None
+        if not seen and self.words:  # only the words
+            box = overlay.game()
+            seen = (box, None) if box else None
+        if not seen or len(self.places) < 2 and not self.words:
+            return self.hide()
+        if seen == self.drawn and self.isVisible():
+            return
+        self.drawn, (left, top, wide, high) = seen, seen[0]
+        for screen in QGuiApplication.screens():
+            at, ratio = screen.geometry(), screen.devicePixelRatio()
+            if 0 <= left + wide / 2 - at.x() < at.width() * ratio and 0 <= top + high / 2 - at.y() < at.height() * ratio:
+                self.setGeometry(QRect(round(at.x() + (left - at.x()) / ratio), round(at.y() + (top - at.y()) / ratio), round(wide / ratio), round(high / ratio)))
+        if not self.hidden_from_us:
+            self.hidden_from_us = overlay.leave_out(int(self.winId()))
+        self.show()
+        self.update()
+
+    def on_game(self, place):
+        """A place of the plan, in pixels of this window."""
+        (_, _, _, high), (x, y) = self.drawn
+        scale = high / e.HEIGHT / self.devicePixelRatioF()
+        return QPointF((place[0] + x) * scale, (place[1] + y) * scale)
+
+    def paintEvent(self, _):
+        if not self.drawn:
+            return
+        pen = QPainter(self)
+        scale = self.drawn[0][3] / e.HEIGHT / self.devicePixelRatioF()
+        pen.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.words:
+            font = QFont("Arial")
+            font.setPixelSize(max(round(20 * scale), 11))
+            pen.setFont(font)
+            wide = pen.fontMetrics().horizontalAdvance(self.words) + round(40 * scale)
+            place = QRect((self.width() - wide) // 2, round(90 * scale), wide, round(44 * scale))
+            pen.fillRect(place, QColor(16, 14, 12, 220))
+            pen.setPen(QColor(FIRST))
+            pen.drawText(place, Qt.AlignmentFlag.AlignCenter, self.words)
+        if self.drawn[1] is None:
+            pen.end()
+            return
+        points = [self.on_game(p) for p in self.places]
+        green = QColor(NEXT)
+        green.setAlpha(120)
+        pen.setPen(QPen(green, 2 * scale))
+        pen.drawPolyline(points)
+        font = QFont("Arial")
+        font.setPixelSize(max(round(17 * scale), 9))
+        font.setBold(True)
+        for n, at in enumerate(points[1:], 1):
+            colour = QColor(FIRST if n == 1 else NEXT)
+            faint = QColor(colour)
+            faint.setAlpha(90)
+            pen.setBrush(Qt.BrushStyle.NoBrush)
+            pen.setPen(QPen(faint, 1))
+            pen.drawEllipse(at, self.radius * scale, self.radius * scale * e.SQUASH)
+            for ink, wide in ((QColor(0, 0, 0, 200), 4), (colour, 2)):  # a cross: its middle is the place to click
+                pen.setPen(QPen(ink, wide * scale))
+                for x, y in ((6, 0), (0, 6)):
+                    pen.drawLine(at - QPointF(x, y) * scale, at + QPointF(x, y) * scale)
+            words = QPainterPath()
+            words.addText(at + QPointF(7, -6) * scale, font, str(n))
+            pen.setPen(QPen(QColor(0, 0, 0, 220), 4 * scale))
+            pen.drawPath(words)
+            pen.fillPath(words, colour)
+        pen.end()

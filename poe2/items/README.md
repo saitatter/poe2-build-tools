@@ -7,6 +7,7 @@
 | `expedition.py` | | plans where to place Expedition explosives from a screenshot with the map overlay open, and draws the chain on it; needs numpy, scipy and Pillow |
 | `sold.py` | | records the sales that the trade site lists in your history |
 | `estimates.py` | | which items look valuable, by the price models of [StashSage](https://github.com/rheinze08/StashSage); only for the order of pricing. `estimates_worker.py` runs them in a Python of their own |
+| `expedition_follow.py` | | finds how far the map of an Expedition has moved since the plan was made |
 | `expedition_marks.py` | | places marked by hand on the map, and the picture of marks and plan; the Expedition page of the [app](../app/README.md) shows it |
 | `stash_grid.py` | | finds the grid and one box per item in a picture of a stash tab; needs numpy and Pillow |
 | `stash_tab.py` | | a stash tab as data: its items with prices, what left it, and what is said about an item |

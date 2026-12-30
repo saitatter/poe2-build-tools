@@ -43,6 +43,7 @@ from PyQt6.QtWidgets import QTabBar, QPushButton
 
 from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, upkeep, window as w
 from poe2.app.expedition import ExpeditionPage
+from poe2.items.expedition_follow import Follow as map_marks_follow
 from poe2.core import program
 
 app = w.make_app()
@@ -660,6 +661,66 @@ with tempfile.TemporaryDirectory() as folder:
     check("a plan without a detonator says what is missing", "Shift+click" in planner.status)
     click(300, 200, held=Qt.KeyboardModifier.ShiftModifier)
     check("marking the detonator starts the plan by itself", planner.status.startswith("Planning") and until(done, 30) and planner.chain and not problems)
+
+    # the plan over the map in the game
+    from poe2.app import map_marks
+    shift, looks = [(40, -30)], [0]
+    rng = __import__("numpy").random.RandomState(3)
+    ground = Image.fromarray(rng.randint(0, 90, (1440, 2560, 3), "uint8"))
+    signs = [Image.fromarray(rng.randint(0, 255, (21, 21, 3), "uint8")) for _ in range(9)]
+    spots = [(900 + 90 * (n % 3) + 7 * n, 500 + 80 * (n // 3)) for n in range(9)]
+
+    def game_screen(moved, shown=True):
+        looks[0] += 1
+        out = ground.copy()
+        for sign, (x, y) in zip(signs, spots if shown else []):
+            out.paste(sign, (x - 10 + moved[0], y - 10 + moved[1]))
+        return out
+    showing = [True]
+    overlay.game, overlay.leave_out = lambda: (0, 0, 2560, 1440), lambda window: True
+    overlay.picture = lambda box: game_screen(shift[0], showing[0])
+    planner.show_map(game_screen((0, 0)), Marks([("currency", x, y) for x, y in spots], (900, 480)), os.path.join(folder, "over"))
+    planner.start()
+    until(done, 30)
+    real_marks = map_marks.MapMarks
+    planner.over = real_marks()
+    planner.over.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    planner.show_on_game()
+    over = planner.over
+    check("the plan is drawn over the game where the map is now", until(lambda: over.isVisible() and over.drawn and over.drawn[1] == (40, -30)) and len(over.places) == len(planner.chain) + 1)
+    shift[0] = (52, -21)
+    check("and follows the map", until(lambda: over.drawn[1] == (52, -21)))
+    at = over.on_game((1000, 500))
+    check("at the right place of the window", abs(at.x() * over.devicePixelRatioF() - 1052) < 1 and abs(at.y() * over.devicePixelRatioF() - 479) < 1 and not over.grab().isNull() and not problems)
+    flags = over.windowFlags()
+    check("clicks go through to the game", bool(flags & Qt.WindowType.WindowTransparentForInput) and bool(flags & Qt.WindowType.WindowDoesNotAcceptFocus))
+    showing[0] = False
+    check("without the map nothing is drawn", until(lambda: not over.isVisible()) and "not on the screen" in planner.status)
+    showing[0], shift[0] = True, (-300, 200)
+    check("a map that moved far is found again", until(lambda: over.isVisible() and over.drawn[1] == (-300, 200), 15))
+    planner.mark(1, 1, 30, False, False)
+    check("a plan that no longer fits the marks is not drawn", until(lambda: not over.isVisible()) and planner.over_on)
+    planner.start()
+    check("the new one is", until(lambda: over.isVisible(), 30))
+    showing[0] = False
+    until(lambda: not over.isVisible())
+    planner.tell_over("Reading")
+    check("what is going on is said over the game, also without the map", until(lambda: over.isVisible() and over.drawn[1] is None) and not over.grab().isNull() and not problems)
+    planner.show_on_game()
+    seen = looks[0]
+    time.sleep(0.6)
+    check("the same button ends it, and no more pictures are taken", not over.isVisible() and not planner.over_on and looks[0] <= seen + 1)
+    read = map_marks.e.read
+    map_marks.e.read = lambda frame: [("currency", x, y, 1.0) for x, y in spots] + [("detonator", 900, 480, 1.0)]
+    late = map_marks.Watch(None, True)
+    late.look()
+    check("a map without a plan is sent to be planned, once", late.news.get_nowait()[0] == "new" and (setattr(late, "searched", 0), late.look(), late.news.empty())[2])
+    kept_plan = map_marks.Watch(map_marks_follow(game_screen((0, 0)), spots), False, False)
+    showing[0], kept_plan.missing = False, time.time() - 100
+    kept_plan.look()
+    check("a plan with marks made by hand is never replaced by itself", kept_plan.news.empty())
+    map_marks.e.read = read
+    overlay.game = lambda: None
 
     # one window, and how it was left
     name = "poe2-tools-test-%d" % os.getpid()
