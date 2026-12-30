@@ -12,7 +12,7 @@ agent and sends nothing to the game. What it shows and starts is in [items](../i
 | `stash_strip.py` | the row of tabs |
 | `stash_list.py` | the items as a list that can be sorted |
 | `stash_work.py` | what it runs: collecting, importing, pricing, planning, and how far that is |
-| `overlay.py` | short words beside the mouse, over the game, and the key that turns price checking on |
+| `overlay.py` | which window is in front and whether a mouse button is down, asked while the price panel is open |
 | `price_panel.py` | the panel over the game: tiers, which modifiers to search by, the price of the copied item |
 | `stash_menu.py` | the right click menu |
 | `stash_shown.py` | the words of the card, the legend, what can be done with an item |
