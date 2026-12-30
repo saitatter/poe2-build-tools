@@ -2,8 +2,9 @@
 
 Usage: python -m poe2.items.remnants picture.png
        python -m poe2.items.remnants --serve      a picture for each path on stdin; what the app keeps running
+       python -m poe2.items.remnants --gems "Skill Level 20: Repulsion" ...     what such gems are listed for
 The words are read by the text recognition of Windows, on this computer. The prices are those of poe.ninja, which are kept for an
-hour, so the trade site is not asked. Nothing is sent to the game.
+hour; only for skill and support gems, which it does not have, the trade site is asked, once for each. Nothing is sent to the game.
 """
 import argparse, base64, difflib, json, os, re, subprocess, sys, tempfile, threading
 
@@ -11,7 +12,9 @@ from PIL import Image
 
 from poe2.core import cli
 from poe2.items.triage import PROGRESS
+from poe2.trade.market import Market, MarketError, RateLimited, asking
 from poe2.trade.rates import Rates
+from poe2.trade.site import TRADE
 
 LEFT = 0.55       # the list lies in this part of the screen, as a share of its height
 SAME_EDGE = 0.012  # the choices end at the same place on the right, give or take this share of the height
@@ -138,6 +141,46 @@ def known_price(name, values):
     return re.sub(r"(?<![\w'])(?!of\b|the\b|to\b)[a-z]", lambda first: first.group().upper(), key), values[key], values[key]
 
 
+def gem_of(name):
+    """(name of the gem, its level or None) of a choice such as "Skill Level 20: Repulsion" or "Support: Concussive Runes", else None."""
+    found = re.match(r"(?i)\W*(?:skill|support)(?:\s+level\s+(\d+))?\s*:\s*(.+)", name)
+    return found and (found.group(2).strip(), int(found.group(1)) if found.group(1) else None)
+
+
+def gem_price(market, name):
+    """What the cheapest listings of this gem ask, in exalted, or None. name: a choice as gem_of() knows it."""
+    wanted, level = gem_of(name)
+    names = market.cached("gem names", 168, lambda: [e["type"] for g in market.get(TRADE + "/data/items", policy="data")["result"]
+                                                     if g["label"] == "Gems" for e in g["entries"]])
+    kind = next((n for n in names if letters(n) == letters(wanted)), None)  # the site minds the capitals
+    if not kind:
+        return None
+
+    def ask():
+        query = {"status": {"option": "securable"}, "type": kind, "stats": [{"type": "and", "filters": []}]}
+        if level:
+            query["filters"] = {"misc_filters": {"filters": {"gem_level": {"min": level, "max": level}}}}
+        result = market.search(query)
+        values = market.prices(result)
+        total = result.get("total", len(values))
+        return {"matches": total, "typical": asking(values, total) if values else None, "how": "gems of this name"}
+    return market.remember("gem %s %s" % (kind, level), ask)["typical"]
+
+
+def price_gems(names, market=None):
+    """Says each price as it is known."""
+    market = market or Market()
+    for name in names:
+        try:
+            said = {"phase": "gem", "name": name, "value": gem_price(market, name)}
+        except RateLimited as error:  # nothing more is sent; the app asks again after the wait
+            print(PROGRESS + json.dumps({"phase": "limit", "wait": error.wait}), flush=True)
+            return
+        except MarketError:
+            said = {"phase": "gem", "name": name, "value": None}
+        print(PROGRESS + json.dumps(said), flush=True)
+
+
 def choices(lines, values, high):
     """The choices from the top down: [{"name", "count", "low", "high"}], the prices for all of a stack, None when not known.
     lines: read_lines(); high: height of the picture. The list is told from all other words by its right edge."""
@@ -210,7 +253,10 @@ def main():
     options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     options.add_argument("picture", nargs="?")
     options.add_argument("--serve", action="store_true")
+    options.add_argument("--gems", nargs="+")
     args = options.parse_args()
+    if args.gems:
+        return cli.run(lambda: price_gems(args.gems) or "")
     if args.serve:
         return serve()
     if not args.picture:

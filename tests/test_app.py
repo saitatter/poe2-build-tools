@@ -433,6 +433,15 @@ for line in sys.stdin:
     check("that is drawn", any(drawn.pixelColor(x, y).name() == "#d8bd84" for x in range(drawn.width()) for y in range(drawn.height())))
     list_panel.show_nothing("no list")
     check("without a list the panel says so and stays", list_panel.isVisible() and "no list" in list_panel.table.text() and not list_panel.turn.isActive())
+    acting('import json; print("PROGRESS " + json.dumps({"phase": "gem", "name": "Skill: Repulsion", "value": 7.0}), flush=True)')
+    work.gems, work.gem_job = {}, None
+    work.show_list([row("Skill: Repulsion", 1, None, None)], {}, False, anew=True)
+    check("a gem has a spinner while its price is asked for", work.gem_job and "<img" in list_panel.table.text() and "--gems" in commands[-1])
+
+    def gathered():
+        work.follow_gems()
+        return not work.gem_job
+    check("and then its price", until(gathered) and list_panel.rows[0]["low"] == 7.0 and "no price" not in list_panel.table.text() and not list_panel.turn.isActive())
     from poe2.app.price_panel import Slide, scrolled_by
     named = lambda *names: [row(name, 1, 1.0, 1.0) for name in names]
     check("a scrolled list is told from another one", (scrolled_by(named("a", "b", "c", "d"), named("c", "d", "e", "f")), scrolled_by(named("c", "d", "e"), named("b", "c", "d")),

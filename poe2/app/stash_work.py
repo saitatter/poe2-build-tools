@@ -45,6 +45,9 @@ class Work:
         self.pictures = set()  # those the reader has not answered yet
         self.waiting = False  # whether the panel of the choices is open with nothing in it yet
         self.follows, self.seen, self.looked, self.missed = False, None, 0.0, 0  # the list on the screen, while its choices are shown
+        self.listing = [], {}, False  # the last list as it was read: rows, rates, whether newer prices come
+        self.gems, self.gem_job, self.gem_wait = {}, None, 0.0  # choice -> its price on the trade site; the program that asks; not before
+        self.gems_asked = []
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -90,6 +93,7 @@ class Work:
         if not (self.hand or self.checking):
             return self.ears.stop()
         self.follow_reading()
+        self.follow_gems()
         if self.single:  # sooner than the page does it
             self.follow_single()
         if self.checking:
@@ -202,6 +206,44 @@ class Work:
         with contextlib.suppress(OSError):
             os.remove(path)
 
+    def show_list(self, rows, rates, more, anew=False):
+        """Shows a list with what is known of its gems, and asks for those that are not priced yet."""
+        self.listing = rows, rates, more
+        shown, missing = [], []
+        for row in rows:
+            if row["low"] is None and remnants.gem_of(row["name"]):
+                if row["name"] in self.gems:
+                    row = dict(row, low=self.gems[row["name"]], high=self.gems[row["name"]])
+                elif time.time() >= self.gem_wait:
+                    row = dict(row, gathering=True)
+                    missing.append(row["name"])
+            shown.append(row)
+        if anew or shown != self.choices.rows:
+            self.choices.show_choices(shown, rates, more)
+        if missing and not self.gem_job:
+            self.upkeep.give_way()
+            self.gems_asked = missing
+            self.gem_job = stash_jobs.Job("gems", stash_jobs.gems_command(missing))
+
+    def follow_gems(self):
+        job = self.gem_job
+        if not job:
+            return
+        news = False
+        for event in job.events():
+            if event["phase"] == "gem":
+                self.gems[event["name"]], news = event["value"], True
+            elif event["phase"] == "limit":
+                self.gem_wait, news = time.time() + event["wait"], True
+                self.say("waiting %s for the trade site limit" % stash_jobs.clock(event["wait"]))
+        if job.over:
+            self.gem_job, news = None, True
+            if job.failed:
+                self.gems.update({name: self.gems.get(name) for name in self.gems_asked})
+                self.say("the gems were not priced: " + job.last_line())
+        if news and self.choices.isVisible():
+            self.show_list(*self.listing)
+
     def note_alt_e(self, what):
         """Keeps what the last presses of Alt+E led to, to find out why one showed nothing. No text of the screen or of an item."""
         with contextlib.suppress(store.StoreError, OSError):
@@ -226,8 +268,7 @@ class Work:
             if self.follows:  # the list again, after it moved
                 if event.get("rows"):
                     self.missed = 0
-                    if event["rows"] != self.choices.rows:
-                        self.choices.show_choices(event["rows"], event["rates"], bool(event.get("more")))
+                    self.show_list(event["rows"], event["rates"], bool(event.get("more")))
                 elif self.missed:  # twice without a list: the game has closed it
                     self.follows = False
                     self.choices.hide()
@@ -243,7 +284,7 @@ class Work:
             elif event["rows"]:
                 self.listed = self.follows = True
                 self.panel.hide()
-                self.choices.show_choices(event["rows"], event["rates"], bool(event.get("more")))
+                self.show_list(event["rows"], event["rates"], bool(event.get("more")), anew=True)
                 self.say("%d choices of a remnant priced" % len(event["rows"]))
                 continue
             else:
@@ -598,6 +639,8 @@ class Work:
         self.choices.hide()
         if self.reader:
             self.reader.stop()
+        if self.gem_job:
+            self.gem_job.stop()
         for path in list(self.pictures):
             self.forget(path)
         if self.hand:

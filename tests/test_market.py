@@ -285,6 +285,14 @@ with tempfile.TemporaryDirectory() as folder:
     check("the listings near a price are kept whole, the others not", [r["worth"] for r in store.entries(worth.whole_file(), "test|").values()] == [9.0, 11.0])
     worth.LISTINGS = kept_whole
 from poe2.trade import rates
+check("a skill or support of a remnant is a gem with a name and maybe a level", [remnants.gem_of(n) for n in ("skill Level 20: Fragments Of The Past", "Support: Concussive Runes", "Verisium Pile")]
+      == [("Fragments Of The Past", 20), ("Concussive Runes", None), None])
+asked_gems = []
+shop = type("S", (), {"cached": lambda self, *a: ["Fragments of the Past"], "remember": lambda self, key, load: load(),
+                      "search": lambda self, query: asked_gems.append(query) or {"total": 50}, "prices": lambda self, result: [7.0, 8.0, 8.0, 8.0, 9.0]})()
+check("it is priced by the cheapest listings of that name and level, as the site writes it", remnants.gem_price(shop, "Skill Level 20: Fragments Of The Past") == market.asking([7.0, 8.0, 8.0, 8.0, 9.0], 50)
+      and asked_gems[0]["type"] == "Fragments of the Past" and asked_gems[0]["filters"]["misc_filters"]["filters"]["gem_level"] == {"min": 20, "max": 20}
+      and remnants.gem_price(shop, "Skill: Nothing Like It") is None)
 check("the alloys a remnant offers are among the prices read", "Verisium" in rates.NINJA_TYPES)
 have = {"gemcutter's prism": 5.0, "gemcutters-prism": 5.0, "glassblower's bauble": 3.0, "lesser jeweller's orb": 0.05, "greater jeweller's orb": 9.0, "orb of transmutation": 0.3,
         "uncut spirit gem (level 17)": 12.0, "uncut spirit gem (level 18)": 11.0, "uncut spirit gem (level 19)": 70.0, "uncut spirit gem (level 20)": 900.0}

@@ -94,7 +94,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 |---|---|
 | Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
 | Price this tab, Price all tabs, Stop | asks the trade site item by item; what was priced is kept |
-| Alt+E in the game, with the list of a remnant open | shows what each choice is worth (poe.ninja), beside the list. Works while Price on Alt+E is on; the list is read from the screen by Windows on your computer and followed while you scroll it, and no picture is kept |
+| Alt+E in the game, with the list of a remnant open | shows what each choice is worth (poe.ninja; gems from the trade site), beside the list. Works while Price on Alt+E is on; the list is read from the screen by Windows on your computer and followed while you scroll it, and no picture is kept |
 | Import public tabs | reads your public tabs from the trade site: places and listed prices, nothing to copy. While the app is open it does this every two hours on its own and prices what is new, when nothing was searched for ten minutes (Settings: Keep the public tabs up to date) |
 | Price on Alt+E | on from the start: Alt+E in the game prices the item under the mouse, also one that is in no tab; a panel over the game (Windowed Fullscreen) shows tiers and price, and lets you choose the modifiers to search by |
 | Open, Compare by | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |

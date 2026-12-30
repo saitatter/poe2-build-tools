@@ -636,14 +636,15 @@ class ChoicesPanel(OverGame):
 
     def price(self, row):
         if row["low"] is None:
-            return spinner() if self.loading else "<span style='color:%s'>no price</span>" % DIM
+            return spinner() if self.loading or row.get("gathering") else "<span style='color:%s'>no price</span>" % DIM
         said = "%.2f ex" % row["low"] if row["high"] < 0.1 else money(row["low"], self.rates, True) if row["low"] == row["high"] else between(row["low"], row["high"], row["low"], self.rates)
         return self.orbs(said, 15) + (" each" if row["count"] is None else "") + (" " + spinner(12) if self.loading else "")
 
     def fill(self):
-        if self.loading and not self.turn.isActive():
+        turning = self.loading or any(row.get("gathering") for row in self.rows)
+        if turning and not self.turn.isActive():
             self.turn.start(TURN)
-        elif not self.loading:
+        elif not turning:
             self.turn.stop()
         if self.loading and not self.rows:  # nothing is read yet
             self.table.setText("<p align='center'>%s</p>" % spinner(28))
