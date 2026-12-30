@@ -15,7 +15,7 @@ CONFIG = os.path.join(config.ROOT, "config.json")
 BOARD = os.path.join(config.ROOT, "data", "stash_job")
 SILENT = 20  # seconds without a sign after which the program behind the board is taken for dead
 OPTIONS = os.path.join(config.ROOT, "data", "window")
-DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True, "check_version": True, "auto_import": True}
+DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True, "check_version": True, "auto_import": True, "price_key": "Alt+E"}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
 SLOWEST = 90.0  # and at most: a long wait at the start would otherwise make the estimate far too high
 
@@ -29,6 +29,30 @@ def remember(**kept):
     """How the window was left: its place, tab and view, beside the options."""
     with store.transaction(OPTIONS):
         store.save(OPTIONS, dict(store.load(OPTIONS), **kept))
+
+
+def hotkey(text):
+    """(its name, the Windows codes of its keys) of a price check key such as "Alt+E" or "F5". C is never one: the app sends the game
+    Ctrl+C itself, which would count as another press of it."""
+    codes = {"Ctrl": 0x11, "Alt": 0x12, "Shift": 0x10}
+    *held, key = [part.strip().capitalize() for part in text.split("+")]
+    if len(key) == 1 and key in ")!@#$%^&*(":  # how Qt names a digit pressed with Shift
+        key, held = str(")!@#$%^&*(".index(key)), held + ["Shift"] * ("Shift" not in held)
+    function = key[:1] == "F" and key[1:] in [str(n) for n in range(1, 13)]
+    letter = len(key) == 1 and key.isascii() and key.isalnum() and key != "C"
+    if (not (function or letter) or any(part not in codes for part in held) or len(set(held)) != len(held)
+            or letter and not held or key == "F4" and "Alt" in held):
+        raise ValueError("price check key: use Ctrl, Alt or Shift with a letter or digit other than C, or F1 to F12, not \"%s\"" % text)
+    held = [name for name in codes if name in held]
+    return "+".join(held + [key]), [codes[name] for name in held] + [0x70 + int(key[1:]) - 1 if function else ord(key)]
+
+
+def price_key():
+    """hotkey() of the chosen key; of the usual one when what is kept cannot be used."""
+    try:
+        return hotkey(str(options()["price_key"]))
+    except ValueError:
+        return hotkey(DEFAULTS["price_key"])
 
 
 def settings():
@@ -63,7 +87,7 @@ def save_settings(changed, chosen):
                 raise ValueError("there is no Path of Building in " + value)
         values[key] = value
     for key, value in chosen.items():
-        kept[key] = number(key, value) if key in ("max_cost", "min_sell") else bool(value)
+        kept[key] = number(key, value) if key in ("max_cost", "min_sell") else hotkey(value)[0] if key == "price_key" else bool(value)
     config.write(CONFIG, values)
     remember(**kept)
 

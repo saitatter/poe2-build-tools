@@ -1,11 +1,12 @@
-"""What the price check asks of Windows: which window is in front, whether a mouse button is down, whether Alt+E was pressed, and how the
-game looks at that moment. And the only thing any tool here sends to the game: one Ctrl+C for one Alt+E of the user (copy).
+"""What the price check asks of Windows: which window is in front, whether a mouse button is down, whether the price check key was pressed, and how the
+game looks at that moment. And the only thing any tool here sends to the game: one Ctrl+C for one press of the price check key (copy).
 
 Everything else is only asked; clicks and keys go where they always go.
 """
 import os, time
 
 GAME = "Path of Exile 2"  # the title of its window
+KEYS = [0x12, 0x45]  # the price check key, Alt+E unless the user chose another (stash_jobs.hotkey)
 
 
 def front():
@@ -30,24 +31,24 @@ def pressed():
 
 
 def key_pressed():
-    """Whether Alt+E is down, or was since this was last asked."""
+    """Whether the price check key is down, or was since this was last asked."""
     if os.name != "nt":
         return False
     import ctypes
-    return all([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in (0x12, 0x45)])
+    return all([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in KEYS])
 
 
 def key_held():
-    """Whether Alt or E is still down."""
+    """Whether one of its keys is still down."""
     if os.name != "nt":
         return False
     import ctypes
-    return any([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in (0x12, 0x45)])
+    return any([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in KEYS])
 
 
 def copy():
     """Asks the game for the text of the item under the mouse: one Ctrl+C, only while the game is in front. Nothing in the game changes by it.
-    The user allowed this one key on 2026-12-30, once for each Alt+E. Call it for nothing else and never repeat it."""
+    The user allowed this one key on 2026-12-30, once for each press of the price check key. Call it for nothing else and never repeat it."""
     if os.name != "nt" or not game():
         return False
     import ctypes

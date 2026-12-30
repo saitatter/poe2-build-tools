@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- The price check key can be changed in the Settings; Alt+E stays the usual one.
 - The price to ask is a whole number of the largest orb that comes close to the value, so 2.7 divine is asked in chaos and not as a decimal.
 - Price check over the game: with **Price on Alt+E**, which is on from the start, Alt+E in the game opens a panel that shows the item under the mouse as the game draws it, its price and the cheapest listings with the icons of the orbs, the details under the mouse; click a heading to sort the listings, click modifiers to search by them, set lowest rolls, search again or open the trade site. A click beside the panel or another window in front closes it, so it is never over the app itself, and the app stays as it was. It can be dragged. The same item asked again shows the last answer without a new search.
 

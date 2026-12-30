@@ -2,8 +2,8 @@
 import os, subprocess, time
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QKeySequenceEdit, QLineEdit, QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget
 
 from poe2.app import dialogs
 from poe2.app.look import BAD, EDGE, GOLD, GOOD, button, card, label, with_orbs
@@ -226,6 +226,7 @@ SETTINGS = (
                ("pob_dir", "Folder of Path of Building", "Leave it empty for the usual one. It is used from the next start of the app."))),
     ("UPGRADES", (("budgets", "Budgets", "In exalted, separated by commas: the best upgrade is shown for each."),
                   ("ehp_weight", "Weight of survival", "0.5 means that 2% more effective life counts as 1% more damage."))),
+    ("PRICE CHECK", (("price_key", "Price check key", "Click the field and press the keys: Ctrl, Alt or Shift with a letter or digit other than C, or F1 to F12. Pick one the game does not use."),)),
     ("PRICING", (("min_sell", "Worth listing from", "In exalted. Cheaper items are called little value."),
                  ("max_cost", "Most to spend on crafting", "In exalted, for one item before selling it."),
                  ("craft", "Check whether crafting first pays", "While pricing, also looks for a cheap improvement that makes an item sell for more. Slower."),
@@ -263,7 +264,9 @@ class Settings:
                 text.setSpacing(0)
                 text.addWidget(label(name))
                 text.addWidget(label(about, "quiet", wrap=True))
-                field = QCheckBox() if key in SWITCHES else QComboBox() if key == "build" else QLineEdit()
+                field = QCheckBox() if key in SWITCHES else QComboBox() if key == "build" else QKeySequenceEdit() if key == "price_key" else QLineEdit()
+                if key == "price_key":
+                    field.setMaximumSequenceLength(1)
                 if key == "build":
                     field.setEditable(True)
                 if key not in SWITCHES:
@@ -310,7 +313,9 @@ class Settings:
                 field.setChecked(bool(value))
                 continue
             text = ", ".join(map(str, value)) if isinstance(value, list) else "%g" % value if isinstance(value, float) else str(value)
-            if key == "build":
+            if key == "price_key":
+                field.setKeySequence(QKeySequence(stash_jobs.price_key()[0]))
+            elif key == "build":
                 field.clear()
                 field.addItems(names)
                 field.setCurrentText(text)
@@ -322,7 +327,7 @@ class Settings:
         self.said.setText("")
 
     def save(self):
-        read = lambda field: field.isChecked() if isinstance(field, QCheckBox) else field.currentText() if isinstance(field, QComboBox) else field.text()
+        read = lambda field: field.isChecked() if isinstance(field, QCheckBox) else field.keySequence().toString(QKeySequence.SequenceFormat.PortableText) if isinstance(field, QKeySequenceEdit) else field.currentText() if isinstance(field, QComboBox) else field.text()
         given = {key: read(field) for key, field in self.fields.items()}
         chosen = {key: given.pop(key) for key in stash_jobs.DEFAULTS}
         try:
@@ -331,6 +336,7 @@ class Settings:
             self.said.setText(str(error))
             self.said.setStyleSheet("color: %s" % BAD)
             return
+        self.tabs.work.set_key()
         self.fill()
         self.said.setText("Saved.")
         self.said.setStyleSheet("color: %s" % GOOD)

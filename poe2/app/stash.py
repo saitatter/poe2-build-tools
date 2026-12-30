@@ -1,6 +1,6 @@
 """The stash page: a tab with the price on every item, and everything known about the one under the mouse.
 
-Nothing is sent to the game, but for the one Ctrl+C of a price check with Alt+E (overlay.py). Collecting a tab: you press PrintScreen once with the stash open (for the picture) and Ctrl+C on each
+Nothing is sent to the game, but for the one Ctrl+C of a price check (overlay.py). Collecting a tab: you press PrintScreen once with the stash open (for the picture) and Ctrl+C on each
 item; this only reads the clipboard and where the mouse is.
 Keys: Ctrl+F search (Enter: in all tabs), arrows the next item, Ctrl+Tab the next tab, Escape lets go of the search and the item.
 """
@@ -48,6 +48,7 @@ class StashPage(QWidget):
         self.dialog, self.menu = None, None
         self.work = Work(self)
         self.build()
+        self.work.set_key()
         self.fill_tabs()
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.watch)
@@ -72,7 +73,7 @@ class StashPage(QWidget):
                 ("collect", "Collect a tab", "collect", False, self.work.collect, "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item. Press the button again when done."),
                 ("price", "Price this tab", "price", True, self.work.price, "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop."),
                 ("all", "Price all tabs", "all", False, self.work.price_all, "Prices what has no price yet in every tab, the most promising items first. You can look through the tabs meanwhile."),
-                ("check", "Price on Alt+E", "copy", False, self.work.price_check, "While this is on, Alt+E in the game prices the item under the mouse and shows it over the game; with the list of a remnant open it shows what each choice is worth. For that the app sends the game one Ctrl+C for each Alt+E. It is on when the app starts."),
+                ("check", "Price check", "copy", False, self.work.price_check, ""),  # its words name the key: Work.set_key
                 ("stop", "Stop", "stop", False, self.work.stop, "Ends what runs now. Everything done so far is kept.")):
             self.actions[name] = button(text, glyph, help, command, main)
             row.addWidget(self.actions[name])

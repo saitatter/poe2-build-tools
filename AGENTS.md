@@ -25,10 +25,10 @@ The workflow is in [.claude/skills/poe2-build-trade/SKILL.md](.claude/skills/poe
 
 - Never buy, sell, list, whisper or travel for the user. Give links; the user buys.
 - No gameplay automation, and no input of any kind to the game: no mouse moves, clicks or key presses, also not on request.
-  One exception, allowed by the user on 2026-12-30: one Alt+E of the user in the game sends one Ctrl+C to copy the item under the mouse
+  One exception, allowed by the user on 2026-12-30: one Alt+E of the user in the game (or one press of the key they chose instead in the Settings, allowed on 2026-12-30) sends one Ctrl+C to copy the item under the mouse
   (`copy` in `poe2/app/overlay.py`), never repeated and never from a timer, a job or a tool. Programs
   may read what the user copied (one read per key press) and where the mouse is, and while the
-  price panel is open whether a mouse button is down (a click beside the panel closes it). When the user presses Alt+E in the game they may also take one picture of the game's window,
+  price panel is open whether a mouse button is down (a click beside the panel closes it). When the user presses that key in the game they may also take one picture of the game's window,
   while the prices of a remnant's
   choices are shown, pictures of the list to follow its scrolling (allowed by the user on 2026-12-30), and while the user has the Expedition
   marks switched on, pictures of it to see where the map is.

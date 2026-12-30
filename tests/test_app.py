@@ -38,7 +38,7 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
 
 from PyQt6.QtGui import QFont, QFontMetricsF
 from PyQt6.QtCore import QEvent, QPoint, QRect, QPointF, Qt
-from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtGui import QKeySequence, QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
 from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, upkeep, window as w
@@ -718,6 +718,24 @@ for line in sys.stdin:
     settings.fields["max_cost"].setText("many")
     settings.save()
     check("a wrong number is refused", "not a number" in settings.said.text() and jobs.options()["max_cost"] == 50 and not problems)
+
+    settings.fields["max_cost"].setText("50")
+    settings.fields["price_key"].setKeySequence(QKeySequence("Ctrl+D"))
+    settings.save()
+    check("another price check key can be chosen", jobs.options()["price_key"] == "Ctrl+D" and [0x11, ord("D")] == overlay.KEYS and page.actions["check"].text().endswith("Ctrl+D"))
+    settings.fields["price_key"].setKeySequence(QKeySequence("Ctrl+C"))
+    settings.save()
+    check("but not the one the app sends itself", "price check key" in settings.said.text() and jobs.options()["price_key"] == "Ctrl+D" and [0x11, ord("D")] == overlay.KEYS)
+    refused = 0
+    for text in ("", "E", "Shift", "Alt+C", "Meta+E", "Alt+F4", "F13", "Ctrl+Ctrl+D"):
+        try:
+            jobs.hotkey(text)
+        except ValueError:
+            refused += 1
+    check("nor one that would fire while typing", refused == 8 and jobs.hotkey("F5") == ("F5", [0x74]) and jobs.hotkey("Shift+Alt+1") == ("Alt+Shift+1", [0x12, 0x10, 0x31])
+          and jobs.hotkey("Shift+E") == ("Shift+E", [0x10, 0x45]) and jobs.hotkey("Shift+!") == jobs.hotkey("!") == ("Shift+1", [0x10, 0x31]))
+    settings.fields["price_key"].setKeySequence(QKeySequence("Alt+E"))
+    settings.save()
 
     # the Expedition page
     made, window.expedition, started, was = window.expedition, None, w.STARTED, window.page

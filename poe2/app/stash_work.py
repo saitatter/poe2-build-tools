@@ -5,7 +5,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QInputDialog
 
 from poe2.app import dialogs, overlay
-from poe2.app.look import with_orbs
+from poe2.app.look import explain, with_orbs
 from poe2.app.price_panel import PricePanel
 from poe2.app.price_tags import PriceTags, moved, shrink, strip
 from poe2.app.upkeep import Upkeep
@@ -54,6 +54,15 @@ class Work:
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
         self.upkeep = Upkeep(self)
+
+    def set_key(self):
+        """Takes the price check key from the options, at the start and when the settings are saved."""
+        self.key, overlay.KEYS = stash_jobs.price_key()
+        self.held_down, self.wanted = False, None
+        explain(self.page.actions["check"], "Price on " + self.key,
+                "While this is on, %s in the game prices the item under the mouse and shows it over the game; with the list of a remnant open it shows "
+                "what each choice is worth. For that the app sends the game one Ctrl+C for each press. It is on when the app starts. The key can be changed in the Settings." % self.key)
+        self.controls()
 
     def say(self, text):
         self.message = text
@@ -468,7 +477,7 @@ class Work:
         self.page.actions["collect"].setEnabled(not runs)
         self.page.actions["collect"].setText("Done collecting" if self.hand else "Collect a tab")
         self.page.actions["check"].setEnabled(not self.hand)
-        self.page.actions["check"].setText("Stop price on Alt+E" if self.checking else "Price on Alt+E")
+        self.page.actions["check"].setText(("Stop price on " if self.checking else "Price on ") + self.key)
         self.page.actions["stop"].setEnabled(runs)
         done = total_ = 0
         if job:
@@ -645,7 +654,7 @@ class Work:
             self.watched = None
             self.panel.hide()
             self.choices.hide()
-        self.controls() if quiet else self.say("hover an item in the game and press Alt+E: its price is shown there" if self.checking else "price on Alt+E is off")
+        self.controls() if quiet else self.say("hover an item in the game and press %s: its price is shown there" % self.key if self.checking else "price on %s is off" % self.key)
 
     def close(self):
         self.ears.stop()
