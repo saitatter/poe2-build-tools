@@ -536,6 +536,30 @@ with tempfile.TemporaryDirectory() as folder:
         over(failed=True)
         care.due()
         check("a failed import is not tried again at once", len(started) == 5)
+        # closed in the middle, and opened again
+        def cut_off(**state):
+            del started[:]
+            care.taken_up, care.later = False, 0
+            jobs.store.save(jobs.BOARD, dict(jobs.last_board(), **dict(dict(running=False, beat=0), **state)))
+            page.work.outside = None
+            care.begin()
+            begun = list(started)
+            over()
+            return begun
+        with mock.patch.object(upkeep.stash_run, "new_items", lambda path, public=True: {"public 1": 2, "Rings": 1}):
+            check("without a job that was cut off nothing starts", cut_off() == [])
+            jobs.Board(upkeep.BY, "price", ["public 1", "gone"])
+            page.work.follow()
+            care.leave()
+            check("pricing goes on where the app was closed, only what has no price yet", cut_off() == [("price", ["public 1"], True)])
+            check("only once", cut_off() == [])
+            page.work.job, page.work.board = types.SimpleNamespace(kind="price"), jobs.Board("the stash window", "price", ["Rings"])
+            care.leave()
+            page.work.job = None
+            check("also what the user had started", cut_off() == [("price", ["Rings"], True)])
+            check("and what a crash cut off", cut_off(running=True, beat=clock["now"] - hour, by="Price all tabs", kind="price", steps=["Rings"]) == [("price", ["Rings"], True)])
+            check("but not after days", cut_off(running=True, beat=clock["now"] - 48 * hour, kind="price", steps=["Rings"]) == [])
+        care.clock.stop()
     beside.end(True, "stopped at Tab 1")
     page.work.outside = dict(beside.state)
     page.work.follow()

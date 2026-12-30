@@ -28,11 +28,11 @@ def to_price(base, names=()):
     return chosen
 
 
-def new_items(base):
-    """{public tab: how many of its items were never priced}. One whose search failed is not new."""
+def new_items(base, public=True):
+    """{tab: how many of its items were never priced}, of the public tabs or of all. One whose search failed is not new."""
     count = {}
     for name, (path, prices) in stash_jobs.tabs(base).items():
-        if name.startswith("public "):
+        if name.startswith("public ") or not public:
             count[name] = sum(i["state"] in ("waiting", "working") for i in stash_tab.load(path, prices or triage.DETAILS)[0])
     return {name: number for name, number in count.items() if number}
 
