@@ -97,24 +97,29 @@ assert(not err, err)
 runCallback("OnFrame")
 
 -- The Thaumic Draw lets the buffs of Archmage and Mana Tempest work on attacks too. PoB shows the line and leaves it out, so the
--- quiver looked bad: each damage modifier of these buffs gets a second copy for attacks, which counts only while the line is worn.
-for skill, stat in pairs({ Archmage = "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana",
-    ManaTempest = "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff" }) do
+-- quiver looked bad: each modifier of these buffs gets a second copy for attacks, which counts only while the line is worn. What Archmage adds
+-- to the mana cost comes with it, also for Bow Shot: its own cost is 0, which is still a cost.
+for _, buff in ipairs({ { "Archmage", "archmage_all_damage_%_to_gain_as_lightning_to_grant_to_non_channelling_spells_per_100_max_mana",
+      "archmage_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost" },
+    { "ManaTempest", "non_skill_base_all_damage_%_to_gain_as_lightning_with_spells_from_buff" } }) do
+  local skill = buff[1]
   local effect, name = data.skills[skill .. "Player"], skill == "ManaTempest" and "Mana Tempest" or skill
   local line, flag = "Benefits granted by " .. name .. " also apply to Attacks", skill .. "OnAttacks"
   local known = modLib.parseModCache[line]
   local set = effect and effect.statSets[1]
-  local map = set and set.statMap[stat]
-  if map and not (known and known[1]) then  -- a PoB that learns the line itself is left alone
-    local both = copyTable(map)
-    for _, old in ipairs(map) do
-      local extra = copyTable(old)
-      if extra.flags == ModFlag.Spell then extra.flags = ModFlag.Attack end
-      for _, tag in ipairs(extra) do if tag.skillType == SkillType.Spell then tag.skillType = SkillType.Attack end end
-      extra[#extra + 1] = { type = "Condition", var = flag }
-      both[#both + 1] = extra
+  if set and set.statMap[buff[2]] and not (known and known[1]) then  -- a PoB that learns the line itself is left alone
+    for n = 2, #buff do
+      local map = set.statMap[buff[n]]
+      local both = copyTable(map or {})
+      for _, old in ipairs(map or {}) do
+        local extra = copyTable(old)
+        if extra.flags == ModFlag.Spell then extra.flags = ModFlag.Attack end
+        for _, tag in ipairs(extra) do if tag.skillType == SkillType.Spell then tag.skillType = SkillType.Attack end end
+        extra[#extra + 1] = { type = "Condition", var = flag }
+        both[#both + 1] = extra
+      end
+      set.statMap[buff[n]] = both
     end
-    set.statMap[stat] = both
     modLib.parseModCache[line] = { { modLib.createMod("Condition:" .. flag, "FLAG", true, "") }, nil }
   end
 end

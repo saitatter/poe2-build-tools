@@ -77,7 +77,7 @@ check("the comparison has the damage of the other tools", abs(shot["dps"] - numb
 
 # supports
 text = supports.value(engine, plain, {"skill": "Bow Shot", "boss": "Pinnacle", "sockets": 5})
-check("no socket is offered on a skill that takes no jeweller's orb", "BEST 2 sockets" in text and "BEST 3" not in text and "Jeweller's Orbs do not work" in text)
+check("the sockets of a skill that takes no jeweller's orb are planned up to 5", "BEST 5 sockets" in text and "Jeweller's Orbs do not work" in text and "does not show empty ones" in text)
 check("0% of a support PoB does not calculate is explained", "NOT CALCULATED by PoB, at least in part: Spectral Volley :: Supports" in text)
 text = supports.value(engine, plain, {"skill": "Electrocuting Arrow"})
 check("a skill inside another one is found through its holder", text.startswith("Mirage Deadeye holds") and "Electrocuting Arrow (skill)" in text)
@@ -132,6 +132,8 @@ check("Mana Tempest of the quiver counts for an attack that costs mana", damage(
 check("but not for one that costs none", abs(damage(with_draw, "Bow Shot") - damage(no_lines, "Bow Shot")) < 0.01)
 rich = dict(with_draw, Amulet=GEAR["Amulet"] + "\n+200 to Spirit")
 check("Archmage counts too when there is Spirit for it", damage(rich, "Bow Shot") > 1.02 * damage(with_draw, "Bow Shot"))
+cost = lambda gear: next(r["mana"] for r in skills.read(engine.run("skills.lua", build(gear), boss("Lightning Arrow"))).values() if r["name"] == "Bow Shot")
+check("and then Bow Shot costs mana too, though its own cost is 0", cost(rich) > 20 and cost(with_draw) == 0)
 text = engine.run("stats.lua", build(with_draw), {})
 check("without Spirit it is left out, and stats says so", "Archmage of an item is left out" in text)
 check("the level that the attributes allow is shown", re.search(r"Mana Tempest of The Thaumic Draw works at level \d+, not 18", text) is not None)

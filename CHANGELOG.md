@@ -25,6 +25,8 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### Fixes
+- With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
+- `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.
 - Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
 - Orbs no longer wait for the currency exchange of the trade site, which gave no usable price and used up requests. What has no price there is said to have none instead of failing.
 - Tablets, charms, flasks, waystones and relics get a price: they are compared with others of the same base. A tab is also searched for tablets and charms.

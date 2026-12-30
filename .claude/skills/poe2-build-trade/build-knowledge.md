@@ -57,4 +57,7 @@ Source: https://maxroll.gg/poe2/build-guides/lightning-arrow-deadeye and the pla
   worth about +6% there, with the same limit.
 - Lightning Rod's quality (more bursts) counts as nothing in PoB: judge the text.
 - Bow Shot (from the bow) and Mirage Deadeye (ascendancy) take no Jeweller's Orb: "Item and Ascendancy Skill socket number only
-  increases with item or player level" (game message, 2026-12-27). Use the orb on a skill gem.
+  increases with item or player level" (game message, 2026-12-27). Use the orb on a skill gem. They can have up to 5 as well (the user in the game, 2026-12-30); the import shows
+  only filled ones.
+- The Thaumic Draw: with Archmage on, every attack costs mana too (6.3% of the maximum at level 18, before supports), also Bow Shot, and Mana
+  Tempest then works on Bow Shot. Archmage reserves 100 Spirit: say which buffs have to go for it.

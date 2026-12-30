@@ -21,11 +21,11 @@ end
 
 local active, current = group.gemList[1], {}
 for i = 2, #group.gemList do current[#current + 1] = group.gemList[i].gemData end
--- "Default Attack", "Item:..." or "Tree:...": the game refuses jeweller's orbs on these, their sockets grow with the level
+-- "Default Attack", "Item:..." or "Tree:...": the game refuses jeweller's orbs on these, their sockets grow with the level, up to 5. The
+-- import shows only the sockets that are filled
 local sockets = tonumber(ARGS.sockets) or 5
 if (group.source or "") ~= "" then
-  sockets = math.min(sockets, #current)
-  out("NOTE: " .. ARGS.skill .. " comes from an item or the ascendancy. Jeweller's Orbs do not work on it, so only its own sockets are planned.")
+  out("NOTE: " .. ARGS.skill .. " comes from an item or the ascendancy. Jeweller's Orbs do not work on it: its sockets, up to 5, come with the level of the item or character. The import does not show empty ones, so look in the game how many there are.")
 end
 local base = recalc()
 local cap = { math.floor(base.Str / 5), math.floor(base.Dex / 5), math.floor(base.Int / 5) }
