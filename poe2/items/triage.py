@@ -85,7 +85,11 @@ def promise(market, book, history, item, looks=None):
     from the rarity or from items that are a little like it."""
     if item["unidentified"]:
         return 0.0
-    guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)] if looks is None or urgency(item) == 0 else looks / estimates.PER_PRICE]
+    known = item.get("grade")
+    if known and looks is None and urgency(item):
+        guesses = [known["typical"]]  # better than a guess from the rarity: the first half of the searches then finds four fifths of the value
+    else:
+        guesses = [(20.0, 4.0, 1.0, 0.0)[urgency(item)] if looks is None or urgency(item) == 0 else looks / estimates.PER_PRICE]
     guesses.append(asked(market, item) or 0)  # the user thought about this price
     try:
         if item["rarity"] == "Unique":
@@ -93,13 +97,11 @@ def promise(market, book, history, item, looks=None):
         guesses.append(combos.promise(book, item))
     except MarketError:
         pass  # no exchange rate now
-    known = item.get("grade")
     if known:
-        guesses.append(known["typical"])
+        return max(guesses + [known["typical"]])
     if looks is not None:
         return max(guesses)
-    if not known:
-        guesses.append(history.like(item) or 0)
+    guesses.append(history.like(item) or 0)
     low = rolls.weak(item)
     return max(guesses) + 0.5 * sum(mod not in low for mod in item["mods"])
 
@@ -274,6 +276,8 @@ class Run:
             self.found = upgrades(engine, build_xml, items)
         self.book = combos.Book(market) if prices else None
         self.history = History(market) if prices else None
+        if prices:
+            market.skim = True
         self.weights = learned.model(market) if prices else None  # what modifiers are worth, learned from earlier prices
         for item in items:
             item["grade"] = learned.judge(self.weights, item)
@@ -296,6 +300,7 @@ class Run:
         hope = {n: promise(market, self.book, self.history, items[n], looks.get(n)) for n in self.needy}
         # said while an item waits for its search, never instead of one
         self.likely = {n for n, price in looks.items() if price < estimates.CHEAP and hope[n] < estimates.CHEAP / estimates.PER_PRICE}
+        self.likely |= {n for n in self.needy if n not in looks and items[n]["grade"] and hope[n] < CHEAP}
         self.asked = set(sorted(self.needy, key=lambda n: -hope[n])[:max_searched])
         # what needs no request first, then the items that matter most
         self.order = sorted(range(len(items)), key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
@@ -350,7 +355,8 @@ class Run:
                 self.write(n, {self.files[n], before or self.files[n]})
                 before = self.files[n]
                 self.progress({"phase": "pricing", "item": self.items[n]["title"], "done": count, "total": len(self.items),
-                               "searches": sum(1 for m in self.order[count:] if m in self.needy), "saved": len(self.known)})
+                               "searches": sum(1 for m in self.order[count:] if m in self.needy), "saved": len(self.known),
+                               "cheap": all(m in self.likely for m in self.order[count:] if m in self.needy)})
             self.one(n)
         if self.progress:
             self.progress({"phase": "done", "done": len(self.items), "total": len(self.items)})

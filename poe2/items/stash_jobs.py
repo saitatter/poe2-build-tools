@@ -394,7 +394,7 @@ class Progress:
         self.started = None            # when pricing began, and how many searches were open then
         self.first = self.left = 0
         self.done, self.total, self.item, self.until, self.phase = 0, 0, "", 0, "starting"
-        self.saved = 0
+        self.saved, self.cheap = 0, False
         self.began = now or time.time()
 
     def take(self, event, now=None):
@@ -408,6 +408,7 @@ class Progress:
         self.done, self.total = event.get("done", self.done), event.get("total", self.total)
         self.item = event.get("item", self.item)
         self.saved = event.get("saved", self.saved)
+        self.cheap = event.get("cheap", False)
         if "searches" in event:
             if self.started is None:
                 self.started, self.first = now, event["searches"]
@@ -429,6 +430,7 @@ class Progress:
         text = "%d of %d done" % (self.done, self.total)
         text += " | waiting for the trade site limit: %s" % clock(self.until - now) if self.until > now else " | now: %s" % self.item
         text += " | %d priced from history" % self.saved if self.saved else ""
+        text += " | the rest looks cheap, you can stop here" if self.cheap and self.left else ""
         return text + (" | about %s left" % clock(self.seconds_left(now)) if self.left else "")
 
 

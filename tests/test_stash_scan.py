@@ -359,6 +359,9 @@ finding = jobs.Progress(100)
 finding.take({"phase": "listing", "done": 40, "total": 277}, now=100)
 check("the searches before the reading have a count too", "finding your public items on the trade site: 40 of 277" in finding.words(100))
 check("so is one while the public tabs are read", reading.words(now=110) == "reading your public tabs on the trade site: 10 of 63 | waiting for the trade site limit: 0:50 | 0:10 so far")
+progress.take({"phase": "pricing", "done": 3, "total": 9, "searches": 4, "cheap": True}, now=99)
+check("the progress says when only cheap looking items are left", "you can stop here" in progress.words(now=99))
+progress.take({"phase": "limit", "wait": 120}, now=100)
 check("a wait for the trade site is counted down", "waiting for the trade site limit: 1:30" in progress.words(now=130))
 
 
@@ -469,6 +472,14 @@ said = "\n".join(text for _, text in shown.details(scored, {}))
 check("the value score is shown with its reasons", "91 of 100" in said and "to maximum life: x4" in said and "The searched price counts" in said)
 order = lambda grade: triage.promise(Stored(), types.SimpleNamespace(combos={}), history.History(Stored(), now=2000), dict(weak[0], grade=grade), None)
 check("what the weights call valuable is searched first", order({"typical": 500.0, "within": 2.0}) > order(None) + 100)
+check("a graded item goes by its grade, not by its rarity", order({"typical": 1.5, "within": 2.0}) == 1.5 < order({"typical": 3.0, "within": 2.0}) < order(None))
+book = sales.Ledger(Stored())
+book.rows = [{"id": "Twin", "state": "sold", "ended": 5000, "title": "x"}, {"id": "Twin", "state": "sold", "ended": 10, "title": "y"}]
+kept_prices, sales.estimated = sales.estimated, lambda league: {"Twin": (1000, 8.0)}
+check("a sale gets the estimate made before it, not one from after", book.remember_estimates() == 1 and book.rows[0]["guess"] == 8.0 and not book.rows[1].get("guess"))
+sales.estimated = kept_prices
+book.rows[0]["got"] = 4.0
+check("and is compared with what was paid", "1 with an estimate, half of them within x2.0" in book.accuracy() and "50%" in book.accuracy())
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
 # prices found for this item, or taken over from another one

@@ -77,7 +77,8 @@ def record(base, rates, answer, known=None, now=None):
         row.pop("auto", None)
         have.add(key)
         new.append(item["title"])
-    changed = tidy(base, ledger, there)
+    changed = tidy(base, ledger, there) or 0
+    changed += ledger.remember_estimates()
     entries = answer.get("result") or []
     # a sale that could not be read may be the very item
     back = [] if unknown else taken_back(base, ledger, now, min((moment(s["time"]) for s in entries), default=0) if len(entries) >= FULL else 0)

@@ -53,6 +53,22 @@ MORE = {"Tablet": "map.tablet", "Tablets": "map.tablet", "Waystones": "map.wayst
 SEARCHED = dict(CATEGORIES, **MORE)
 BASE = re.compile(r"[\w']+ (?:Tablet|Charm|Life Flask|Mana Flask|Relic)\b|Waystone \(Tier \d+\)")  # in the name of a magic one
 
+USES = re.compile(r"^(\d+) uses? remaining", re.M)
+FULL = 10  # uses of a new tablet
+MANY = 5000  # of 40 rare items with more matches than this, none was listed from more than 2 exalted
+
+
+def uses_left(item):
+    """The part of its uses that a tablet still has, 0 to 1, or None for what has none."""
+    left = USES.search(item["text"]) if item["class"].startswith("Tablet") else None
+    return min(1.0, int(left.group(1)) / FULL) if left else None
+
+
+def unused(item):
+    """Stat groups that ask for unused tablets. Of 97,000 listed ones 99.5% were unused: used ones have hardly anything to be compared
+    with, so their price is the part of an unused one's that is left (see summed)."""
+    return [] if uses_left(item) is None else [{"type": "and", "filters": [{"id": "pseudo.pseudo_number_of_uses_remaining", "value": {"min": FULL}}]}]
+
 
 def base_query(item):
     """The search for items of this kind, without modifiers; None for what the trade site has no kind for."""
@@ -69,6 +85,8 @@ def base_query(item):
 
 
 class Market(Rates):
+    skim = False  # for whole tabs: the listings of what has MANY matches are not downloaded, which saves every tenth request
+
     def __init__(self, league=config.LEAGUE):
         super().__init__(league)
         self._stats = self._sources = None
@@ -173,7 +191,7 @@ class Market(Rates):
     def remember(self, name, load):
         """The price kept under this name, or the one load() finds, which is kept for some hours."""
         key = self._key(name)
-        if self.remembers(name):
+        if self.remembers(name) and (self.skim or not (self.cache[key]["price"] or {}).get("skimmed")):
             return self.cache[key]["price"]
         price = load()
         if price:
@@ -198,13 +216,15 @@ class Market(Rates):
             # with many mods an exact match is rare, so start with the next step: fewer searches against the limit
             if len(steps[0][1][0]["filters"]) >= 5 and len(steps) > 1:
                 steps = steps[1:]
-            attempts = [(dict(query, stats=stats), how) for how, stats in steps]
+            attempts = [(dict(query, stats=stats + unused(item)), how) for how, stats in steps]
             if unknown:
                 attempts = [(q, "%s; %d not searchable" % (how, len(unknown))) for q, how in attempts]
         for query, how in attempts:
             result = self.search(query)
             if result.get("total", 0) >= 4 or (query, how) == attempts[-1]:
                 break
+        if self.skim and item["rarity"] != "Unique" and result.get("total", 0) > MANY:
+            return {"matches": result["total"], "how": how + "; so many that they were not read", "low": 1.0, "typical": 1.0, "skimmed": True}
         return self.summed(result, how, item)
 
     def summed(self, result, how, item):
@@ -213,6 +233,8 @@ class Market(Rates):
         values = self.prices(result, offers, item)
         if not values:
             return {"matches": 0, "how": how}
-        total = result.get("total", len(values))
+        total, part = result.get("total", len(values)), uses_left(item)
+        if part is not None and part < 1:
+            values, how = [value * part for value in values], "%s; unused ones, of which it has %.0f%% of the uses left" % (how, part * 100)
         return {"matches": total, "how": how, "offers": offers,
                 "low": values[min(1, len(values) - 1)], "typical": asking(values, total), "high": values[-1]}

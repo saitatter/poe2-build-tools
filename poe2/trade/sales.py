@@ -46,6 +46,12 @@ def rows_of(league):
     return store.entries(FILE, league + "|")
 
 
+def estimated(league):
+    """{identity of an item: (when it was last priced, exalted)} from every price check and tab, for what was sold or listed since."""
+    from poe2.trade import history
+    return {row["id"]: (row["time"], row["price"]["typical"]) for row in store.entries(history.FILE, league + "|").values() if history.sound(row)}
+
+
 class Ledger:
     def __init__(self, market):
         self.market = market
@@ -67,7 +73,7 @@ class Ledger:
 
     def record(self, items, now=None):
         """Items from items.parse; item["worth"] is what similar ones are listed for. Returns how many have a price note."""
-        now, seen = now or time.time(), 0
+        now, seen, before = now or time.time(), 0, estimated(self.market.league)
         for item in items:
             asked = in_exalted(self.market, item["note"])
             if asked is None:
@@ -80,7 +86,7 @@ class Ledger:
             if row is None:
                 row = row_of(item, now)
                 self.rows.append(row)
-            row.update(asked=asked, seen=now, guess=row["guess"] or item.get("worth"))
+            row.update(asked=asked, seen=now, guess=row["guess"] or item.get("worth") or before.get(name, (0, None))[1])
         if seen:
             self.save()
         return seen
@@ -149,6 +155,23 @@ class Ledger:
                 "%.0f" % ((row.get("ended", time.time()) - row["since"]) / 86400), "; ".join(row.get("mods", [])))))
         return "\n".join(lines)
 
+    def remember_estimates(self):
+        """Sales without an estimate get the one that was made before they sold, if there was one."""
+        before, found = estimated(self.market.league), 0
+        for row in self.rows:
+            when, price = before.get(row["id"], (0, None))
+            if row["state"] == "sold" and not row.get("guess") and price and when <= row["ended"]:
+                row["guess"], found = price, found + 1
+        return found
+
+    def accuracy(self):
+        """How the estimates did against what was really paid, in one line."""
+        shares = self.shares()
+        if not shares:
+            return "Estimates against sales: no sale had an estimate yet. Price an item before you list it."
+        off = statistics.median(max(share, 1 / share) for share in shares if share)
+        return "Estimates against sales: %d with an estimate, half of them within x%.1f, the middle one brought %.0f%% of it." % (len(shares), off, 100 * statistics.median(shares))
+
     def shares(self):
         """What each of the newest sales brought, as a share of what similar items were listed for."""
         sold = sorted((r for r in self.rows if r["state"] == "sold" and r.get("guess")), key=lambda r: r["ended"])
@@ -172,6 +195,7 @@ class Ledger:
         lines.append("Sold (%d, ~%.0f ex):" % (len(sold), sum(r["got"] for r in sold)))
         lines += ["  %s: ~%.0f ex after %s" % (r["title"], r["got"], days(r)) for r in sold[-10:]]
         withdrawn = sum(r["state"] == "withdrawn" for r in self.rows)
+        lines.append(self.accuracy())
         return "\n".join(lines + (["Withdrawn unsold: %d" % withdrawn] if withdrawn else []) + [
             "sell_plan counts %.0f%% of an asking price as income (%s)." % (self.share()[0] * 100, self.share()[1])])
 

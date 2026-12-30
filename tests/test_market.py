@@ -214,5 +214,21 @@ other.search, other.prices, other.filters = lambda query: asked.update(sent=quer
 check("without a modifier that can be searched the base alone gives a price", other._estimate(tablet)["typical"] == 4.0 and "same base" in other._estimate(tablet)["how"]
       and other._estimate(dict(tablet, **{"class": "Rings"})) is None)
 
+# how many uses a tablet has left, and searches that are not read
+used = dict(tablet, text="Item Class: Tablet\n--------\n3 uses remaining (implicit)\n--------\n18% increased")
+found = other._estimate(used)
+check("a used tablet is searched among unused ones", asked["sent"]["stats"][-1]["filters"][0] == {"id": "pseudo.pseudo_number_of_uses_remaining", "value": {"min": 10}})
+check("and gets the part of their price that it has uses left", abs(found["typical"] - 1.2) < 1e-9 and "30% of the uses" in found["how"])
+check("an unused one gets the whole price, and other items know no uses", other._estimate(dict(used, text="10 uses remaining"))["typical"] == 4.0
+      and market.unused(dict(used, **{"class": "Rings"})) == [] and market.unused(tablet) == [])
+read, ring = [], dict(tablet, mods=["+30 to maximum Life"], text="many", **{"class": "Rings"})
+other.filters = lambda item: ([("explicit.life", 30.0)] if item["mods"] else [], [])
+other.search, other.prices = lambda query: {"total": 9000}, lambda result, offers=None, item=None: read.append(1) or [1.0, 1.0]
+other.skim = True
+skimmed = other.gear(ring)
+check("of very many matches the listings are not downloaded for a tab", skimmed["typical"] == 1.0 and skimmed["matches"] == 9000 and not read and other.gear(ring) == skimmed)
+other.skim = False
+check("but they are when the item is asked for by hand", other.gear(ring)["matches"] == 9000 and read == [1])
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

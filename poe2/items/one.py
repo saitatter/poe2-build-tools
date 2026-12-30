@@ -12,7 +12,7 @@ from poe2.items.items import bare, parse
 from poe2.trade import rolls, worth as learned
 from poe2.trade.history import History
 from poe2.trade.listings import query_link
-from poe2.trade.market import SEARCHED, Market, MarketError, RateLimited, base_query
+from poe2.trade.market import SEARCHED, Market, MarketError, RateLimited, base_query, unused
 
 SHARE = 0.8  # a similar item may roll this much lower
 
@@ -40,7 +40,7 @@ def query(market, item, chosen=None):
             bound = {} if value is None else {"min": value} if (rolled or 0) >= 0 else {"max": value}
             filters.append({"id": stat, "value": bound})
     found = base_query(item) or {"status": {"option": "securable"}, "type": item["base"]}
-    found["stats"] = [{"type": "and", "filters": filters}]
+    found["stats"] = [{"type": "and", "filters": filters}] + unused(item)
     return found, "%d chosen modifiers" % len(filters)
 
 
