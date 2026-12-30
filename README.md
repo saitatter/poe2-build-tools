@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white" alt="Python 3.13 or newer"></a>
   <img src="https://img.shields.io/badge/MCP-41%20tools-b45309" alt="MCP server with 41 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
@@ -234,7 +234,7 @@ that is measured on your character.
 4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
    `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `_internal/skills`.
 
-**From the source** (Python 3.8 or newer):
+**From the source** (Python 3.13 or newer):
 
 1. `python -m pip install -r requirements.txt` for the app. The MCP server needs no packages.
 2. `python -m poe2.app.shortcut` puts **PoE2 Tools** on your desktop; it opens without a console. `poe2-tools.bat` works too.

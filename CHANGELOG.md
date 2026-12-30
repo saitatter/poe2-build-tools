@@ -28,9 +28,13 @@
 - The Expedition plan keeps explosives out of walls, which are read from the outlines on the map and shaded red on the page.
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
+### CI & Build
+- Python 3.13 or newer is needed from the source; 3.8 is no longer tested.
+
 ### Fixes
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.
+- The walls of an Expedition are read again with newer SciPy, as the installed app has; it ended in an error.
 - Alloys, such as Cyclonic Alloy in the list of a remnant, have a price: that list of poe.ninja was not read.
 - Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
 - Orbs no longer wait for the currency exchange of the trade site, which gave no usable price and used up requests. What has no price there is said to have none instead of failing.

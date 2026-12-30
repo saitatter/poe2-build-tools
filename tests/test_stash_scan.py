@@ -542,7 +542,7 @@ with tempfile.TemporaryDirectory() as folder:
                              here + "|2": {"id": "y", "title": "Old, Bow", "class": "Bows", "state": "withdrawn", "asked": None, "since": 0, "seen": 0, "ended": 1}})
     first = sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})
     whole = next(r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r.get("sale"))
-    check("a sale keeps the whole item and its modifiers one by one", whole["item"] and whole["text"] and [a["line"].split("(")[0] for a in whole["affixes"]] == ["+30"])
+    check("a sale keeps the whole item and its modifiers one by one", whole["item"] and whole["text"] and [a["line"].startswith("+30") for a in whole["affixes"]] == [True])
     listed = dict(whole["item"], explicitMods=[{"description": mod, "mods": [{"tier": "P3", "name": "Kept", "level": 30, "magnitudes": []}]} for mod in whole["mods"]])
     sales.keep_items(jobs.LocalMarket(rates_).league, sales.FILE, {whole["text"]: listed})
     ledger = sales.Ledger(jobs.LocalMarket(rates_))

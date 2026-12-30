@@ -761,10 +761,13 @@ for line in sys.stdin:
     planner.show_on_game()
     over = planner.over
     check("the plan is drawn over the game where the map is now", until(lambda: over.isVisible() and over.drawn and over.drawn[1] == (40, -30)) and len(over.places) == len(planner.chain) + 1)
+    often = map_marks.VIEW, map_marks.LATER
+    map_marks.VIEW = map_marks.LATER = 1e9  # the whole picture for the walls, every few seconds, is not the following: a slow machine gets one here
     del sizes[:]
     shift[0] = (52, -21)
     check("and follows the map", until(lambda: over.drawn[1] == (52, -21)))
     check("with a small part of the screen, not all of it", sizes and max(w * h for w, h in sizes) < 2560 * 1440 / 10)
+    map_marks.VIEW, map_marks.LATER = often
     at = over.on_game((1000, 500))
     check("at the right place of the window", abs(at.x() * over.devicePixelRatioF() - 1052) < 1 and abs(at.y() * over.devicePixelRatioF() - 479) < 1 and not over.grab().isNull() and not problems)
     flags = over.windowFlags()

@@ -159,7 +159,7 @@ def ground(outline, icons):
         sign = np.clip(-hazy.ravel() / lit, -1, 1) * HAZY * free
         pull, hold = pull + sign, hold + np.abs(sign)
     whole = np.asarray(abs(ties).sum(1)).ravel() + hold
-    found = cg(diags(whole).tocsr() - ties, pull, tol=1e-4, maxiter=1500, M=diags(1 / whole))[0].reshape(rows, columns)
+    found = cg(diags(whole).tocsr() - ties, pull, rtol=1e-4, maxiter=1500, M=diags(1 / whole))[0].reshape(rows, columns)
     # a little away from the walls: a click is not exact; and no specks of a few cells
     found = (found > 0) & (ndimage.distance_transform_edt(clear) > ROOM)
     named, _ = ndimage.label(found)

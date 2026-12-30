@@ -4,11 +4,11 @@ version = "0.1.0"
 description = "Stash prices, upgrades and build advice for Path of Exile 2, measured in your own Path of Building"
 readme = "README.md"
 license = "AGPL-3.0-only"
-requires-python = ">=3.8"
+requires-python = ">=3.13"
 
 [tool.ruff.lint]
 extend-select = ["B", "SIM"]
-ignore = ["E401", "E402", "E731", "E741"]
+ignore = ["E401", "E402", "E731", "E741", "B905"]  # B905: every zip() here takes lists of one length
 
 [tool.ruff.lint.per-file-ignores]
 "t*/*.py" = ["SIM115"]  # short scripts
