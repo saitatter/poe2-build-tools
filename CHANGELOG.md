@@ -19,6 +19,9 @@
 - `try_changes` measures any mix of items, runes, passives, supports, skills, gem levels and quality together, with the price and what breaks.
 - `check_in` imports the character, says what changed since the last check and lists the next improvements in one call.
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.
+- **On the game's map** draws the planned explosives over the map in the game. The marks follow the map as you walk, and a new map is read and planned when you open it.
+- The Expedition plan keeps explosives out of walls, which are read from the outlines on the map and shaded red on the page.
+- Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible.
 
 ### Fixes
 - Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
@@ -59,7 +62,6 @@
   profit, risk and when to stop.
 - **Guides:** `simulate_set` tries a later stage of a guide with your gear, `rebuild_guide` makes the build from a Maxroll planner.
 - **Expedition planner:** finds the icons in a screenshot of the map, plans the chain of explosives around the places you mark and draws it.
-- **On the game's map** draws the planned explosives over the map in the game. The marks follow the map as you walk, and a new map is read and planned when you open it.
 - When poe.ninja does not answer, its last rates serve for up to three days, and the app and the reports say how old they are.
 - The app says when a new version is out, with a button to its page. It asks GitHub at most once a day and sends nothing about you; the Settings turn it off.
 

@@ -12,7 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 from PIL import Image, ImageGrab
 from PyQt6.QtCore import QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
-from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app.look import BACK, BAD, GOLD, GOOD, Bar, button, explain, label, pixmap
 from poe2.app.map_marks import MapMarks, Watch
@@ -20,6 +20,7 @@ from poe2.core import store
 from poe2.items import expedition as e
 from poe2.items.expedition_follow import Follow
 from poe2.items.expedition_marks import SHOWN, VIEW, Marks, look, marks_layer
+from poe2.items.expedition_walls import outlines
 
 DRAG = 8    # a shorter pull is a click
 TONES = {"ask": BAD, "busy": "#7ab8ff", "done": GOOD, "note": GOLD}
@@ -139,6 +140,7 @@ class ExpeditionPage(QWidget):
         self.reach, self.radius, self.values, self.measured = (settings[k] for k in ("reach", "radius", "values", "measured"))
         self.output = os.path.join(self.folder, "plan.png")
         self.image, self.marks, self.saved, self.guessed, self.pool = None, None, None, False, None
+        self.lines = None  # the outlines of the walls on this map, also while they are not used
         self.chain, self.run, self.answers, self.loaded = [], 0, queue.Queue(), 0  # run, loaded: numbers that make late answers void
         self.shown, self.hidden, self.centre, self.zoomed, self.status = look(), False, (0, 0), 0, ""
         self.over, self.watch, self.over_on = None, None, False  # the marks over the game, who looks where its map is, and whether they are wanted
@@ -172,6 +174,12 @@ class ExpeditionPage(QWidget):
                                   ("Most remnants", self.most, "Every remnant makes the monsters harder. The plan sets off no more than this many.")):
             row.addWidget(label(text, "quiet"))
             row.addWidget(explain(field, text, help))
+        self.walls = QCheckBox("Keep out of walls")
+        self.walls.setChecked(True)
+        self.walls.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.walls.toggled.connect(self.walls_changed)
+        row.addWidget(explain(self.walls, "Keep out of walls", "Places no explosive in the red shaded parts, read from the outlines of the walls on the map. If open ground is red, "
+                              "click on it: a marked place counts as open. If a wall is not red, right drag a circle over it."))
         row.addSpacing(10)
         self.actions = {"plan": button("Plan", "plan", "Looks for the chain of explosives that uncovers the most, around your marks.", self.start, main=True, keys="Enter"),
                         "undo": button("Undo", "undo", "Takes back the last mark.", self.undo, keys="Ctrl+Z"),
@@ -276,13 +284,16 @@ class ExpeditionPage(QWidget):
             try:
                 for _ in range(4):
                     self.pool.submit(e.saved_scale)  # starts the processes while the icons are looked for
+                lines = self.pool.submit(outlines, image)
                 found = e.read(image)
-                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None), store.load(saved)
+                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None, lines.result()), store.load(saved)
                 sure = bool(state and state["start"])
                 if not sure:
                     marks.start, sure = e.detonator(image, found)
                 if state:
                     marks.restore(state)
+                if marks.start:
+                    marks.placed = e.in_order(marks.start, [f[1:3] for f in found if f[0] == "explosive"])
                 self.answers.put(("read", loaded, (marks, bool(marks.start) and not sure), None))
             except Exception as error:
                 self.answers.put(("read", loaded, None, error))
@@ -301,7 +312,8 @@ class ExpeditionPage(QWidget):
 
     def ready(self, marks, guessed):
         """The icons are known: look at them and plan."""
-        self.marks, self.guessed = marks, guessed
+        self.marks, self.guessed, self.lines = marks, guessed, marks.lines
+        marks.lines = self.lines if self.walls.isChecked() else None
         for made in self.actions.values():
             made.setEnabled(True)
         places = [t[1:3] for t in marks.targets] + ([marks.start] if marks.start else [])
@@ -380,6 +392,12 @@ class ExpeditionPage(QWidget):
         (self.marks.important if left else self.marks.keep_off)(x, y, r)
         self.changed()
 
+    def walls_changed(self, on):
+        if self.marks is not None:
+            self.marks.lines = self.lines if on else None
+            self.changed()
+            self.start()
+
     def undo(self):
         if self.marks is not None:
             self.marks.undo()
@@ -400,14 +418,16 @@ class ExpeditionPage(QWidget):
         store.save(self.saved, self.marks.state())
 
     # -- the plan
-    def start(self):
+    def start(self, keep=()):
+        """keep: the chain until now, when it should change as little as possible"""
         if self.marks is None:
             return
         if not self.marks.start:
             return self.say("No plan yet: Shift+click on the detonator first.", "ask")
         self.run += 1
-        run, marks, count, most = self.run, Marks(self.marks.found), self.count.value(), self.most.value()
+        run, marks, count, most = self.run, Marks(self.marks.found, None, self.marks.lines), self.count.value(), self.most.value()
         marks.restore(self.marks.state())
+        marks.placed = list(self.marks.placed)
         self.say("Planning...", "busy", 0)
 
         def step(done, total, best):
@@ -416,7 +436,7 @@ class ExpeditionPage(QWidget):
 
         def work():
             try:
-                self.answers.put(("plan", run, (marks.plan(count, self.reach, self.radius, self.values, None if most < 0 else most, self.pool, step), None), None))
+                self.answers.put(("plan", run, (marks.plan(count, self.reach, self.radius, self.values, None if most < 0 else most, self.pool, step, keep), None), None))
             except Exception as error:
                 self.answers.put(("plan", run, None, error))
 
@@ -443,7 +463,7 @@ class ExpeditionPage(QWidget):
         if self.chain != best[0]:
             self.chain = best[0]
             self.canvas.stale()
-        text = self.marks.summary(self.chain)
+        text = self.told()
         if done is not None:
             return self.say(text + "   (looking for a better one)", "busy", done)
         self.clock.stop()
@@ -451,9 +471,27 @@ class ExpeditionPage(QWidget):
             text = "START is a guess, Shift+click if it is wrong.   " + text
         self.say(text + ("" if self.measured else "   (distances are estimated)"), "done")
         m = self.marks
-        e.draw(self.image, m.targets, m.start, self.chain, self.radius, m.indexes(m.must), m.indexes(m.forbid), m.avoid).save(self.output)
-        if self.over_on:
+        e.draw(self.image, m.targets, m.start, self.chain, self.radius, m.indexes(m.must), m.indexes(m.forbid), m.avoid, m.placed).save(self.output)
+        if self.over_on and self.watch and self.watch.follow and self.watch.on:
+            self.over.plan(m.start, self.chain, self.radius, m.placed)  # the same map: it is still followed
+        elif self.over_on:
             self.begin_over(False)
+
+    def told(self):
+        placed, text = len(self.marks.placed), self.marks.summary(self.chain, self.radius)
+        return text if not placed else "%d of %d placed%s.   %s" % (placed, self.count.value(), "" if self.chain else ", nothing more to place", text)
+
+    def put(self, placed):
+        """Explosives were placed in the game, or one was taken back: the rest of the plan goes on from there."""
+        m, before = self.marks, list(self.marks.placed)
+        new = [p for p in placed if p not in before]
+        m.placed = [p for p in before if p in placed] + e.in_order(before[-1] if before else m.start, new)
+        if len(new) == 1 and len(placed) == len(before) + 1 and m.follows(new[0], self.chain, self.reach, self.radius):
+            self.chain = self.chain[1:]
+            self.over.plan(m.start, self.chain, self.radius, m.placed)
+            self.canvas.stale()
+            return self.say(self.told(), "done")
+        self.start(self.chain)
 
     # -- over the game
     def show_on_game(self):
@@ -471,10 +509,10 @@ class ExpeditionPage(QWidget):
         """asked: the user pressed the button, so the map that is open now is the one that is wanted."""
         self.stand_by()
         m, follow = self.marks, None
-        if self.chain:
+        if self.chain or m and m.placed:
             follow = Follow(self.image, [t[1:3] for t in m.found])
-            self.over.plan(m.start, self.chain, self.radius)
-        self.watch = Watch(follow, asked, not (m and (m.added or m.must or m.forbid or m.avoid)))
+            self.over.plan(m.start, self.chain, self.radius, m.placed)
+        self.watch = Watch(follow, asked, not (m and (m.added or m.must or m.forbid or m.avoid)), m.placed if m else ())
         self.watch.start()
         self.eyes.start(50)
 
@@ -506,6 +544,13 @@ class ExpeditionPage(QWidget):
             if what == "new":
                 self.tell_over("Reading the map and planning...")
                 return self.take(more[0])
+            if what == "placed":
+                self.put(more[0])
+                continue
+            if what == "blown":
+                self.over.plan((0, 0), [], 0)
+                self.say("The explosives went off. The next map is planned when you open it.", "done")
+                continue
             if what == "tired":
                 self.end_over()
                 self.say("No map was seen in the game for a long time: the marks over it are off.")

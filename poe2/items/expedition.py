@@ -48,6 +48,7 @@ MARKERS = ("detonator", "explosive")
 MUST = 1000            # what an important place adds: more than everything else together
 HEIGHT = 1440          # screenshots are scaled to this height, all pixel numbers below are at this height
 ICONS = (22, 23)       # side of an icon on the overlay; it falls between the two
+PLACED = (33, 34)      # side of a placed explosive, which is drawn larger
 THRESHOLD = 0.7        # lowest correlation that counts as an icon
 STRICT = {"cave": 0.85}  # little more than a light and a dark half: many patches of ground resemble it
 LEARNED = 21           # side of the piece of a screenshot kept by --learn
@@ -128,7 +129,7 @@ def templates():
     """{kind: [pictures to look for]}"""
     out = {}
     for kind, (name, _, _) in KINDS.items():
-        out[kind] = [icon(name).resize((size, size), Image.LANCZOS) for size in ICONS] if name else []
+        out[kind] = [icon(name).resize((size, size), Image.LANCZOS) for size in (PLACED if kind == "explosive" else ICONS)] if name else []
         if os.path.exists(learned_path(kind)):
             with Image.open(learned_path(kind)) as saved:
                 out[kind].append(saved.convert("RGBA"))
@@ -226,11 +227,12 @@ def useful(spots, covers, coarse):
     return sorted(keep)
 
 
-def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=(), must=(), forbid=(), pool=None, step=None):
+def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=(), must=(), forbid=(), pool=None, step=None, ground=None):
     """The best chain of several searches, as [(x, y, [indexes of targets uncovered])], and its value.
 
     must: indexes of targets that come before all others, as many as can be reached; forbid: those no blast may touch.
     One search depends on where its grid happens to lie, so it is repeated on shifted grids and then around the best chains.
+    ground: open ground as expedition_walls.ground gives it; nothing is placed outside it.
     pool: a ProcessPoolExecutor makes it several times faster (threads wait for each other here).
     step: called as step(done, total, best so far) after every search; when it returns False the rest is dropped."""
     if not targets or count < 1:
@@ -242,7 +244,7 @@ def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=
         jobs = [(shift, None) for shift in shifts]
         first = []
         for _ in range(2):
-            asked = [pool.submit(search_chain, targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must, forbid)
+            asked = [pool.submit(search_chain, targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must, forbid, ground)
                      for shift, around in jobs]
             for answer in as_completed(asked):
                 done += 1
@@ -260,7 +262,7 @@ def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=
             own.shutdown(wait=False)
 
 
-def search_chain(targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must=(), forbid=(), width=10):
+def search_chain(targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must=(), forbid=(), ground=None, width=10):
     """One search on one grid; with around (places of a chain) on a finer grid near them only.
 
     Beam search: after each explosive the best few chains ending at every spot are kept, so a chain that first has to travel is
@@ -276,6 +278,9 @@ def search_chain(targets, start, count, reach, radius, values, max_remnants, avo
     spots = np.vstack([grid, points])
     for x, y, r in avoid:
         spots = spots[apart(spots, [(x, y)])[:, 0] > r]
+    if ground is not None:
+        from poe2.items.expedition_walls import on
+        spots = spots[on(ground, spots)]
     if around:
         spots = np.vstack([spots[(apart(spots, around) <= radius * 0.8).any(1)], around])
     if len(forbid):
@@ -342,7 +347,15 @@ def search_chain(targets, start, count, reach, radius, values, max_remnants, avo
     return chain, best[0]
 
 
-def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=()):
+def in_order(start, placed):
+    """Placed explosives in the likely order of the chain: always on to the nearest one."""
+    left, out = list(placed), []
+    while left:
+        out.append(left.pop(int(apart([out[-1] if out else start], left)[0].argmin())))
+    return out
+
+
+def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=(), placed=()):
     """A copy of the picture with the icons, the marks and the chain on it."""
     image = image.convert("RGB")
     pen = ImageDraw.Draw(image)
@@ -363,11 +376,14 @@ def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=()):
         pen.line((x - 15, y - 15, x + 15, y + 15), fill="#ff3030", width=5)
         pen.line((x - 15, y + 15, x + 15, y - 15), fill="#ff3030", width=5)
     previous = start
+    for x, y in placed:
+        pen.ellipse((x - radius, y - radius * SQUASH, x + radius, y + radius * SQUASH), outline="#b0b0b0", width=2)
+        previous = (x, y)
     for x, y, _ in chain:
         pen.line((previous[0], previous[1], x, y), fill="#00ff60", width=4)
         pen.ellipse((x - radius, y - radius * SQUASH, x + radius, y + radius * SQUASH), outline="#00ff60", width=2)
         previous = (x, y)
-    for n, (x, y, _) in enumerate(chain, 1):
+    for n, (x, y, _) in enumerate(chain, len(placed) + 1):
         pen.text((x, y), str(n), fill="white", font=font, anchor="mm", stroke_width=3, stroke_fill="black")
     if start:
         pen.text((start[0], start[1] - 24), "START", fill="white", font=font, anchor="mm", stroke_width=3, stroke_fill="black")
@@ -454,6 +470,7 @@ def main():
     parser.add_argument("--max-remnants", type=int, help="most remnants to set off: each makes the monsters harder")
     parser.add_argument("--start", help="X,Y of the detonator, if it is not found")
     parser.add_argument("--avoid", action="append", default=[], help="X,Y,R: a place where no explosive can be put")
+    parser.add_argument("--ignore-walls", action="store_true", help="also place explosives where the map seems to have a wall")
     parser.add_argument("--values", help="relative values, e.g. currency=5,unique=0")
     parser.add_argument("--range-bonus", type=float, default=0, help="%% increased placement range")
     parser.add_argument("--radius-bonus", type=float, default=0, help="%% increased explosive radius")
@@ -497,9 +514,14 @@ def main():
         print("Saved: %.2f overlay pixels per unit (the estimate was %.2f). Keep the same map zoom." % (scale, SCALE))
         return
     targets = [f[:3] for f in found if f[0] not in MARKERS]
+    placed = [f[1:3] for f in found if f[0] == "explosive"]
+    if placed:
+        print("%d explosives lie already; this plans from the detonator. The window goes on from them: --window" % len(placed))
     avoid = [tuple(float(v) for v in a.split(",")) for a in args.avoid]
+    from poe2.items import expedition_walls as walls
+    ground = None if args.ignore_walls else walls.ground(walls.outlines(image), targets + [("detonator",) + tuple(start)])
     with ProcessPoolExecutor(4) as pool:
-        chain, score = plan(targets, start, args.explosives, reach * MARGIN, radius * MARGIN, values, args.max_remnants, avoid, pool=pool)
+        chain, score = plan(targets, start, args.explosives, reach * MARGIN, radius * MARGIN, values, args.max_remnants, avoid, pool=pool, ground=ground)
     counts = lambda ids: counted(targets, ids)
     print("Found: " + (counts(range(len(targets))) or "nothing"))
     if not os.path.exists(learned_path("golden chest")):
@@ -509,7 +531,8 @@ def main():
     for n, (x, y, new) in enumerate(chain, 1):
         print("%2d. %4d,%-4d %s" % (n, x, y, counts(new) or "(on the way)"))
     print("Uncovers: %s (score %.1f, relative)" % (counts([i for c in chain for i in c[2]]) or "nothing", score))
-    print("Not checked: walls and water between explosives, and which runes the remnants carry.")
+    print("%s Not checked: which runes the remnants carry." % (
+          "Walls were ignored." if ground is None else "Walls were read from the outlines on the map, which can be wrong: see --avoid and --ignore-walls."))
     out = args.out or os.path.join(FOLDER, "plan.png")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     draw(image, targets, start, chain, radius).save(out)

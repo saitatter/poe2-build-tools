@@ -3,6 +3,7 @@ import itertools, os, sys
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy import ndimage
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.items import expedition as e
@@ -78,6 +79,40 @@ check("undo takes back the last mark", len(marks.must) == 2 and not marks.added)
 marks.keep_off(50, 50, 20)
 marks.keep_off(52, 50)
 check("a click in a red circle removes it", marks.avoid == [])
+
+# explosives that lie already
+marks = Marks(targets, start)
+whole = marks.plan(8, 100, 35, values)[0]
+marks.placed = [whole[0][:2]]
+rest = marks.plan(8, 100, 35, values, keep=whole[1:])[0]
+check("the rest of the plan starts at the last placed explosive", len(rest) <= 7 and e.apart([marks.placed[0]], [rest[0][:2]])[0, 0] <= 100)
+check("what is uncovered already is not planned again", not marks.covered(35) & uncovered(rest) and marks.covered(35) >= set(whole[0][2]))
+aside = whole[0][0] + 5, whole[0][1]
+check("an explosive a little aside keeps the plan, one far away does not", marks.follows(aside, whole, 200, 60) and not marks.follows((aside[0] + 40, aside[1]), whole, 200, 60))
+check("one that misses what it was for does not keep it", not marks.follows(aside, [whole[0][:2] + ([next(i for i in range(25) if i not in marks.covered(120))],)] + whole[1:], 200, 60))
+marks.placed = [c[:2] for c in whole]
+check("with all placed there is nothing to plan", marks.plan(len(whole), 100, 35, values)[0] == [])
+check("placed ones are put in the order of the chain", e.in_order((0, 0), [(90, 0), (30, 0), (60, 0)]) == [(30, 0), (60, 0), (90, 0)])
+
+# walls: an outline with gaps around the ground, and a closed island in it
+from poe2.items import expedition_walls as walls
+noise = np.random.RandomState(7)
+scene = Image.fromarray(np.clip(ndimage.gaussian_filter(noise.normal(0, 60, (1440, 1600)), 3)[..., None] + np.array((70, 58, 45)), 0, 255).astype("uint8"))
+pen = ImageDraw.Draw(scene)
+for line in ([(300, 300), (900, 260), (1200, 420)], [(1200, 450), (1180, 900), (700, 960)], [(670, 960), (320, 900), (300, 300)], [(600, 500), (820, 480), (850, 640), (640, 680), (600, 500)]):
+    pen.line(line, fill=(110, 105, 150), width=3)
+icons = [("currency", 420, 420), ("remnant", 1050, 500), ("unique", 500, 800), ("remnant", 1000, 820), ("detonator", 700, 380)]
+outline = walls.outlines(scene)
+ground = walls.ground(outline, icons)
+check("ground inside the outline is open", walls.on(ground, [(400, 700), (950, 700), (700, 800), (1100, 600)]).all())
+check("the island in it and what is outside are not, though the outline has gaps", not walls.on(ground, [(720, 580), (240, 600), (1260, 600), (700, 1020), (600, 220)]).any())
+check("nothing is known outside the picture", not walls.on(ground, [(-5, 10), (99999, 10)]).any())
+check("without icons there is no answer", walls.ground(outline, [("cave", 400, 400)]) is None)
+marks = Marks([i for i in icons if i[0] != "detonator"], (700, 380), outline)
+chain = marks.plan(15, 110, 38, values)[0]
+check("no explosive is placed in a wall", len(chain) > 4 and walls.on(marks.ground(), [c[:2] for c in chain]).all())
+marks.important(720, 580)
+check("a place marked by hand in a wall counts as open", walls.on(marks.ground(), [(720, 580)]).all())
 
 layer = lambda **more: np.asarray(marks_layer((300, 200), lambda x, y: (x / 2, y / 2), 0.5, Marks([("remnant", 100, 200)], (300, 200)), chain, 38,
                                               dict(dict(lines=0, numbers=0, frames=0), **more)))[..., 3]

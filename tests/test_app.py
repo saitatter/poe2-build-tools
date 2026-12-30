@@ -713,6 +713,34 @@ with tempfile.TemporaryDirectory() as folder:
     check("without the map nothing is drawn", until(lambda: not over.isVisible()) and "not on the screen" in planner.status)
     showing[0], shift[0] = True, (-300, 200)
     check("a map that moved far is found again", until(lambda: over.isVisible() and over.drawn[1] == (-300, 200), 15))
+    # explosives placed in the game: only those near the character are on its map
+    art = Image.fromarray(rng.randint(0, 255, (8, 8, 3), "uint8")).resize((34, 34)).convert("RGBA")
+    looked_for, map_marks.explosives, map_marks.COUNT = map_marks.explosives, lambda: [art], 0.1
+    planner.chain = planner.chain or [(900, 520, []), (950, 560, [])]
+    first, second = planner.chain[0][:2], (1010, 640)
+    lying, bare = [first], overlay.picture
+
+    def with_explosives(box):
+        out = bare(box)
+        for x, y in lying:
+            out.paste(art.convert("RGB"), (round(x) - 17 + shift[0][0] - box[0], round(y) - 17 + shift[0][1] - box[1]))
+        return out
+    overlay.picture = with_explosives
+    until(lambda: over.isVisible() and over.drawn[1] == shift[0])
+    shift[0] = (1280 - round(first[0]), 700 - round(first[1]))
+    planned = len(planner.chain)
+    check("a placed explosive is seen in the game", until(lambda: len(planner.marks.placed) == 1, 15) and max(abs(a - b) for a, b in zip(planner.marks.placed[0], first)) <= 2)
+    check("the plan goes on after it", until(lambda: over.first == 2 and (len(planner.chain) < planned or done()), 30) and "1 of" in planner.status)
+    lying.append(second)
+    check("one placed elsewhere is taken into the plan", until(lambda: len(planner.marks.placed) == 2 and over.first == 3, 30) and not problems)
+    shift[0] = (-300, 200)
+    lying[:] = []
+    until(lambda: over.isVisible() and over.drawn[1] == (-300, 200), 15)
+    time.sleep(0.8)
+    app.processEvents()
+    check("explosives far from the character are remembered though the game no longer shows them", len(planner.marks.placed) == 2)
+    overlay.picture, map_marks.COUNT, map_marks.explosives = bare, 1.5, looked_for
+    until(lambda: over.isVisible(), 15)
     planner.mark(1, 1, 30, False, False)
     check("a plan that no longer fits the marks is not drawn", until(lambda: not over.isVisible()) and planner.over_on)
     planner.start()

@@ -9,6 +9,7 @@
 | `estimates.py` | | which items look valuable, by the price models of [StashSage](https://github.com/rheinze08/StashSage); only for the order of pricing. `estimates_worker.py` runs them in a Python of their own |
 | `expedition_follow.py` | | finds how far the map of an Expedition has moved since the plan was made |
 | `expedition_marks.py` | | places marked by hand on the map, and the picture of marks and plan; the Expedition page of the [app](../app/README.md) shows it |
+| `expedition_walls.py` | | reads the outlines of the walls on the map of an Expedition and tells open ground from walls |
 | `stash_grid.py` | | finds the grid and one box per item in a picture of a stash tab; needs numpy and Pillow |
 | `stash_tab.py` | | a stash tab as data: its items with prices, what left it, and what is said about an item |
 | `stash_paint.py` | | the picture of a tab with the prices on it; needs Pillow |

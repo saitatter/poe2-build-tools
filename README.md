@@ -128,6 +128,18 @@ Take a screenshot with the map overlay open and copy it, then press **Copied scr
 
 Or press **On the game's map** and go back to the game with the map overlay open: the map is read and planned there, and the numbered places are drawn over it. They follow the map as you walk, let every click through and disappear when the map is closed. The next Expedition is planned when you open its map. You place the explosives yourself.
 
+As you place them, the app sees them on the map and plans the rest from the last one. One a little beside its place keeps the plan; one elsewhere changes only what has to change. The game shows explosives only near your character, so the app remembers those it has seen. Set **Explosives** to how many you have in all.
+
+<p align="center">
+  <img src="docs/screenshots/expedition-over-game.jpg" alt="The planned places drawn over the map in the game: before the first explosive, and after seven are placed the plan goes on with number 8" width="100%">
+</p>
+
+No explosive is planned inside walls. What was taken for a wall is shaded red on the page. If open ground is red, click on it; if a wall is not red, right drag a circle over it; or switch **Keep out of walls** off.
+
+<p align="center">
+  <img src="docs/screenshots/expedition-walls.jpg" alt="The Expedition page: walls shaded red and a chain of 18 explosives on open ground" width="100%">
+</p>
+
 <p align="center">
   <img src="docs/screenshots/expedition-auto.jpg" alt="An Expedition map before and after planning: icons framed by kind and a numbered chain of 15 explosives" width="100%">
 </p>
@@ -143,7 +155,7 @@ You know more than the picture shows, for example which remnant offers a Divine 
 | Left click an icon, or drag a circle | important: planned before everything else |
 | Left click empty ground | add a place the planner did not recognise |
 | Right click an icon | never blast it, for example a remnant with dangerous runes |
-| Right drag a circle | no explosive can be placed there: walls, water |
+| Right drag a circle | no explosive can be placed there: a wall that was not recognised |
 | Shift + click | where the detonator is |
 | Wheel, middle button | zoom, move |
 
@@ -152,6 +164,22 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 <p align="center">
   <img src="docs/screenshots/expedition-marks.jpg" alt="Close-up: pink circles are important, a red cross is never blasted, red circles are blocked" width="80%">
 </p>
+
+<details>
+<summary><strong>How walls are recognised</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/expedition-detection.jpg" alt="Six steps from the screenshot to open ground and walls" width="100%">
+</p>
+
+1. The game draws a thin, see-through lavender line around walls.
+2. Blue against red and green: the line is bluer than what is under it, whatever the ground looks like.
+3. A filter in 12 directions keeps what is a thin line.
+4. Short pieces and lines that are too brown, such as grass and roots, are dropped.
+5. Many maps have a haze over the walls. The brighter side of a line is then the wall. This is used only when the ground beside the icons agrees.
+6. The two sides of a line are opposite, neighbours without a line between them are alike, and the ground at the icons is open. Solved together, this gives open ground and walls, also where a line has gaps.
+
+</details>
 
 <details>
 <summary><strong>Setup and limits</strong></summary>
@@ -164,10 +192,10 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
   screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.
 - The golden chest looks different in the game than in the downloaded icons. Show it once:
   `python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"`, with the position on a 1440 pixel high screen. `detonator=X,Y` works the same way.
-- It does not see walls, water or the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
+- Walls are read from a picture and can be wrong in places, mostly on bright, busy ground and in compressed (JPG) screenshots. It does not see the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
 - The marks over the game need Windowed Fullscreen, the map zoom the plan was made at, and four or more icons in view. While they are on, the app looks at
-  a small part of the game's window up to ten times a second to see where the map is, about 4 to 10% of one core; the pictures stay in memory. Screenshots do not show the marks.
-- So far it was tried on one map at 2560x1440. Reports from other maps and resolutions are welcome.
+  a small part of the game's window up to ten times a second to see where the map is, about 6 to 12% of one core; the pictures stay in memory. Screenshots do not show the marks.
+- So far it was tried on four maps at 2560x1440. Reports from other maps and resolutions are welcome.
 
 </details>
 

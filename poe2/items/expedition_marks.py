@@ -8,14 +8,20 @@ from PIL import Image, ImageDraw, ImageFont
 
 from poe2.core import store
 from poe2.items import expedition as e
+from poe2.items import expedition_walls as walls
 
+ASIDE = 12  # so far beside its place an explosive still counts as the planned one
+KEEP = 0.95 # how good a plan close to the one until now has to be, next to the best
 NEAR = 16   # a click this close to an icon means the icon
 
 
 class Marks:
     """What the user marked, in pixels of the screenshot. Targets are named by place, so that saved marks fit again."""
 
-    def __init__(self, targets, start=None):
+    def __init__(self, targets, start=None, lines=None):
+        """lines: the outlines of the walls (expedition_walls.outlines), None to place explosives anywhere"""
+        self.lines, self.known = lines, (None, None)
+        self.placed = []  # the explosives that lie in the game already, in the order of the chain
         self.found, self.start = [tuple(t) for t in targets], start
         self.added, self.must, self.forbid, self.avoid = [], [], [], []
         self.past = []
@@ -23,6 +29,15 @@ class Marks:
     @property
     def targets(self):
         return self.found + self.added
+
+    def ground(self):
+        """The open ground, or None when walls are not looked at. A place marked by hand counts as open: that corrects a wrong wall."""
+        if self.lines is None or not self.start:
+            return None
+        icons = tuple(self.targets) + (("detonator",) + tuple(self.start),)
+        if self.known[0] != icons:
+            self.known = icons, walls.ground(self.lines, icons)
+        return self.known[1]
 
     def state(self):
         return {"start": self.start, "added": list(self.added), "must": list(self.must), "forbid": list(self.forbid),
@@ -98,12 +113,42 @@ class Marks:
     def indexes(self, places):
         return [i for i, t in enumerate(self.targets) if t[1:3] in places]
 
-    def plan(self, count, reach, radius, values, max_remnants=None, pool=None, step=None):
-        return e.plan(self.targets, self.start, count, reach * e.MARGIN, radius * e.MARGIN, values, max_remnants, self.avoid,
-                      self.indexes(self.must), self.indexes(self.forbid), pool, step)
+    def covered(self, radius):
+        """Indexes of the targets in the blast of the placed explosives."""
+        if not self.placed or not self.targets:
+            return set()
+        near = e.apart([t[1:3] for t in self.targets], self.placed) <= radius
+        return {i for i, hit in enumerate(near.any(1)) if hit}
 
-    def summary(self, chain):
-        uncovered = {i for c in chain for i in c[2]}
+    def plan(self, count, reach, radius, values, max_remnants=None, pool=None, step=None, keep=()):
+        """The chain of the explosives that are left, after those that are placed. keep: places of the plan until now; a plan
+        close to them is preferred when it is about as good, so that one explosive a little aside does not turn everything over."""
+        done = self.covered(radius)
+        left = [i for i in range(len(self.targets)) if i not in done]
+        targets, must, forbid = ([self.targets[i] for i in left],) + tuple([left.index(i) for i in self.indexes(p) if i in left] for p in (self.must, self.forbid))
+        if max_remnants is not None:
+            max_remnants = max(max_remnants - sum(self.targets[i][0] == "remnant" for i in done), 0)
+        count, start, ground = count - len(self.placed), self.placed[-1] if self.placed else self.start, self.ground()
+        reach, radius = reach * e.MARGIN, radius * e.MARGIN
+        named = lambda found: ([(x, y, [left[i] for i in new]) for x, y, new in found[0]], found[1])
+        near = ([], 0.0)
+        if keep and targets and count > 0:
+            near = e.search_chain(targets, start, count, reach, radius, values, max_remnants, self.avoid, 0, [c[:2] for c in keep], must, forbid, ground)
+        best = e.plan(targets, start, count, reach, radius, values, max_remnants, self.avoid, must, forbid, pool,
+                      step and (lambda n, total, found: step(n, total, named(near if near[1] >= KEEP * found[1] else found))), ground)
+        return named(near if near[0] and near[1] >= KEEP * best[1] else best)
+
+    def follows(self, place, chain, reach, radius):
+        """Whether the rest of the chain still holds after an explosive was placed there instead of at its first place."""
+        if not chain or e.apart([place], [chain[0][:2]])[0, 0] > ASIDE:
+            return False
+        lost = [i for i in chain[0][2] if e.apart([place], [self.targets[i][1:3]])[0, 0] > radius]
+        return not lost and (len(chain) == 1 or e.apart([place], [chain[1][:2]])[0, 0] <= reach * e.MARGIN)
+
+    def summary(self, chain, radius=0):
+        if not chain and not self.placed and self.lines is not None:
+            return "No place for an explosive was found on open ground: click on open ground beside the detonator, or switch off Keep out of walls"
+        uncovered = {i for c in chain for i in c[2]} | self.covered(radius)
         must = self.indexes(self.must)
         text = "Uncovers: " + (e.counted(self.targets, uncovered) or "nothing")
         if must:
@@ -114,6 +159,7 @@ class Marks:
 
 
 SHOWN = {"lines": 60, "numbers": 80, "frames": 70}  # opacity in percent
+WALLS = 30  # how strongly walls are shaded, in percent of the icon frames
 FINE = 2  # the marks are drawn this many times larger and shrunk, for smooth edges
 VIEW = os.path.join(e.FOLDER, "view")
 
@@ -127,9 +173,25 @@ def look():
         return dict(SHOWN)
 
 
+def walled(layer, ground, marks, place, scale, strength):
+    """Shades what was taken for walls on the layer."""
+    red, corner = walls.shade(ground, list(marks.targets) + [("detonator",) + tuple(marks.start)])
+    left, top = (v * FINE for v in place(*corner))
+    side = walls.CELL * scale
+    # only the part that is seen: zoomed in, the whole would be huge
+    box = [max(-left / side, 0), max(-top / side, 0), min((layer.width - left) / side, red.width), min((layer.height - top) / side, red.height)]
+    if box[0] >= box[2] or box[1] >= box[3]:
+        return
+    red = red.getchannel("A").resize((max(round((box[2] - box[0]) * side), 1), max(round((box[3] - box[1]) * side), 1)), Image.BILINEAR, box=box)
+    layer.paste(Image.new("RGBA", red.size, (255, 40, 40, round(strength * 2.55))), (round(max(left, 0)), round(max(top, 0))), red.point(lambda v: 255 * (v > 127)))
+
+
 def marks_layer(size, place, scale, marks, chain, radius, shown):
     """The marks as a transparent picture of the canvas; place(x, y) gives canvas pixels. Lines stay equally thin at every zoom."""
     layer = Image.new("RGBA", (size[0] * FINE, size[1] * FINE), (0, 0, 0, 0))
+    ground = marks.ground() if shown["frames"] else None
+    if ground is not None:
+        walled(layer, ground, marks, place, scale * FINE, shown["frames"] * WALLS / 100)
     pen = ImageDraw.Draw(layer)
     at = lambda p: tuple(v * FINE for v in place(*p))
     faded = lambda colour, kind: colour + "%02x" % round(shown[kind] * 2.55)
@@ -161,7 +223,9 @@ def marks_layer(size, place, scale, marks, chain, radius, shown):
         cross(p, 14, "#ff3030", "frames", 3)
     shown = plan
     if shown["lines"] and marks.start:
-        route = [marks.start] + [c[:2] for c in chain]
+        for p in marks.placed:
+            ring(p, radius, "#b0b0b0", "lines", 1, e.SQUASH)
+        route = [marks.placed[-1] if marks.placed else marks.start] + [c[:2] for c in chain]
         for a, b in zip(route, route[1:]):
             pen.line(at(a) + at(b), fill=faded("#00ff60", "lines"), width=2 * FINE)
         for p in route[1:]:
@@ -171,7 +235,7 @@ def marks_layer(size, place, scale, marks, chain, radius, shown):
             font = ImageFont.truetype("arialbd.ttf", 14 * FINE)
         except OSError:
             font = ImageFont.load_default()
-        for n, p in enumerate(([marks.start] if marks.start else []) + [c[:2] for c in chain], 0 if marks.start else 1):
-            pen.text(at(p), str(n) if n else "START", fill=faded("#ffffff", "numbers"), font=font, anchor="mm", stroke_width=2 * FINE,
+        for n, p in enumerate(([marks.start] if marks.start else []) + marks.placed + [c[:2] for c in chain], 0 if marks.start else 1):
+            pen.text(at(p), str(n) if n else "START", fill=faded("#a0a0a0" if 0 < n <= len(marks.placed) else "#ffffff", "numbers"), font=font, anchor="mm", stroke_width=2 * FINE,
                      stroke_fill=faded("#000000", "numbers"))
     return layer.reduce(FINE)
