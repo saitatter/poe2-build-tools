@@ -6,7 +6,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.core import config, store
-from poe2.items import expedition as e, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
+from poe2.items import expedition as e, expedition_counter, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
 from poe2.items.expedition_marks import Marks
 from poe2.items.items import read_items
 from poe2.trade import sales
@@ -742,7 +742,8 @@ with tempfile.TemporaryDirectory() as folder:
     looked_for, map_marks.explosives, map_marks.COUNT = map_marks.explosives, lambda: [art], 0.1
     planner.chain = planner.chain or [(900, 520, []), (950, 560, [])]
     first, second = planner.chain[0][:2], (1010, 640)
-    lying, bare = [first], overlay.picture
+    beside = planner.marks.start[0] + 8, planner.marks.start[1] + 6
+    lying, bare = [first, beside], overlay.picture
 
     def with_explosives(box):
         out = bare(box)
@@ -755,8 +756,26 @@ with tempfile.TemporaryDirectory() as folder:
     planned = len(planner.chain)
     check("a placed explosive is seen in the game", until(lambda: len(planner.marks.placed) == 1, 15) and max(abs(a - b) for a, b in zip(planner.marks.placed[0], first)) <= 2)
     check("the plan goes on after it", until(lambda: over.first == 2 and (len(planner.chain) < planned or done()), 30) and "1 of" in planner.status)
+    check("what looks like one at the detonator is not counted", len(planner.marks.placed) == 1)
+    check("placed ones are drawn with their number, from the detonator on", len(over.places) == 2 + len(planner.chain) and over.places[0] == planner.marks.start and not over.grab().isNull())
     lying.append(second)
     check("one placed elsewhere is taken into the plan", until(lambda: len(planner.marks.placed) == 2 and over.first == 3, 30) and not problems)
+    # the counter of the game tells of explosives that were never seen
+    counters, shown = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "expedition_counter.png")), [4]
+
+    def with_counter(box):
+        out = with_explosives(box)
+        x, y, wide, high = expedition_counter.place(2560)
+        out.paste(counters.crop((0, 36 * shown[0], wide, 36 * shown[0] + high)), (x - box[0], y - box[1]))
+        return out
+    overlay.picture = with_counter
+    planner.count.setValue(18)
+    check("explosives that were placed unseen are counted by the number in the game", until(lambda: over.first == 5 and len(planner.chain) <= 14 and "not seen yet" in planner.status, 30)
+          and planner.marks.unseen == 2 and not over.grab().isNull() and not problems)
+    shown[0] = 0
+    check("with none placed the number of explosives is filled in", until(lambda: planner.count.value() == 15 and not planner.marks.placed and over.first == 1, 30))
+    overlay.picture = with_explosives
+    check("they are found again when the counter is not on the screen", until(lambda: len(planner.marks.placed) == 2 and over.first == 3, 30))
     shift[0] = (-300, 200)
     lying[:] = []
     until(lambda: over.isVisible() and over.drawn[1] == (-300, 200), 15)

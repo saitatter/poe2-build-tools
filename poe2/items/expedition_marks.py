@@ -22,6 +22,8 @@ class Marks:
         """lines: the outlines of the walls (expedition_walls.outlines), None to place explosives anywhere"""
         self.lines, self.known = lines, (None, None)
         self.placed = []  # the explosives that lie in the game already, in the order of the chain
+        self.left, self.unseen = None, 0  # (how many the game says are left, whether any is placed); placed ones that were never seen
+        self.last = None  # the one that was placed last, when that was seen
         self.found, self.start = [tuple(t) for t in targets], start
         self.added, self.must, self.forbid, self.avoid = [], [], [], []
         self.past = []
@@ -120,6 +122,26 @@ class Marks:
         near = e.apart([t[1:3] for t in self.targets], self.placed) <= radius
         return {i for i, hit in enumerate(near.any(1)) if hit}
 
+    def tally(self, count):
+        """How many explosives there are in all, by the number in the game; count: what was thought until now."""
+        self.unseen = 0
+        if not self.left:
+            return count
+        left, any_placed = self.left
+        if not any_placed:
+            return left or count
+        self.unseen = max(count - left - len(self.placed), 0)
+        return left + len(self.placed) + self.unseen
+
+    def lie(self, places, latest=None):
+        """places: all placed explosives that were seen. latest: the one that was placed just now. One that was only walked past
+        lies somewhere in the chain, not at its end."""
+        self.last = latest or (self.last if self.last in places else None)
+        kept = [p for p in self.placed if p in places and p != latest]
+        if len(kept) + bool(latest) < len(places):
+            kept = e.in_order(self.start, [p for p in places if p != self.last]) + ([self.last] if self.last and self.last != latest else [])
+        self.placed = kept + ([latest] if latest else [])
+
     def plan(self, count, reach, radius, values, max_remnants=None, pool=None, step=None, keep=()):
         """The chain of the explosives that are left, after those that are placed. keep: places of the plan until now; a plan
         close to them is preferred when it is about as good, so that one explosive a little aside does not turn everything over."""
@@ -128,7 +150,7 @@ class Marks:
         targets, must, forbid = ([self.targets[i] for i in left],) + tuple([left.index(i) for i in self.indexes(p) if i in left] for p in (self.must, self.forbid))
         if max_remnants is not None:
             max_remnants = max(max_remnants - sum(self.targets[i][0] == "remnant" for i in done), 0)
-        count, start, ground = count - len(self.placed), self.placed[-1] if self.placed else self.start, self.ground()
+        count, start, ground = count - len(self.placed) - self.unseen, self.placed[-1] if self.placed else self.start, self.ground()
         reach, radius = reach * e.MARGIN, radius * e.MARGIN
         named = lambda found: ([(x, y, [left[i] for i in new]) for x, y, new in found[0]], found[1])
         near = ([], 0.0)
@@ -225,6 +247,9 @@ def marks_layer(size, place, scale, marks, chain, radius, shown):
     if shown["lines"] and marks.start:
         for p in marks.placed:
             ring(p, radius, "#b0b0b0", "lines", 1, e.SQUASH)
+        laid = [at(p) for p in [marks.start] + marks.placed]
+        for a, b in zip(laid, laid[1:]):
+            pen.line(a + b, fill=faded("#b0b0b0", "lines"), width=FINE)
         route = [marks.placed[-1] if marks.placed else marks.start] + [c[:2] for c in chain]
         for a, b in zip(route, route[1:]):
             pen.line(at(a) + at(b), fill=faded("#00ff60", "lines"), width=2 * FINE)
@@ -236,6 +261,7 @@ def marks_layer(size, place, scale, marks, chain, radius, shown):
         except OSError:
             font = ImageFont.load_default()
         for n, p in enumerate(([marks.start] if marks.start else []) + marks.placed + [c[:2] for c in chain], 0 if marks.start else 1):
-            pen.text(at(p), str(n) if n else "START", fill=faded("#a0a0a0" if 0 < n <= len(marks.placed) else "#ffffff", "numbers"), font=font, anchor="mm", stroke_width=2 * FINE,
+            name = str(n + marks.unseen) if n > len(marks.placed) else "START" if not n else "" if marks.unseen else str(n)
+            pen.text(at(p), name, fill=faded("#a0a0a0" if 0 < n <= len(marks.placed) else "#ffffff", "numbers"), font=font, anchor="mm", stroke_width=2 * FINE,
                      stroke_fill=faded("#000000", "numbers"))
     return layer.reduce(FINE)

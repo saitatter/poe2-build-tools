@@ -128,10 +128,10 @@ Take a screenshot with the map overlay open and copy it, then press **Copied scr
 
 Or press **On the game's map** and go back to the game with the map overlay open: the map is read and planned there, and the numbered places are drawn over it. They follow the map as you walk, let every click through and disappear when the map is closed. The next Expedition is planned when you open its map. You place the explosives yourself.
 
-As you place them, the app sees them on the map and plans the rest from the last one. One a little beside its place keeps the plan; one elsewhere changes only what has to change. The game shows explosives only near your character, so the app remembers those it has seen. Set **Explosives** to how many you have in all.
+As you place them, the app sees them on the map and plans the rest from the last one. One a little beside its place keeps the plan; one elsewhere changes only what has to change. The game shows explosives only near your character, so the app remembers those it has seen. The number of explosives left is read from the game: it fills in **Explosives** when none is placed yet, and tells when some were placed that the app has not seen. Walk past those with the map open.
 
 <p align="center">
-  <img src="docs/screenshots/expedition-over-game.jpg" alt="The planned places drawn over the map in the game: before the first explosive, and after seven are placed the plan goes on with number 8" width="100%">
+  <img src="docs/screenshots/expedition-over-game.jpg" alt="The planned places drawn over the map in the game: before the first explosive, and with 16 of 18 placed, where to put the last two" width="100%">
 </p>
 
 No explosive is planned inside walls. What was taken for a wall is shaded red on the page. If open ground is red, click on it; if a wall is not red, right drag a circle over it; or switch **Keep out of walls** off.

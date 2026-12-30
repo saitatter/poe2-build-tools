@@ -15,9 +15,9 @@ from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PyQt6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
 
 from poe2.app.look import BACK, BAD, GOLD, GOOD, Bar, button, explain, label, pixmap
-from poe2.app.map_marks import MapMarks, Watch
+from poe2.app.map_marks import START, MapMarks, Watch
 from poe2.core import store
-from poe2.items import expedition as e
+from poe2.items import expedition as e, expedition_counter
 from poe2.items.expedition_follow import Follow
 from poe2.items.expedition_marks import SHOWN, VIEW, Marks, look, marks_layer
 from poe2.items.expedition_walls import outlines
@@ -170,7 +170,7 @@ class ExpeditionPage(QWidget):
         self.most.setRange(-1, 40)
         self.most.setSpecialValueText("any")
         self.most.setValue(-1 if most is None else most)
-        for text, field, help in (("Explosives", self.count, "How many explosives you have in the game."),
+        for text, field, help in (("Explosives", self.count, "How many explosives you have in the game, with those already placed. Filled in from the game when nothing is placed yet."),
                                   ("Most remnants", self.most, "Every remnant makes the monsters harder. The plan sets off no more than this many.")):
             row.addWidget(label(text, "quiet"))
             row.addWidget(explain(field, text, help))
@@ -293,7 +293,8 @@ class ExpeditionPage(QWidget):
                 if state:
                     marks.restore(state)
                 if marks.start:
-                    marks.placed = e.in_order(marks.start, [f[1:3] for f in found if f[0] == "explosive"])
+                    marks.placed = e.in_order(marks.start, [f[1:3] for f in found if f[0] == "explosive" and e.apart([f[1:3]], [marks.start])[0, 0] > START])
+                marks.left = expedition_counter.on_screen(image)
                 self.answers.put(("read", loaded, (marks, bool(marks.start) and not sure), None))
             except Exception as error:
                 self.answers.put(("read", loaded, None, error))
@@ -314,6 +315,7 @@ class ExpeditionPage(QWidget):
         """The icons are known: look at them and plan."""
         self.marks, self.guessed, self.lines = marks, guessed, marks.lines
         marks.lines = self.lines if self.walls.isChecked() else None
+        self.count.setValue(marks.tally(self.count.value()))
         for made in self.actions.values():
             made.setEnabled(True)
         places = [t[1:3] for t in marks.targets] + ([marks.start] if marks.start else [])
@@ -425,9 +427,11 @@ class ExpeditionPage(QWidget):
         if not self.marks.start:
             return self.say("No plan yet: Shift+click on the detonator first.", "ask")
         self.run += 1
+        if self.marks.left and self.marks.left[1]:  # the number may have been changed by hand
+            self.count.setValue(self.marks.tally(self.count.value()))
         run, marks, count, most = self.run, Marks(self.marks.found, None, self.marks.lines), self.count.value(), self.most.value()
         marks.restore(self.marks.state())
-        marks.placed = list(self.marks.placed)
+        marks.placed, marks.unseen = list(self.marks.placed), self.marks.unseen
         self.say("Planning...", "busy", 0)
 
         def step(done, total, best):
@@ -471,24 +475,30 @@ class ExpeditionPage(QWidget):
             text = "START is a guess, Shift+click if it is wrong.   " + text
         self.say(text + ("" if self.measured else "   (distances are estimated)"), "done")
         m = self.marks
-        e.draw(self.image, m.targets, m.start, self.chain, self.radius, m.indexes(m.must), m.indexes(m.forbid), m.avoid, m.placed).save(self.output)
+        e.draw(self.image, m.targets, m.start, self.chain, self.radius, m.indexes(m.must), m.indexes(m.forbid), m.avoid, m.placed, m.unseen).save(self.output)
         if self.over_on and self.watch and self.watch.follow and self.watch.on:
-            self.over.plan(m.start, self.chain, self.radius, m.placed)  # the same map: it is still followed
+            self.over.plan(m.start, self.chain, self.radius, m.placed, m.unseen)  # the same map: it is still followed
         elif self.over_on:
             self.begin_over(False)
 
     def told(self):
-        placed, text = len(self.marks.placed), self.marks.summary(self.chain, self.radius)
-        return text if not placed else "%d of %d placed%s.   %s" % (placed, self.count.value(), "" if self.chain else ", nothing more to place", text)
+        unseen = self.marks.unseen
+        placed, text = len(self.marks.placed) + unseen, self.marks.summary(self.chain, self.radius)
+        hint = ", %d of them not seen yet: walk past them with the map open" % unseen if unseen else ""
+        return text if not placed else "%d of %d placed%s%s.   %s" % (placed, self.count.value(), hint, "" if self.chain else ", nothing more to place", text)
 
-    def put(self, placed):
-        """Explosives were placed in the game, or one was taken back: the rest of the plan goes on from there."""
+    def put(self, placed, left=None, latest=None):
+        """Explosives were placed in the game, or one was taken back: the rest of the plan goes on from there.
+        left: what the game's counter says; latest: the one that was placed just now."""
         m, before = self.marks, list(self.marks.placed)
-        new = [p for p in placed if p not in before]
-        m.placed = [p for p in before if p in placed] + e.in_order(before[-1] if before else m.start, new)
-        if len(new) == 1 and len(placed) == len(before) + 1 and m.follows(new[0], self.chain, self.reach, self.radius):
-            self.chain = self.chain[1:]
-            self.over.plan(m.start, self.chain, self.radius, m.placed)
+        m.lie(placed, latest)
+        m.left = left or m.left
+        self.count.setValue(m.tally(self.count.value()))
+        rest = self.count.value() - len(m.placed) - m.unseen
+        one_more = latest and len(placed) == len(before) + 1 and m.follows(latest, self.chain, self.reach, self.radius)
+        if one_more or placed == before and len(self.chain) == rest:
+            self.chain = self.chain[1:] if one_more else self.chain
+            self.over.plan(m.start, self.chain, self.radius, m.placed, m.unseen)
             self.canvas.stale()
             return self.say(self.told(), "done")
         self.start(self.chain)
@@ -511,8 +521,8 @@ class ExpeditionPage(QWidget):
         m, follow = self.marks, None
         if self.chain or m and m.placed:
             follow = Follow(self.image, [t[1:3] for t in m.found])
-            self.over.plan(m.start, self.chain, self.radius, m.placed)
-        self.watch = Watch(follow, asked, not (m and (m.added or m.must or m.forbid or m.avoid)), m.placed if m else ())
+            self.over.plan(m.start, self.chain, self.radius, m.placed, m.unseen)
+        self.watch = Watch(follow, asked, not (m and (m.added or m.must or m.forbid or m.avoid)), m.placed if m else (), m.start if m else None, m.left if m else None)
         self.watch.start()
         self.eyes.start(50)
 
@@ -545,7 +555,7 @@ class ExpeditionPage(QWidget):
                 self.tell_over("Reading the map and planning...")
                 return self.take(more[0])
             if what == "placed":
-                self.put(more[0])
+                self.put(*more)
                 continue
             if what == "blown":
                 self.over.plan((0, 0), [], 0)

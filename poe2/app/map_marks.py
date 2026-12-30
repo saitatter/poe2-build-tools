@@ -12,7 +12,7 @@ from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, 
 from PyQt6.QtWidgets import QWidget
 
 from poe2.app import overlay
-from poe2.items import expedition as e
+from poe2.items import expedition as e, expedition_counter
 from poe2.items.expedition_follow import NEAR, Finder
 
 LOOK = 0.1      # seconds between two pictures while the map moves
@@ -22,10 +22,11 @@ FAR, RARE = 3, 12  # seconds between two looks at the whole screen, at first and
 OTHER = 20      # seconds the map of the plan is missing until another map may take its place
 COUNT = 1.5     # seconds between two looks for placed explosives
 SIGHT = (1280, 700, 400, 320)  # the character on the map of a 2560 wide screen, and how far around it: the game shows explosives only near it
+START = 24      # nothing this close to the detonator is a placed explosive
 BESIDE, GONE = 90, 3  # an explosive this close to the character has to be seen; missing so many looks it was taken back
 ICONS = 8       # so many icons make a map worth planning
 TIRED = 15 * 60 # seconds without a map until it switches itself off
-FIRST, NEXT = "#ffd050", "#00ff60"
+FIRST, NEXT, LAID = "#ffd050", "#00ff60", "#c8c8c8"
 
 
 @functools.lru_cache(None)
@@ -36,15 +37,18 @@ def explosives():
 
 class Watch:
     """The thread that looks at the game. What it finds is in seen; news: ("new", picture), ("found",), ("lost",), ("tired",),
-    ("placed", [places]) with all explosives seen so far, in pixels of the plan, and ("blown",) when they went off."""
+    ("placed", [places], left, latest) with all explosives seen so far, in pixels of the plan, what the game's counter says and the one placed
+    just now, and ("blown",) when they went off."""
 
-    def __init__(self, follow, asked, other=True, placed=()):
+    def __init__(self, follow, asked, other=True, placed=(), start=None, left=None):
         """follow: a Follow of the plan's map, None without a plan. asked: the user wants the open map planned if it is another one.
         other: a new map may also take its place later, without asking; not when the plan has marks made by hand."""
         self.follow, self.asked, self.other = follow, asked, other
         self.seen, self.news, self.on = None, queue.Queue(), True  # seen: (box of the game, shift)
         self.shift, self.missing, self.searched, self.sent = (0, 0), time.time(), 0, False
         self.placed, self.absent, self.counted, self.blown = list(placed), {}, 0, False
+        self.left, self.says, self.latest = left, [], []  # the counter: as last told, the last readings; what was seen being placed
+        self.start_at, self.once = start, []  # the detonator; what was seen in one look, and counts when the next one sees it too
         self.moved, self.finder, self.tries = 0, None, 0  # when the map moved last; who looks for another map; readings that led to no plan
 
     def start(self):
@@ -111,18 +115,36 @@ class Watch:
                 if fit >= 0.5 and all(abs(i - f[0] + corner[0]) > 10 or abs(j - f[1] + corner[1]) > 10 for f in fits):
                     fits.append((int(i) + corner[0], int(j) + corner[1], float(fit)))
         near = lambda a, b: abs(a[0] - b[0]) <= 10 and abs(a[1] - b[1]) <= 10
-        new = [f[:2] for f in fits if f[2] >= e.THRESHOLD and not any(near(f, p) for p in self.placed)]
+        new = [f[:2] for f in fits if f[2] >= e.THRESHOLD and not any(near(f, p) for p in self.placed)
+               and not (self.start_at and e.apart([f[:2]], [self.start_at])[0, 0] <= START)]
+        self.once, new = new, [f for f in new if any(near(f, p) for p in self.once)]
         middle = corner[0] + far, corner[1] + up
         for p in self.placed:
             here = e.apart([p], [middle])[0, 0] <= BESIDE and not any(near(f, p) for f in fits)
             self.absent[p] = self.absent.get(p, 0) + 1 if here else 0
         gone = [p for p in self.placed if self.absent[p] >= GONE]
+        x, y, wide, high = expedition_counter.place(round(wide / scale))
+        shot = overlay.picture((left + round(x * scale), top + round(y * scale), round(wide * scale), round(high * scale)))
+        said = shot and expedition_counter.read(shot if shot.size == (wide, high) else shot.resize((wide, high), Image.BILINEAR))
+        self.says = (self.says + [said])[-3:]
+        # a new explosive is seen with its number; without one the number has to stay, for the icon may follow
+        count = said if said and (new or self.says == [said] * 3) else self.left
+        fewer = count and self.left and self.left[0] - count[0]
+        if fewer and fewer < 0:  # taken back: the last ones
+            gone += [p for p in self.latest[fewer:] if p not in gone]
+            if len(gone) > 1:
+                self.placed, gone = [p for p in self.placed if p not in gone], []
+        if count and count == said and count[0] and not count[1]:  # not when the number is an old one
+            self.placed, gone, new = [], [], []
         if len(gone) > 1:
             self.blown = True
             self.news.put(("blown",))
-        elif gone or new:
+        elif gone or new or count != self.left:
             self.placed = [p for p in self.placed if p not in gone] + new
-            self.news.put(("placed", list(self.placed)))
+            latest = new[0] if len(new) == 1 and (fewer == 1 or not count) else None
+            self.latest = [p for p in self.latest if p in self.placed] + ([latest] if latest else [])
+            self.left = count
+            self.news.put(("placed", list(self.placed), count, latest))
 
     def glance(self, box):
         """The map close to where it was, from a picture of the few icons only."""
@@ -157,13 +179,14 @@ class MapMarks(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.places, self.radius, self.drawn, self.hidden_from_us = [], 0, None, False
-        self.first = 1  # the number of the next explosive
+        self.first, self.unseen = 1, 0  # the number of the next explosive; how many lie somewhere unseen
         self.words, self.until = "", 0  # said at the top of the game for some seconds
 
-    def plan(self, start, chain, radius, placed=()):
-        """In pixels of the picture the plan was made on. placed: the explosives that lie already; the game shows those itself."""
-        self.first, start = len(placed) + 1, placed[-1] if placed else start
-        self.places, self.radius, self.drawn = [start] + [c[:2] for c in chain], radius, None
+    def plan(self, start, chain, radius, placed=(), unseen=0):
+        """In pixels of the picture the plan was made on. placed: the explosives that lie already. They are drawn too: the
+        game hides them when the character is far away, and the numbers would seem to start anywhere."""
+        self.first, self.unseen = len(placed) + unseen + 1, unseen
+        self.places, self.radius, self.drawn = [start] + list(placed) + [c[:2] for c in chain], radius, None
 
     def tell(self, words, seconds=6):
         self.words, self.until, self.drawn = words, time.time() + seconds, None
@@ -217,12 +240,19 @@ class MapMarks(QWidget):
         green = QColor(NEXT)
         green.setAlpha(120)
         pen.setPen(QPen(green, 2 * scale))
-        pen.drawPolyline(points)
+        lie = self.first - 1 - self.unseen
+        laid = points[:lie + 1]
+        pen.drawPolyline(points[lie:])
+        grey = QColor(LAID)
+        grey.setAlpha(210)
+        pen.setPen(QPen(grey, 2 * scale, Qt.PenStyle.DashLine))
+        pen.drawPolyline(laid)
         font = QFont("Arial")
         font.setPixelSize(max(round(17 * scale), 9))
         font.setBold(True)
         for n, at in enumerate(points[1:], 1):
-            colour = QColor(FIRST if n == 1 else NEXT)
+            known, n = n > lie or not self.unseen, n + self.unseen * (n > lie)
+            colour = QColor(LAID if n < self.first else FIRST if n == self.first else NEXT)
             faint = QColor(colour)
             faint.setAlpha(90)
             pen.setBrush(Qt.BrushStyle.NoBrush)
@@ -232,8 +262,10 @@ class MapMarks(QWidget):
                 pen.setPen(QPen(ink, wide * scale))
                 for x, y in ((6, 0), (0, 6)):
                     pen.drawLine(at - QPointF(x, y) * scale, at + QPointF(x, y) * scale)
+            if not known:  # which one it is cannot be told
+                continue
             words = QPainterPath()
-            words.addText(at + QPointF(7, -6) * scale, font, str(n + self.first - 1))
+            words.addText(at + QPointF(7, -6) * scale, font, str(n))
             pen.setPen(QPen(QColor(0, 0, 0, 220), 4 * scale))
             pen.drawPath(words)
             pen.fillPath(words, colour)

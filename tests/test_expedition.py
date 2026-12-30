@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.items import expedition as e
+from poe2.items import expedition as e, expedition_counter
 from poe2.items.expedition_marks import Marks, marks_layer
 
 failures = []
@@ -90,6 +90,24 @@ check("what is uncovered already is not planned again", not marks.covered(35) & 
 aside = whole[0][0] + 5, whole[0][1]
 check("an explosive a little aside keeps the plan, one far away does not", marks.follows(aside, whole, 200, 60) and not marks.follows((aside[0] + 40, aside[1]), whole, 200, 60))
 check("one that misses what it was for does not keep it", not marks.follows(aside, [whole[0][:2] + ([next(i for i in range(25) if i not in marks.covered(120))],)] + whole[1:], 200, 60))
+# the number of explosives that are left, from the game
+counters = Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "expedition_counter.png"))
+check("the game's counter is read, and whether one is placed", [expedition_counter.read(counters.crop((0, y, 98, y + 36))) for y in range(0, 180, 36)]
+      == [(15, False), (5, False), (18, False), (2, True), (14, True)])
+check("a screen without it gives nothing", expedition_counter.on_screen(Image.new("RGB", (2560, 1440))) is None
+      and expedition_counter.on_screen(Image.fromarray(np.random.RandomState(1).randint(0, 255, (1440, 2560, 3), "uint8"))) is None)
+marks.left = 14, True
+check("placed ones that were not seen count too", marks.tally(18) == 18 and marks.unseen == 3 and len(marks.plan(18, 100, 35, values)[0]) <= 14)
+check("a number that is too low is corrected", marks.tally(10) == 15 and marks.unseen == 0)
+marks.left = 15, False
+check("with nothing placed the game's number is all", marks.tally(18) == 15 and marks.unseen == 0)
+marks.left = None
+marks.start, marks.placed = (0, 0), []
+marks.lie([(60, 0)], (60, 0))
+marks.lie([(60, 0), (90, 0)], (90, 0))
+marks.lie([(60, 0), (90, 0), (30, 0)])
+check("one that was only walked past is not the last", marks.placed == [(30, 0), (60, 0), (90, 0)] and marks.last == (90, 0))
+marks.start = start
 marks.placed = [c[:2] for c in whole]
 check("with all placed there is nothing to plan", marks.plan(len(whole), 100, 35, values)[0] == [])
 check("placed ones are put in the order of the chain", e.in_order((0, 0), [(90, 0), (30, 0), (60, 0)]) == [(30, 0), (60, 0), (90, 0)])

@@ -355,7 +355,7 @@ def in_order(start, placed):
     return out
 
 
-def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=(), placed=()):
+def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=(), placed=(), unseen=0):
     """A copy of the picture with the icons, the marks and the chain on it."""
     image = image.convert("RGB")
     pen = ImageDraw.Draw(image)
@@ -377,13 +377,17 @@ def draw(image, targets, start, chain, radius, must=(), forbid=(), avoid=(), pla
         pen.line((x - 15, y + 15, x + 15, y - 15), fill="#ff3030", width=5)
     previous = start
     for x, y in placed:
+        pen.line((previous[0], previous[1], x, y), fill="#b0b0b0", width=2)
         pen.ellipse((x - radius, y - radius * SQUASH, x + radius, y + radius * SQUASH), outline="#b0b0b0", width=2)
         previous = (x, y)
     for x, y, _ in chain:
         pen.line((previous[0], previous[1], x, y), fill="#00ff60", width=4)
         pen.ellipse((x - radius, y - radius * SQUASH, x + radius, y + radius * SQUASH), outline="#00ff60", width=2)
         previous = (x, y)
-    for n, (x, y, _) in enumerate(chain, len(placed) + 1):
+    for n, (x, y, *_) in enumerate(list(placed) + list(chain), 1):
+        if unseen and n <= len(placed):
+            continue  # which one it is is not known
+        n += unseen
         pen.text((x, y), str(n), fill="white", font=font, anchor="mm", stroke_width=3, stroke_fill="black")
     if start:
         pen.text((start[0], start[1] - 24), "START", fill="white", font=font, anchor="mm", stroke_width=3, stroke_fill="black")

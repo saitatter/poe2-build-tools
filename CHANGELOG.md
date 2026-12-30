@@ -22,7 +22,7 @@
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.
 - **On the game's map** draws the planned explosives over the map in the game. The marks follow the map as you walk, and a new map is read and planned when you open it.
 - The Expedition plan keeps explosives out of walls, which are read from the outlines on the map and shaded red on the page.
-- Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible.
+- Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen.
 
 ### Fixes
 - Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
