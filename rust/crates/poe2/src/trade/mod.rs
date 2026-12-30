@@ -1,14 +1,17 @@
 //! The official trade site and poe.ninja: what may be asked, what things cost, and what is learned from it. Searching never buys or messages anyone.
+pub mod combos;
 pub mod history;
 mod kinds;
 mod listings;
 mod market;
+pub mod price_item;
 mod rates;
 pub mod rolls;
 pub mod rules;
 pub mod sales;
 pub mod search_item;
 mod site;
+pub mod uses;
 pub mod worth;
 
 pub use kinds::{KINDS, Kind};

@@ -197,3 +197,208 @@ pub fn listings(market: &mut Market, account: &str, seen: &mut Seen, say: &mut d
     let count = wanted.len().max(total);
     Ok((reading.ids.iter().filter_map(|id| found.remove(id)).collect(), count))
 }
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LeftEntry {
+    pub title: String,
+    pub text: String,
+    pub tab: String,
+    pub asked: Option<f64>,
+    pub time: f64,
+}
+
+pub fn tab_name(entry: &Value) -> String {
+    let raw = entry["listing"]["stash"]["name"].as_str().unwrap_or("");
+    let clean: String = raw.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).collect();
+    let trimmed: String = clean.trim().chars().take(20).collect();
+    format!("public {}", if trimmed.is_empty() { "tab" } else { &trimmed })
+}
+
+/// (the items that are not in the public tabs any more, public tabs that the site no longer shows). Ask before save().
+pub fn changes(open_path: &Path, entries: &[Value], known: &Bases, now: f64) -> crate::store::Result<(Vec<LeftEntry>, Vec<String>)> {
+    use crate::{
+        items::parse,
+        stash_jobs,
+        stash_tab::{self, SameKey},
+        store,
+    };
+    let now_set: HashSet<SameKey> = entries.iter().map(|entry| stash_tab::same_item(&parse(&text_of(entry, known)))).collect();
+    let shown: HashSet<String> = entries.iter().map(tab_name).collect();
+    let (mut left, mut missing) = (vec![], vec![]);
+    for (name, (path, prices)) in stash_jobs::tabs(open_path) {
+        if !name.starts_with("public ") {
+            continue;
+        }
+        if !shown.contains(&name) {
+            missing.push(name);
+            continue;
+        }
+        let rates: std::collections::BTreeMap<String, f64> = prices
+            .and_then(|p| store::load(p).ok())
+            .and_then(|v| v["rates"].as_object().cloned())
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k, v.as_f64()?)))
+            .collect();
+        for (_, _, _, _, text) in stash_tab::read_scan(&path).unwrap_or_default() {
+            let item = parse(&text);
+            if !now_set.contains(&stash_tab::same_item(&item)) {
+                left.push(LeftEntry { title: item.title, text: item.text, tab: name.clone(), asked: stash_tab::noted(&item.note, &rates), time: now });
+            }
+        }
+    }
+    let file = stash_tab::left_file(open_path);
+    let mut waiting: Vec<Value> = store::load(&file)?["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !now_set.contains(&stash_tab::same_item(&parse(e["text"].as_str().unwrap_or("")))))
+        .collect();
+    let existing: HashSet<SameKey> = waiting.iter().map(|e| stash_tab::same_item(&parse(e["text"].as_str().unwrap_or("")))).collect();
+    for entry in &left {
+        if !existing.contains(&stash_tab::same_item(&parse(&entry.text))) {
+            waiting.push(json!(entry));
+        }
+    }
+    store::save(file, &json!({"items": waiting}))?;
+    Ok((left, missing))
+}
+
+/// Writes each stash tab as a tab of the window. Returns {name of the tab: number of items}.
+pub fn save(
+    market: &mut Market,
+    open_path: &Path,
+    entries: &[Value],
+    known: &Bases,
+    get: &dyn Fn(&str) -> Option<Vec<u8>>,
+    say: &mut dyn FnMut(Value),
+    partial: bool,
+) -> Result<HashMap<String, usize>> {
+    use crate::{
+        affixes,
+        items::{bare, parse},
+        stash_icons, stash_jobs,
+        stash_tab::{self, SameKey, ScanRow},
+        store,
+        trade::sales,
+        triage,
+    };
+    let dir = open_path.parent().unwrap_or(Path::new("."));
+    let folder = dir.join("tabs");
+    let icons_dir = dir.join("icons").join("items");
+    let mut addresses: Vec<String> = entries.iter().filter_map(|e| e["item"]["icon"].as_str().map(str::to_owned)).collect();
+    addresses.sort();
+    addresses.dedup();
+    let mut art = HashMap::new();
+    for (n, address) in addresses.iter().enumerate() {
+        let path = stash_icons::item_picture(address, &icons_dir, get);
+        art.insert(address.clone(), path);
+        say(json!({"phase": "pictures", "done": n + 1, "total": addresses.len()}));
+    }
+
+    let mut tabs: HashMap<String, Vec<ScanRow>> = HashMap::new();
+    let mut pictures: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut sent = vec![];
+    for entry in entries {
+        let stash = &entry["listing"]["stash"];
+        let name = tab_name(entry);
+        let y = stash["y"].as_u64().unwrap_or(0) as usize;
+        let x = stash["x"].as_u64().unwrap_or(0) as usize;
+        let h = entry["item"]["h"].as_u64().unwrap_or(1) as usize;
+        let w = entry["item"]["w"].as_u64().unwrap_or(1) as usize;
+        let text = text_of(entry, known);
+        sent.push((text.clone(), entry["item"].clone()));
+        tabs.entry(name.clone()).or_default().push((y, x, h, w, text));
+        if let Some(Some(pic)) = entry["item"]["icon"].as_str().and_then(|addr| art.get(addr)) {
+            let rel = pic.strip_prefix(dir).map_or_else(|_| pic.to_string_lossy().into_owned(), |r| format!("../{}", r.to_string_lossy().replace('\\', "/")));
+            pictures.entry(name).or_default().insert(format!("{y},{x}"), rel);
+        }
+    }
+    let _ = fs::create_dir_all(&folder);
+    affixes::keep(dir, &sent, partial)?;
+    sales::keep_items(dir, &market.league, &sent)?;
+    let rates = match (market.divine(), market.rate("chaos")) {
+        (Ok(Some(d)), Ok(Some(c))) => json!({"divine": d, "chaos": c}),
+        (Ok(Some(d)), _) => json!({"divine": d}),
+        _ => json!({}),
+    };
+
+    let mut elsewhere: HashMap<String, HashSet<SameKey>> = HashMap::new();
+    if partial {
+        let have: HashMap<String, HashSet<SameKey>> = stash_jobs::tabs(open_path)
+            .into_iter()
+            .filter(|(n, _)| n.starts_with("public "))
+            .map(|(n, (p, _))| {
+                let set = stash_tab::read_scan(&p).unwrap_or_default().into_iter().map(|r| stash_tab::same_item(&parse(&r.4))).collect();
+                (n, set)
+            })
+            .collect();
+        for name in tabs.keys() {
+            let other: HashSet<SameKey> = have.iter().filter(|(k, _)| *k != name).flat_map(|(_, set)| set.iter().cloned()).collect();
+            elsewhere.insert(name.clone(), other);
+        }
+    }
+
+    let now = market.site.clock.now();
+    let mut counts = HashMap::new();
+    for (name, mut items) in tabs {
+        items.sort_by(|a, b| (a.0, a.1, a.2, a.3, &a.4).cmp(&(b.0, b.1, b.2, b.3, &b.4)));
+        let path = folder.join(&name);
+        let txt_path = folder.join(format!("{name}.txt"));
+        let icons_doc = folder.join(format!("{name}.icons"));
+        if partial {
+            let empty = HashSet::new();
+            let added = stash_tab::add(&txt_path, &items, elsewhere.get(&name).unwrap_or(&empty)).map_err(|e| Error::Store(e.to_string()))?;
+            let mut cur_icons = store::load(&icons_doc)?;
+            if !cur_icons.is_object() {
+                cur_icons = json!({});
+            }
+            if let Some(tab_pics) = pictures.get(&name) {
+                for (r, c) in added {
+                    let k = format!("{r},{c}");
+                    if let Some(v) = tab_pics.get(&k) {
+                        cur_icons[k] = json!(v);
+                    }
+                }
+            }
+            store::save(&icons_doc, &cur_icons)?;
+            items = stash_tab::read_scan(&txt_path).unwrap_or_default();
+        } else {
+            store::save(&icons_doc, &json!(pictures.get(&name).cloned().unwrap_or_default()))?;
+            let body: String = items.iter().map(|(r, c, h, w, t)| format!("===== public {r},{c} {h}x{w} =====\n{t}\n")).collect();
+            fs::write(&txt_path, body).map_err(|e| Error::Store(e.to_string()))?;
+        }
+        let priced = store::load(&path)?;
+        let here: HashSet<String> = items.iter().map(|i| bare(&i.4)).collect();
+        let now_by_same: HashMap<SameKey, String> = here.iter().map(|t| (stash_tab::same_item(&parse(t)), t.clone())).collect();
+        let mut kept: Vec<Value> = vec![];
+        for mut old_entry in priced["items"].as_array().cloned().unwrap_or_default() {
+            let old_text = old_entry["text"].as_str().unwrap_or("");
+            let old_bare = bare(old_text);
+            if !here.contains(&old_bare)
+                && let Some(new_text) = now_by_same.get(&stash_tab::same_item(&parse(old_text)))
+                && !parse(new_text).mods.is_empty()
+            {
+                old_entry["text"] = json!(new_text);
+                old_entry["craft"] = Value::Null;
+            }
+            if here.contains(&bare(old_entry["text"].as_str().unwrap_or(""))) {
+                kept.push(old_entry);
+            }
+        }
+        let old_set: HashSet<String> = kept.iter().filter_map(|d| d["text"].as_str().map(bare)).collect();
+        for item in &items {
+            if !old_set.contains(&bare(&item.4)) {
+                let parsed = parse(&item.4);
+                let mut d = triage::detail(Some(market), None, &parsed, None, None, None, "", None, 1.0, None, &[], now);
+                d["state"] = json!("waiting");
+                kept.push(d);
+            }
+        }
+        let left = kept.iter().filter(|d| d["state"].as_str() != Some("done")).count();
+        store::save(&path, &json!({"time": now, "rates": rates, "problem": Value::Null, "left": left, "items": kept}))?;
+        counts.insert(name, items.len());
+    }
+    Ok(counts)
+}

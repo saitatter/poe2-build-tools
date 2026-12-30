@@ -5,6 +5,31 @@ use serde_json::json;
 use std::path::Path;
 
 const DAY: f64 = 24.0 * 3600.0;
+pub const LATEST: &str = "https://api.github.com/repos/saitatter/poe2-tools/releases/latest";
+
+/// Asks GitHub for the latest release; 404 (no release yet) returns an empty Release.
+pub fn ask_github() -> Result<Release, String> {
+    let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(15))).build().new_agent();
+    let reply = agent
+        .get(LATEST)
+        .header("User-Agent", "poe2-tools")
+        .header("Accept", "application/vnd.github+json")
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = reply.status().as_u16();
+    if status == 404 {
+        return Ok(Release { version: String::new(), page: String::new() });
+    }
+    if status >= 400 {
+        return Err(format!("GitHub returned HTTP {status}"));
+    }
+    let body = reply.into_body().read_to_string().map_err(|e| e.to_string())?;
+    let data: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    Ok(Release { version: data["tag_name"].as_str().unwrap_or("").to_owned(), page: data["html_url"].as_str().unwrap_or("").to_owned() })
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Release {
