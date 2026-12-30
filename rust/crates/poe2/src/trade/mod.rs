@@ -1,21 +1,30 @@
 //! The official trade site and poe.ninja: what may be asked, what things cost, and what is learned from it. Searching never buys or messages anyone.
+pub mod best_set;
+pub mod check_set;
 pub mod combos;
+pub mod find_upgrades;
+pub mod finish;
+pub mod flasks;
 pub mod history;
-mod kinds;
-mod listings;
+pub mod kinds;
+pub mod listings;
 mod market;
 pub mod price_item;
 mod rates;
+pub mod report;
 pub mod rolls;
 pub mod rules;
 pub mod sales;
 pub mod search_item;
+pub mod searches;
 mod site;
+pub mod trade_login;
+pub mod uniques;
 pub mod uses;
 pub mod worth;
 
 pub use kinds::{KINDS, Kind};
-pub use listings::{clean, item_link, link, modifiers, mods, quality, query_link};
+pub use listings::{clean, drawbacks, item_link, link, modifiers, mods, pob_text, quality, query_link, query_link_sorted, summary};
 pub use market::{Listed, Market, Offer, Price, asking, base_query, by_text, category, searched, unused, uses_left};
 pub use rates::Stack;
 pub use site::{Clock, Limits, Reply, Site, State, TRADE, Web, Wire, World};

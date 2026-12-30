@@ -1,4 +1,6 @@
-//! Every kind of item the upgrade search knows.
+//! Every kind of item the upgrade search knows, and which kind a base type belongs to.
+use crate::{measure::boss, pob_engine::Runner};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Kind {
@@ -12,6 +14,12 @@ pub struct Kind {
     pub mods: &'static str,
     /// The trade site's own name for it.
     pub category: &'static str,
+}
+
+impl Kind {
+    pub fn slots_csv(&self) -> String {
+        self.slots.join(",")
+    }
 }
 
 const HAND: &[&str] = &["Weapon 1"];
@@ -60,3 +68,83 @@ pub const KINDS: [Kind; 35] = [
     kind("mana flask", "Mana Flasks", "Flask", &["Flask 2"], "ManaFlask", "flask.mana"),
     kind("charm", "Charms", "Charm", &["Charm 1"], "Charm", "flask.charm"),
 ];
+
+pub const FLASKS: &[&str] = &["life flask", "mana flask", "charm"];
+pub const CASTER: &[&str] = &["staff", "wand", "sceptre"];
+pub const SHIELDS: &[&str] = &["tower shield", "crest shield", "targe", "buckler"];
+pub const ARMOUR: &[&str] = &["helmet", "body", "gloves", "boots", "focus", "tower shield", "crest shield", "targe", "buckler"];
+
+pub fn by_name(name: &str) -> Option<&'static Kind> {
+    KINDS.iter().find(|k| k.name == name)
+}
+
+pub fn is_attack(name: &str) -> bool {
+    by_name(name).is_some_and(|k| k.category.starts_with("weapon") && !CASTER.contains(&k.name))
+}
+
+pub fn is_armour(name: &str) -> bool {
+    ARMOUR.contains(&name)
+}
+
+pub fn is_flask(name: &str) -> bool {
+    FLASKS.contains(&name)
+}
+
+/// What `bases.lua` says, as `{kind of line: [fields]}`.
+pub fn facts(
+    engine: &mut dyn Runner,
+    xml: &[u8],
+    skill: &str,
+    disabled: &str,
+    name: Option<&str>,
+    item: Option<&str>,
+) -> Result<HashMap<String, Vec<Vec<String>>>, String> {
+    let mut extra = vec![];
+    if let Some(n) = name {
+        extra.push(("name", n));
+    }
+    if let Some(t) = item {
+        extra.push(("type", t));
+    }
+    let out = engine.run("bases.lua", xml, &boss(skill, disabled, &extra))?;
+    let mut found: HashMap<String, Vec<Vec<String>>> = HashMap::new();
+    for line in out.lines() {
+        let mut parts = line.split('\t');
+        if let Some(head) = parts.next() {
+            found.entry(head.to_owned()).or_default().push(parts.map(str::to_owned).collect());
+        }
+    }
+    Ok(found)
+}
+
+/// `(kind, base as the game writes it)` from the `"named"` lines of `facts()`.
+pub fn of_base(rows: &[Vec<String>], name: &str) -> Result<(String, String), String> {
+    for row in rows {
+        if row.len() < 3 {
+            continue;
+        }
+        let (base, item, subtype) = (&row[0], &row[1], &row[2]);
+        for kind in &KINDS {
+            if kind.item == item && (item != "Flask" || kind.name.starts_with(&subtype.to_lowercase())) {
+                return Ok((kind.name.to_owned(), base.clone()));
+            }
+        }
+    }
+    let all: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
+    Err(format!("{name} is not a base type this search knows. Kinds: {}. Keys, tablets and other things: search_item", all.join(", ")))
+}
+
+/// `(kind, base or None)` for the name of a kind or of a base type.
+pub fn resolve(engine: &mut dyn Runner, xml: &[u8], skill: &str, disabled: &str, wanted: &str) -> Result<(String, Option<String>), String> {
+    let norm = wanted.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    if by_name(&norm).is_some() {
+        return Ok((norm, None));
+    }
+    if norm == "shield" {
+        return Err(format!("which shield: {}, or the name of a base", SHIELDS.join(", ")));
+    }
+    let f = facts(engine, xml, skill, disabled, Some(&norm), None)?;
+    let rows = f.get("named").map(Vec::as_slice).unwrap_or(&[]);
+    let (kind, base) = of_base(rows, wanted)?;
+    Ok((kind, Some(base)))
+}

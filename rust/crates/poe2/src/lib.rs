@@ -1,11 +1,16 @@
 //! What poe2-tools does, without a window. The Python version in poe2/ is the model: the tests here are its tests, and both read and
 //! write the same config.json and data/poe2.db.
 pub mod affixes;
+pub mod builds;
+pub mod character;
 pub mod config;
+pub mod crafting;
 pub mod expedition;
 pub mod items;
+pub mod measure;
 mod old_files;
 pub mod one;
+pub mod pob_engine;
 pub mod program;
 pub mod public_tabs;
 pub mod remnants;

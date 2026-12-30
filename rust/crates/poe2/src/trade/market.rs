@@ -201,6 +201,8 @@ pub struct Market {
     pub pob: PathBuf,
     /// For whole tabs: the listings of what has MANY matches are not downloaded, which saves every tenth request.
     pub skim: bool,
+    /// Seconds the caller is willing to wait out a rate limit during multi-search upgrade runs.
+    pub patience: f64,
     pub(super) ninja: Option<Arc<Values>>,
     pub(super) uniques: Option<Arc<Uniques>>,
     stats: Option<Arc<HashMap<String, String>>>,
@@ -211,8 +213,18 @@ pub struct Market {
 impl Market {
     pub fn new(data: &Path, league: &str, pob: &Path, wire: Arc<dyn Wire>, clock: Arc<dyn Clock>) -> Result<Self> {
         let site = Site::new(data, wire, clock)?;
-        let mut market =
-            Market { site, league: league.into(), pob: pob.into(), skim: false, ninja: None, uniques: None, stats: None, sources: None, cache: HashMap::new() };
+        let mut market = Market {
+            site,
+            league: league.into(),
+            pob: pob.into(),
+            skim: false,
+            patience: 0.0,
+            ninja: None,
+            uniques: None,
+            stats: None,
+            sources: None,
+            cache: HashMap::new(),
+        };
         market.cache = market.cached_prices()?;
         Ok(market)
     }

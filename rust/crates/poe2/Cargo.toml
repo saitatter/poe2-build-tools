@@ -7,7 +7,9 @@ description = "What poe2-tools does, without a window"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+libloading = "0.9"
 png = "0.18"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
