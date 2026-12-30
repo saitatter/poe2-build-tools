@@ -1,6 +1,7 @@
 """What the stash page runs: collecting, importing, pricing a tab, all of them or one item, and how far it is."""
 import contextlib, html, json, os, tempfile, time, webbrowser
 
+from PIL import ImageChops, ImageStat
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QInputDialog
 
@@ -18,6 +19,7 @@ from poe2.trade.market import SEARCHED, Market, MarketError
 NOTHING = 0.5   # seconds after asking the game for the item until it is clear that none is under the mouse
 HELD = 2        # seconds Alt+E may be held; after that it was meant for something else
 TICK = 25       # milliseconds between two looks for Alt+E and for what the game answered
+FOLLOW = 0.15   # seconds between two pictures of the list while its choices are shown, to follow its scrolling
 SOON = 0.1      # seconds after which, without an item from the game, the panel of the choices opens before anything is read
 KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
@@ -42,6 +44,7 @@ class Work:
         self.reading, self.listed = None, False  # the picture whose answer is wanted, and whether the last one had a list
         self.pictures = set()  # those the reader has not answered yet
         self.waiting = False  # whether the panel of the choices is open with nothing in it yet
+        self.follows, self.seen, self.looked, self.missed = False, None, 0.0, 0  # the list on the screen, while its choices are shown
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -91,6 +94,7 @@ class Work:
             self.follow_single()
         if self.checking:
             self.look()
+            self.follow_list()
         change = stash_hand.clipboard_change()
         if change == self.copied:
             if self.sight and time.time() - self.sight > NOTHING:  # no item under the mouse
@@ -134,6 +138,7 @@ class Work:
             self.panel.hide()  # they may cover the list, and are gone from the screen at the next look
             self.choices.hide()
             self.warm()  # while the keys are still down
+            self.follows = False
             return
         if not self.wanted or overlay.key_held():  # with Alt still down it would be another key
             return
@@ -153,14 +158,43 @@ class Work:
             self.reader = stash_jobs.Job("choices", stash_jobs.remnants_command(), listens=True)
             self.reader.tell("")
 
-    def read_choices(self, picture):
-        """When the list of a remnant is on it, what each choice is worth is shown beside it."""
+    def list_box(self):
+        """The part of the screen in which the game draws the list, or None when the game is not in front."""
+        box = overlay.game()
+        return box and (box[0], box[1], min(box[2], round(box[3] * remnants.LEFT)), box[3])
+
+    @staticmethod
+    def glimpse(picture):
+        """The list alone, small: enough to tell that it moved. The world below and beside it moves all the time."""
+        wide, high = picture.size
+        return picture.crop((0, high // 10, wide * 9 // 10, high * 63 // 100)).convert("L").resize((90, 108))
+
+    def follow_list(self):
+        """While the choices are shown: reads the list again when it looks different, as after scrolling it. Only pictures, nothing is sent."""
+        if not self.follows or self.reading or time.time() - self.looked < FOLLOW:
+            return
+        if not self.choices.isVisible():
+            self.follows = False
+            return
+        self.looked, box = time.time(), self.list_box()
+        picture = box and overlay.picture(box)
+        if not picture:
+            return
+        small = self.glimpse(picture)
+        if self.seen is None or ImageStat.Stat(ImageChops.difference(small, self.seen)).mean[0] > 2:
+            self.seen = small
+            self.read_choices(picture, again=True)
+
+    def read_choices(self, picture, again=False):
+        """When the list of a remnant is on it, what each choice is worth is shown beside it. again: to follow a list that is shown."""
         self.warm()
         handle, path = tempfile.mkstemp(suffix=".png")
         with os.fdopen(handle, "wb") as f:
             remnants.part_of(picture).save(f, "PNG", compress_level=1)
         self.pictures.add(path)
-        self.reading, self.listed, self.waiting = path, False, False
+        self.reading, self.waiting = path, False
+        if not again:
+            self.listed, self.follows, self.seen, self.missed = False, False, self.glimpse(picture), 0
         self.reader.tell(path)
 
     def forget(self, path):
@@ -189,6 +223,17 @@ class Work:
             if not event.get("more"):
                 self.reading = None
             empty, self.waiting = self.waiting, False
+            if self.follows:  # the list again, after it moved
+                if event.get("rows"):
+                    self.missed = 0
+                    if event["rows"] != self.choices.rows:
+                        self.choices.show_choices(event["rows"], event["rates"], bool(event.get("more")))
+                elif self.missed:  # twice without a list: the game has closed it
+                    self.follows = False
+                    self.choices.hide()
+                else:
+                    self.missed, self.seen = 1, None
+                continue
             self.note_alt_e("failed: %s" % event["failed"] if event.get("failed") else "%d choices%s" % (len(event["rows"]), ", by then closed" if closed else ""))
             if closed:
                 continue
@@ -196,7 +241,7 @@ class Work:
                 why = "the picture was not read: " + event["failed"]
                 self.say(why)
             elif event["rows"]:
-                self.listed = True
+                self.listed = self.follows = True
                 self.panel.hide()
                 self.choices.show_choices(event["rows"], event["rates"], bool(event.get("more")))
                 self.say("%d choices of a remnant priced" % len(event["rows"]))

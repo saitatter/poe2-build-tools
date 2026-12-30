@@ -433,6 +433,26 @@ for line in sys.stdin:
     check("that is drawn", any(drawn.pixelColor(x, y).name() == "#d8bd84" for x in range(drawn.width()) for y in range(drawn.height())))
     list_panel.show_nothing("no list")
     check("without a list the panel says so and stays", list_panel.isVisible() and "no list" in list_panel.table.text() and not list_panel.turn.isActive())
+    from poe2.app.price_panel import Slide, scrolled_by
+    named = lambda *names: [row(name, 1, 1.0, 1.0) for name in names]
+    check("a scrolled list is told from another one", (scrolled_by(named("a", "b", "c", "d"), named("c", "d", "e", "f")), scrolled_by(named("c", "d", "e"), named("b", "c", "d")),
+                                                       scrolled_by(named("a", "b"), named("x", "y"))) == (2, -1, 0))
+    list_panel.sorted = False
+    list_panel.show_choices(named("a", "b", "c", "d"), {})
+    list_panel.show_choices(named("b", "c", "d", "e"), {})
+    check("its rows slide to their new places", len(list_panel.table.findChildren(Slide)) == 1 and not list_panel.table.findChildren(Slide)[0].grab().isNull())
+    game, shot = overlay.game, overlay.picture
+    screens = [Image.new("RGB", (495, 900), colour) for colour in ("black", "white")]
+    overlay.game, overlay.picture = lambda: (0, 0, 1600, 900), lambda box: screens[-1]
+    work.follows, work.seen, work.looked, work.reading = True, work.glimpse(screens[0]), 0, None
+    work.follow_list()
+    check("a list that moved is read again", work.reading and work.follows)
+    check("and the choices follow it", until(lambda: not work.reading) and len(list_panel.rows) == 4 and list_panel.rows[0]["name"] == "Orb of <b>")
+    work.looked = 0
+    work.follow_list()
+    check("a list that did not move is not", not work.reading)
+    work.follows = False
+    overlay.game, overlay.picture = game, shot
     list_panel.hide()
     acting(answers)
     panel.show_item("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20\n--------\nUpgrades a Magic item to a Rare item", [])

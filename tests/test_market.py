@@ -295,6 +295,9 @@ check("the choices are found by their right edge, also when a letter was read wr
       "Uncut Spirit Gem (Level 17-19)", "Orb of Transmutation", "Something New"])
 check("a stack is priced whole, one with an unread number each", [(r["count"], r["low"]) for r in rows] == [(2, 10.0), (None, 3.0), (1, 0.05), (1, 11.0), (2, 0.6), (3, None)])
 check("a gem has the range of the levels in maps, or the price of its own", rows[3]["high"] == 70.0 and remnants.known_price("Uncut Spirit Gem (Level 20)", have)[1:] == (900.0, 900.0))
+skills = [(218, 714, "Skill Level 20: Conductive Runes"), (596, 715, "Vbrisium Pile"), (661, 714, "Support: Concussive Runes"), (162, 371, "Runeshape"), (1399, 579, "22")]
+check("a list without a single price is still a list", [r["name"] for r in remnants.choices(skills, have, 1440)] == [s for _, _, s in skills[:3]]
+      and remnants.choices(skills[:1] + skills[3:], have, 1440) == [])
 check("the name of one orb somewhere is no list, one with a number is", remnants.choices(seen[-1:], have, 1440) == [] and len(remnants.choices(seen[:1], have, 1440)) == 1
       and remnants.choices([], have, 1440) == [])
 from PIL import Image

@@ -7,7 +7,7 @@ the keyboard only when you click into it. Nothing is sent to the game: a click b
 """
 import base64, calendar, contextlib, functools, html, re, time
 
-from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF, QTextDocument
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
@@ -305,9 +305,13 @@ class OverGame(QFrame):
             return
         window, _ = overlay.front()
         before, self.down = self.down, overlay.pressed()
-        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos())
+        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos()) and not self.belongs(QCursor.pos())
         if beside or window and window not in (self.over, int(self.winId())):
             self.hide()
+
+    def belongs(self, at):
+        """Whether a click here, beside the panel, is part of using it."""
+        return False
 
     def hideEvent(self, event):
         self.eyes.stop()
@@ -520,6 +524,52 @@ class PricePanel(OverGame):
         return "\n".join([self.plate.text(), self.value.text(), self.listings.text()])
 
 
+def scrolled_by(old, new):
+    """How many rows the list in the game was scrolled between two readings, 0 when that cannot be told."""
+    names = lambda rows: [(row["name"], row["count"]) for row in rows]
+    old, new = names(old), names(new)
+    fits = {}
+    for by in range(1 - len(new), len(old)):
+        both = [(a, b) for a, b in zip(old[max(by, 0):], new[max(-by, 0):])]
+        fits[by] = sum(a == b for a, b in both)
+    best = max(fits, key=lambda by: (fits[by], -abs(by)), default=0)
+    return best if fits.get(best, 0) >= 2 else 0
+
+
+class Slide(QWidget):
+    """Lies over a table for a moment and moves the rows from where they were to where they are."""
+
+    def __init__(self, table, before, after, by, rows):
+        super().__init__(table)
+        self.before, self.after, self.done = before, after, 0.0
+        high = after.height() / after.devicePixelRatio()
+        line = (high - 18) / (rows + 1)  # 8 of padding and 1 of border on each side, the headings a line of their own
+        self.top, self.way = round(9 + line), by * line
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setGeometry(table.rect())
+        self.run = QVariantAnimation(self)
+        self.run.setDuration(180)
+        self.run.setStartValue(0.0)
+        self.run.setEndValue(1.0)
+        self.run.valueChanged.connect(self.step)
+        self.run.finished.connect(self.deleteLater)
+        self.run.start()
+        self.show()
+
+    def step(self, done):
+        self.done = 1 - (1 - done) ** 3  # it slows down as it arrives
+        self.update()
+
+    def paintEvent(self, _):
+        pen = QPainter(self)
+        pen.drawPixmap(0, 0, self.after)  # the frame and the headings
+        pen.setClipRect(1, self.top, self.width() - 2, self.height() - self.top - 1)
+        pen.fillRect(self.rect(), QColor(BOX))
+        pen.drawPixmap(0, round(-self.way * self.done), self.before)
+        pen.drawPixmap(0, round(self.way * (1 - self.done)), self.after)
+        pen.end()
+
+
 class ChoicesPanel(OverGame):
     """What each choice of a remnant is worth, beside the list in the game. It has the order of the game until a heading is clicked."""
     kept = "choices_panel"
@@ -550,9 +600,22 @@ class ChoicesPanel(OverGame):
 
     def show_choices(self, rows, rates, loading=False):
         """rows: what poe2.items.remnants.choices() gives. loading: their prices are being read again."""
+        by = scrolled_by(self.rows, rows) if self.isVisible() and not self.sorted else 0
+        for old in self.table.findChildren(Slide):
+            old.hide()
+            old.deleteLater()
+        before = self.table.grab() if by else None
         self.rows, self.rates, self.loading = rows, rates, loading
         self.fill()
         self.open()
+        if by:
+            self.layout().activate()
+            Slide(self.table, before, self.table.grab(), by, len(rows))
+
+    def belongs(self, at):
+        """The list in the game, where the user drags to scroll it: it takes the left of the screen, a little over half as wide as that is high."""
+        screen = QGuiApplication.primaryScreen().geometry()
+        return at.x() - screen.left() < screen.height() * 0.55
 
     def show_nothing(self, words):
         """Says why there are no choices, instead of going away."""

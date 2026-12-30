@@ -18,6 +18,8 @@ SAME_EDGE = 0.012  # the choices end at the same place on the right, give or tak
 LARGER = 1.5      # small letters are read better in a larger picture
 PATIENCE = 30     # seconds for one picture
 ALIKE = 0.84      # how much of a name has to be read right
+REWARD = re.compile(r"(?i)\W*([\dli|]+\s*[x\u00d7]\s|skill\b|support\b|unique\b|uncut\b)")  # how a choice without a price can begin
+UNPRICED = 3      # lines ending at one edge that make a list, when no name in it has a price
 GEMS = {"skill": (17, 19), "spirit": (17, 19), "support": (1, 5)}  # poe2wiki: what drops from area level 78 on; the list does not say the level
 READ = r"""
 $ErrorActionPreference = 'Stop'
@@ -145,6 +147,12 @@ def choices(lines, values, high):
         read.append((top, right, count, name, known_price(name, values)))
     known = [row for row in read if row[4]]
     near = lambda edge: [row for row in known if abs(row[1] - edge) <= high * SAME_EDGE]
+    if not known:  # skills, supports and the like: then the shape of the list tells it
+        edges = [right for _, right, text in lines if REWARD.match(text)]
+        column = lambda edge: [row for row in read if abs(row[1] - edge) <= high * SAME_EDGE]
+        edge = max(edges, key=lambda e: len(column(e)), default=None)
+        if edge is not None and len(column(edge)) >= UNPRICED:
+            known = column(edge)
     edge = max((row[1] for row in known), key=lambda e: (len(near(e)), e), default=None)
     if edge is None or len(near(edge)) == 1 and not re.match(r"\W*[\dlI|]+\s*[xX\u00d7]", next(text for _, right, text in lines if right == edge)):
         return []  # the name of a single orb is on the screen for many reasons
