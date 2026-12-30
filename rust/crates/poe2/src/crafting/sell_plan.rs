@@ -170,3 +170,62 @@ pub fn judge(steps: &[Step], bench: &mut Bench, buyers: &mut Buyers, start: &[Mo
         finds: hit_combos,
     }
 }
+
+#[allow(clippy::too_many_arguments)]
+pub fn value(
+    engine: &mut dyn crate::pob_engine::Runner,
+    xml: &[u8],
+    market: &mut crate::trade::Market,
+    text: &str,
+    max_cost: f64,
+    price: Option<f64>,
+    refresh: usize,
+    settings: &crate::config::Settings,
+) -> Result<String, String> {
+    use crate::{
+        items::parse,
+        trade::{combos::Book, price_item, sales::Ledger},
+    };
+    let parsed = parse(text);
+    let item = super::study(engine, xml, market, text, "", "", "", settings)?;
+    let now = match price {
+        Some(p) => p,
+        None => price_item::estimate(market, text).map_err(|e| e.to_string())?.0.unwrap_or(0.0),
+    };
+    let ledger = Ledger::of(market).map_err(|e| e.to_string())?;
+    let (share, share_src) = ledger.share();
+    let mut book = Book::load(&market.site.data, &market.league).map_err(|e| e.to_string())?;
+    let list = book.combos.get(&parsed.class).cloned().unwrap_or_default();
+    let _ = book.refresh(market, &list, refresh);
+    let ts = market.site.clock.now();
+    let cls_combos: Vec<(Combo, f64)> = list.into_iter().filter_map(|c| Some((c.clone(), book.price(&c, ts)?))).collect();
+    let known: HashMap<String, f64> = market.ninja().map(|m| m.iter().map(|(k, &v)| (k.clone(), v)).collect()).unwrap_or_default();
+    let base_vals = combos::base_values(text);
+    let fixed: Vec<String> =
+        text.lines().map(str::trim).filter(|l| l.ends_with("(implicit)") || l.ends_with("(enchant)") || l.ends_with("(rune)")).map(str::to_owned).collect();
+    let mut buyers = Buyers::new(item.mods.clone(), base_vals, fixed, cls_combos, now, share);
+    let mut bench = Bench::new(item.pool.clone(), item.limit, 1);
+    let mut best: Option<SellPlan> = None;
+    for &(name, minimum) in &[("Exalted Orb", 0u32), ("Greater Exalted Orb", 35), ("Chaos Orb", 0)] {
+        let Some(&cost) = known.get(&name.to_lowercase()).filter(|&&c| c <= max_cost) else { continue };
+        let kind = if name.contains("Chaos") { StepKind::Chaos { minimum, only: None, lowest: false } } else { StepKind::Exalt { minimum, only: None } };
+        let step = Step { name: name.into(), cost, kind };
+        let plan = judge(&[step], &mut bench, &mut buyers, &item.mods, 600);
+        if best.as_ref().is_none_or(|b| plan.net > b.net) {
+            best = Some(plan);
+        }
+    }
+    let mut lines = vec![
+        format!("{} ({}), item level {}", parsed.title, parsed.class, parsed.ilvl),
+        format!("As it is: ~{now:.0} ex (sell_plan counts {:.0}% as income, {share_src})", share * 100.0),
+    ];
+    match best {
+        Some(p) if p.net > 1.0 => {
+            let names = p.steps.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(" -> ");
+            lines.push(format!("Best plan (up to {max_cost:.0} ex): {names}"));
+            lines.push(format!("  expected profit {:+.1} ex | average cost ~{:.1} ex | better {:.0}%, worse {:.0}%", p.net, p.cost, p.better * 100.0, p.worse * 100.0));
+        }
+        _ => lines.push(format!("Sell as it is: no crafting step within {max_cost:.0} ex adds expected profit.")),
+    }
+    Ok(lines.join("\n"))
+}

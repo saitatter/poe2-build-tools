@@ -32,7 +32,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### CI & Build
-- The Rust port in `rust/` now covers the full library with tests: the database, settings, items, waystone search, Expedition planner and image vision (icons, detonator, walls, explosive counter, map tracking), poe.ninja and trade site client, sales ledger and learned rules/weights, modifier combinations, unique uses, item pricing, triage, stash tabs and grid/hand/painting, Path of Building LuaJIT engine FFI, crafting simulation and plans (sell, worn, corruption), trade upgrade search, set checking and best-set optimization, PoB login transport, Maxroll build converter, and all character analysis tools. The MCP server and GPUI window come next.
+- The Rust port in `rust/` now includes the `poe2-cli` crate (41-tool concurrent JSON-RPC 2.0 MCP server with PoB engine pooling and CLI subcommands) alongside the full `poe2` library and its tests. The GPUI desktop window comes next.
 - Python 3.13 or newer is needed from the source; 3.8 is no longer tested.
 
 ### Fixes

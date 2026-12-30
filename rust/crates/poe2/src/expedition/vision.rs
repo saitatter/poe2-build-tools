@@ -56,6 +56,10 @@ pub fn fit_height(image: &RgbImage) -> RgbImage {
     imageops::resize(image, nw, HEIGHT, imageops::FilterType::Lanczos3)
 }
 
+pub fn open_rgb(path: &Path) -> Result<RgbImage, String> {
+    image::open(path).map(|i| i.to_rgb8()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 pub fn learn(image: &RgbImage, x: i32, y: i32) -> RgbaImage {
     let half = (LEARNED / 2) as i32;
     let mut piece = RgbaImage::from_pixel(LEARNED, LEARNED, Rgba([0, 0, 0, 0]));

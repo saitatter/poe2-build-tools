@@ -1,0 +1,20 @@
+[package]
+name = "poe2-cli"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Command-line programs and MCP server for poe2-tools"
+
+[[bin]]
+name = "poe2-cli"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+poe2 = { path = "../poe2" }
+regex = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

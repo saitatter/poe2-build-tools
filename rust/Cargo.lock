@@ -609,6 +609,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "poe2-cli"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "image",
+ "poe2",
+ "regex",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "primal-check"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
