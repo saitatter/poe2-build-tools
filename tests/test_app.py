@@ -9,6 +9,7 @@ from poe2.core import config, store
 from poe2.items import expedition as e, expedition_counter, expedition_walls, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
 from poe2.items.expedition_marks import Marks
 from poe2.items.items import read_items
+from poe2.items import waystone as stash_waystone
 from poe2.trade import sales
 
 failures, problems = [], []
@@ -38,10 +39,10 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
 
 from PyQt6.QtGui import QFont, QFontMetricsF
 from PyQt6.QtCore import QEvent, QPoint, QRect, QPointF, Qt
-from PyQt6.QtGui import QKeySequence, QMouseEvent
+from PyQt6.QtGui import QGuiApplication, QKeySequence, QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, upkeep, window as w
+from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, upkeep, waystones, window as w
 from poe2.app.expedition import ExpeditionPage
 from poe2.items.expedition_follow import Follow as map_marks_follow
 from poe2.core import program
@@ -736,6 +737,45 @@ for line in sys.stdin:
           and jobs.hotkey("Shift+E") == ("Shift+E", [0x10, 0x45]) and jobs.hotkey("Shift+!") == jobs.hotkey("!") == ("Shift+1", [0x10, 0x31]))
     settings.fields["price_key"].setKeySequence(QKeySequence("Alt+E"))
     settings.save()
+
+    window.go("waystones")
+    stones = window.pages["waystones"]
+    words = stones.result.toPlainText
+    check("nothing is chosen at first", words() == "" and len(stones.known["mods"]) == 32)
+    stones.fields["tier_from"].setValue(14)
+    stones.fields["pack_size"].setText("25")
+    stones.picks["avoid"]["MapPlayerEnfeeble"][0].click()
+    line, roll = stones.picks["want"]["MapMonsterDamageAsFire"]
+    roll.setText("15")
+    roll.textEdited.emit("15")
+    stones.fields["uncorrupted"].setChecked(True)
+    made = words()
+    check("the choices become the words of the search", line.isChecked() and made == stash_waystone.search({"tier": (14, 16), "pack_size": 25, "corrupted": "no", "want": {"MapMonsterDamageAsFire": 15}, "avoid": {"MapPlayerEnfeeble": 0}}))
+    stones.copy()
+    check("they are copied to paste", QGuiApplication.clipboard().text() == made)
+    stones.fields["tier_to"].setValue(3)
+    check("the lowest tier goes along below the highest", stones.fields["tier_from"].value() == 3)
+    stones.fields["tier_to"].setValue(16)
+    stones.fields["tier_from"].setValue(14)
+    stones.named = lambda *_: "Juiced"
+    stones.add_profile()
+    stones.reset()
+    stones.fields["auto"].setChecked(True)
+    stones.fields["delirious"].setChecked(True)
+    check("a profile has choices of its own, copied on every change when asked", words() == "delir" == QGuiApplication.clipboard().text())
+    window.go("stash")
+    window.go("waystones")
+    check("the open profile is kept", stones.names.currentText() == "Juiced" and words() == "delir")
+    stones.open_profile("Default")
+    check("and so is the other", words() == made)
+    opened = []
+    with mock.patch.object(waystones.webbrowser, "open", opened.append):
+        stones.open_trade()
+    check("the trade site is opened with the same search", len(opened) == 1 and "map.waystone" in opened[0] and "map_tier" in opened[0] and stones.said.text() == "")
+    before = window.menu["waystones"].icon().cacheKey()
+    Image.new("RGBA", (40, 40), (200, 90, 20, 255)).save(os.path.join(page.icon_folder, "page_waystones.png"))
+    window.show_pictures()
+    check("the menu shows the picture of the game once it is there", window.menu["waystones"].icon().cacheKey() != before)
 
     # the Expedition page
     made, window.expedition, started, was = window.expedition, None, w.STARTED, window.page

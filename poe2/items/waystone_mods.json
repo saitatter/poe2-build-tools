@@ -1,0 +1,366 @@
+{
+ "mods": [
+  {
+   "name": "Painful",
+   "lines": [
+    "#% increased Monster Damage"
+   ],
+   "range": [
+    5,
+    24
+   ],
+   "stat": "explicit.stat_1890519597",
+   "id": "MapMonsterDamageIncrease"
+  },
+  {
+   "name": "of Hexwarding",
+   "lines": [
+    "#% less effect of Curses on Monsters"
+   ],
+   "range": [
+    20,
+    50
+   ],
+   "stat": "explicit.stat_3796523155",
+   "id": "MapMonstersCurseEffectOnSelf"
+  },
+  {
+   "name": "Tough",
+   "lines": [
+    "#% more Monster Life"
+   ],
+   "range": [
+    10,
+    30
+   ],
+   "stat": "explicit.stat_95249895",
+   "id": "MapMonsterLifeIncrease"
+  },
+  {
+   "name": "of the Prism",
+   "lines": [
+    "+#% Monster Elemental Resistances"
+   ],
+   "range": [
+    20,
+    40
+   ],
+   "stat": "explicit.stat_1054098949",
+   "id": "MapMonsterElementalResistances"
+  },
+  {
+   "name": "of Exposure",
+   "lines": [
+    "-#% maximum Player Resistances"
+   ],
+   "range": [
+    3,
+    10
+   ],
+   "stat": "explicit.stat_3376488707",
+   "id": "MapPlayerMaximumResists"
+  },
+  {
+   "name": "of Sleet",
+   "lines": [
+    "Area has patches of Chilled Ground"
+   ],
+   "stat": "explicit.stat_349586058",
+   "id": "MapSpreadChilledGround"
+  },
+  {
+   "name": "of Flames",
+   "lines": [
+    "Area has patches of Ignited Ground"
+   ],
+   "stat": "explicit.stat_133340941",
+   "id": "MapSpreadBurningGround"
+  },
+  {
+   "name": "of Shocking",
+   "lines": [
+    "Area has patches of Shocked Ground"
+   ],
+   "stat": "explicit.stat_3477720557",
+   "id": "MapSpreadShockedGround"
+  },
+  {
+   "name": "Penetrating",
+   "lines": [
+    "Monster Damage Penetrates #% Elemental Resistances"
+   ],
+   "range": [
+    6,
+    16
+   ],
+   "stat": "explicit.stat_1898978455",
+   "id": "MapMonstersElementalPenetration"
+  },
+  {
+   "name": "of Overpowering",
+   "lines": [
+    "Monster have #% increased Elemental Ailment Application"
+   ],
+   "range": [
+    60,
+    130
+   ],
+   "stat": "explicit.stat_3877264671",
+   "id": "MapMonsterElementAilmentChance"
+  },
+  {
+   "name": "Shattering",
+   "lines": [
+    "Monsters Break Armour equal to #% of Physical Damage dealt"
+   ],
+   "range": [
+    15,
+    45
+   ],
+   "stat": "explicit.stat_1879340377",
+   "id": "MapMonsterArmourBreak"
+  },
+  {
+   "name": "of Enduring",
+   "lines": [
+    "Monsters are Armoured"
+   ],
+   "stat": "explicit.stat_2539290279",
+   "id": "MapMonsterArmoured"
+  },
+  {
+   "name": "of Evasion",
+   "lines": [
+    "Monsters are Evasive"
+   ],
+   "stat": "explicit.stat_2570249991",
+   "id": "MapMonsterEvasive"
+  },
+  {
+   "name": "Profane",
+   "lines": [
+    "Monsters deal #% of Damage as Extra Chaos"
+   ],
+   "range": [
+    5,
+    24
+   ],
+   "stat": "explicit.stat_2200661314",
+   "id": "MapMonsterDamageAsChaos"
+  },
+  {
+   "name": "Frostbitten",
+   "lines": [
+    "Monsters deal #% of Damage as Extra Cold"
+   ],
+   "range": [
+    5,
+    24
+   ],
+   "stat": "explicit.stat_211727",
+   "id": "MapMonsterDamageAsCold"
+  },
+  {
+   "name": "Infernal",
+   "lines": [
+    "Monsters deal #% of Damage as Extra Fire"
+   ],
+   "range": [
+    5,
+    24
+   ],
+   "stat": "explicit.stat_92381065",
+   "id": "MapMonsterDamageAsFire"
+  },
+  {
+   "name": "Thunderous",
+   "lines": [
+    "Monsters deal #% of Damage as Extra Lightning"
+   ],
+   "range": [
+    5,
+    24
+   ],
+   "stat": "explicit.stat_512071314",
+   "id": "MapMonsterDamageAsLightning"
+  },
+  {
+   "name": "of Buffering",
+   "lines": [
+    "Monsters gain #% of maximum Life as Extra maximum Energy Shield"
+   ],
+   "range": [
+    12,
+    25
+   ],
+   "stat": "explicit.stat_2887760183",
+   "id": "MapMonsterEnergyShield"
+  },
+  {
+   "name": "Venomous",
+   "lines": [
+    "Monsters have #% chance to Poison on Hit"
+   ],
+   "range": [
+    13,
+    40
+   ],
+   "stat": "explicit.stat_95221307",
+   "id": "MapMonsterPoisoning"
+  },
+  {
+   "name": "Puncturing",
+   "lines": [
+    "Monsters have #% chance to inflict Bleeding on Hit"
+   ],
+   "range": [
+    5,
+    25
+   ],
+   "stat": "explicit.stat_2506820610",
+   "id": "MapMonsterBleeding"
+  },
+  {
+   "name": "Precise",
+   "lines": [
+    "Monsters have #% increased Accuracy Rating"
+   ],
+   "range": [
+    10,
+    50
+   ],
+   "stat": "explicit.stat_1588049749",
+   "id": "MapMonsterAccuracy"
+  },
+  {
+   "name": "Fleeting",
+   "lines": [
+    "Monsters have #% increased Attack, Cast and Movement Speed"
+   ],
+   "range": [
+    10,
+    15
+   ],
+   "stat": "explicit.stat_3909654181",
+   "id": "MapMonsterSpeedIncrease"
+  },
+  {
+   "name": "Destructive",
+   "lines": [
+    "Monsters have #% increased Critical Hit Chance",
+    "Monsters have +#% Critical Damage Bonus"
+   ],
+   "range": [
+    80,
+    300
+   ],
+   "stat": "explicit.stat_2753083623",
+   "id": "MapMonsterCritIncrease"
+  },
+  {
+   "name": "Impacting",
+   "lines": [
+    "Monsters have #% increased Stun Buildup"
+   ],
+   "range": [
+    50,
+    110
+   ],
+   "stat": "explicit.stat_115425161",
+   "id": "MapMonsterStunBuildup"
+  },
+  {
+   "name": "of the Unwavering",
+   "lines": [
+    "Monsters have #% increased Stun Threshold",
+    "Monsters have #% increased Ailment Threshold"
+   ],
+   "range": [
+    30,
+    79
+   ],
+   "stat": "explicit.stat_4101943684",
+   "id": "MapMonsterStunAilmentThreshold"
+  },
+  {
+   "name": "of Obstruction",
+   "lines": [
+    "Monsters take #% reduced Extra Damage from Critical Hits"
+   ],
+   "range": [
+    15,
+    30
+   ],
+   "stat": "explicit.stat_337935900",
+   "id": "MapMonstersBaseSelfCriticalMultiplier"
+  },
+  {
+   "name": "of Erosion",
+   "lines": [
+    "Players are periodically Cursed with Elemental Weakness"
+   ],
+   "stat": "explicit.stat_554690751",
+   "id": "MapPlayerElementalWeakness"
+  },
+  {
+   "name": "of Enfeebling",
+   "lines": [
+    "Players are periodically Cursed with Enfeeble"
+   ],
+   "stat": "explicit.stat_2029171424",
+   "id": "MapPlayerEnfeeble"
+  },
+  {
+   "name": "of Slowing",
+   "lines": [
+    "Players are periodically Cursed with Temporal Chains"
+   ],
+   "stat": "explicit.stat_1629357380",
+   "id": "MapPlayerTemporalChains"
+  },
+  {
+   "name": "of Drought",
+   "lines": [
+    "Players gain #% reduced Flask Charges"
+   ],
+   "range": [
+    20,
+    35
+   ],
+   "stat": "explicit.stat_2549889921",
+   "id": "MapPlayerFlaskChargeGain"
+  },
+  {
+   "name": "of Fatigue",
+   "lines": [
+    "Players have #% less Cooldown Recovery Rate"
+   ],
+   "range": [
+    15,
+    30
+   ],
+   "stat": null,
+   "id": "MapPlayerCooldownRecovery"
+  },
+  {
+   "name": "of Smothering",
+   "lines": [
+    "Players have #% less Recovery Rate of Life and Energy Shield"
+   ],
+   "range": [
+    20,
+    40
+   ],
+   "stat": "explicit.stat_4181072906",
+   "id": "MapPlayerRecoveryRate"
+  }
+ ],
+ "yields": [
+  "#% more Magic and Rare Monsters",
+  "#% more Pack size",
+  "#% more Rarity of Items found in this Area",
+  "#% more Waystones found in Area",
+  "Monsters have #% more Effectiveness",
+  "Rare Monsters have #% more chance of Monster Modifiers"
+ ]
+}

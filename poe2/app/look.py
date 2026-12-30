@@ -39,6 +39,10 @@ QPushButton[chip="true"]:checked { background: %(GOLD)s; color: %(INK)s; }
 QPushButton[nav="true"] { background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 14px; color: #b8bcc6; }
 QPushButton[nav="true"]:hover { background: #1a1c21; color: %(TEXT)s; }
 QPushButton[nav="true"]:checked { background: #23211c; border-left-color: %(GOLD)s; color: #fff2c6; }
+QPushButton[pick] { background: transparent; border: none; border-radius: 3px; padding: 6px 8px; text-align: left; color: #b8bcc6; }
+QPushButton[pick]:hover { background: #2a2d34; color: %(TEXT)s; }
+QPushButton[pick="want"]:checked { background: #24402c; color: #c9f0d2; }
+QPushButton[pick="avoid"]:checked { background: #4a2622; color: #ffd0c8; }
 QPushButton[cross="true"] { background: transparent; border: none; border-radius: 8px; padding: 0; }
 QPushButton[cross="true"]:hover { background: #a33a2c; }
 QLineEdit, QComboBox, QSpinBox { background: %(FIELD)s; border: 1px solid %(EDGE)s; border-radius: 4px; padding: 5px 8px; selection-background-color: %(DONE)s; }
@@ -93,7 +97,7 @@ def style(height=0):
 GLYPHS = {"help": 0xE897, "stash": 0xE7B8, "todo": 0xE9D5, "expedition": 0xE707, "wealth": 0xE9D2, "sales": 0xE8EC, "settings": 0xE713, "collect": 0xE722, "price": 0xE8EF,
           "all": 0xE8FD, "import": 0xE896, "stop": 0xE71A, "copy": 0xE8C8, "web": 0xE774, "filter": 0xE71C, "again": 0xE72C, "sold": 0xE8FB, "undo": 0xE7A7,
           "off": 0xE74D, "add": 0xE710, "list": 0xEA37, "picture": 0xE8B9, "craft": 0xE90F, "character": 0xE77B, "open": 0xE8E5, "paste": 0xE77F, "plan": 0xE768, "place": 0xE707,
-          "clear": 0xE75C, "check": 0xE73E, "back": 0xE72B, "listed": 0xE8EC, "withdrawn": 0xE711, "menu": 0xE700, "show": 0xE7B3, "save": 0xE74E}
+          "clear": 0xE75C, "check": 0xE73E, "back": 0xE72B, "listed": 0xE8EC, "withdrawn": 0xE711, "menu": 0xE700, "show": 0xE7B3, "save": 0xE74E, "waystones": 0xE81E}
 _icons = {}
 
 

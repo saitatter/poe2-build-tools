@@ -1,6 +1,6 @@
 """The window of the project: a menu of pages on the left, the page beside it, and what a button does in the line below.
 
-Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings] [FILE]        (or poe2-tools.bat)
+Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | waystones | settings] [FILE]        (or poe2-tools.bat)
 FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed. The program
 reads what you copied and where your mouse is; all it sends to the game is one Ctrl+C when you press Alt+E for a price. A second start brings the open window to the front.
 """
@@ -15,6 +15,7 @@ from poe2.app import look, TITLE
 from poe2.app.look import FIELD, MUTED, PANEL, TEXT, Bar, button, icon, label
 from poe2.app.pages import Sales, Settings, ToDo, Wealth
 from poe2.app.stash import StashPage
+from poe2.app.waystones import Waystones
 from poe2.app.shortcut import ICON
 from poe2.core import config, pob_engine, version
 from poe2.items import stash_icons, stash_jobs
@@ -26,6 +27,7 @@ PAGES = (("stash", "Stash", "Prices on the items of your stash tabs, and what to
          ("expedition", "Expedition", "Plans where the explosives go, from a screenshot of the map."),
          ("wealth", "Wealth", "What your tabs ask over time, and what you have sold."),
          ("sales", "Sales", "Your listings and sales, and what they say about your prices."),
+         ("waystones", "Waystones", "Makes the words to paste in the stash search, to find the waystones you want."),
          ("settings", "Settings", "League, account, build and how items are priced."))
 WIDE, NARROW = 186, 54
 STARTED = time.time()
@@ -38,6 +40,7 @@ def updated():
 
 class Window(QMainWindow):
     released = pyqtSignal(object)  # a newer version, found beside the window
+    pictured = pyqtSignal()  # the pictures of the menu were downloaded beside it
 
     def __init__(self, path=OPEN, image=None, details_file=DETAILS, expedition=None):
         """expedition: a made ExpeditionPage; else it is made when it is first opened, because it needs numpy and scipy."""
@@ -79,7 +82,7 @@ class Window(QMainWindow):
             made.setProperty("nav", "true")
             made.setCheckable(True)
             made.setIcon(icon(name, "#b8bcc6"))
-            made.setIconSize(QSize(18, 18))
+            made.setIconSize(QSize(22, 22))
             made.setShortcut("Ctrl+%d" % (n + 1))
             menu.addWidget(made)
             self.menu[name] = made
@@ -95,7 +98,7 @@ class Window(QMainWindow):
         right.addWidget(self.stack, 1)
         across.addLayout(right, 1)
         self.stash = StashPage(path, image, details_file, self.told)
-        self.pages = {"stash": self.stash, "todo": ToDo(self.stash, self.go), "wealth": Wealth(self.stash), "sales": Sales(self.stash), "settings": Settings(self.stash)}
+        self.pages = {"stash": self.stash, "todo": ToDo(self.stash, self.go), "wealth": Wealth(self.stash), "sales": Sales(self.stash), "waystones": Waystones(), "settings": Settings(self.stash)}
         for page in self.pages.values():
             self.stack.addWidget(getattr(page, "widget", page))
         self.page = None
@@ -105,9 +108,18 @@ class Window(QMainWindow):
         self.statusBar().setSizeGripEnabled(False)
         if expedition:
             self.add_expedition(expedition)
-        self.stash.changed = lambda: self.page not in ("stash", "expedition", "settings") and self.pages[self.page].fill()
+        self.stash.changed = lambda: self.page not in ("stash", "expedition", "waystones", "settings") and self.pages[self.page].fill()
+        self.pictured.connect(self.show_pictures)
+        self.show_pictures()
         self.fold(False)
         self.go("stash")
+
+    def show_pictures(self):
+        """The game's own pictures in the menu, where they are there; the other pages keep their drawn icons."""
+        for name, made in self.menu.items():
+            path = os.path.join(self.stash.icon_folder, "page_%s.png" % name)
+            if os.path.exists(path):
+                made.setIcon(QIcon(path))
 
     def without_pob(self):
         """The line above every page while Path of Building is not installed."""
@@ -326,7 +338,7 @@ def run(page=None, file=None, image=None, plan=None):
     window.show()
     window.pages["sales"].session.begin()
     window.stash.work.upkeep.begin()
-    stash_icons.fetch_later(window.stash.icon_folder)
+    stash_icons.fetch_later(window.stash.icon_folder, window.pictured.emit)
     window.look_for_version()
     if page and page != "stash":
         window.ask(page, file)
