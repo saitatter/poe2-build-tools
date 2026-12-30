@@ -7,6 +7,8 @@ wait it asked for is over. On top of that all kinds of requests together are kep
 2026-12-26 the site refused us nine times for 10 minutes, well inside the limits it announces, seven of them at
 24-34 requests of all kinds in 5 minutes and two at 12, soon after an earlier refusal. This is a guess from those
 times, not a published rule.
+All 20 refusals up to 2026-12-29 came with 14 or more requests in the last 5 minutes, so the first few of a quiet time, as for one price
+check, follow each other quickly; only then do they keep their distance.
 Refusals are kept in rate_log, and what changes slowly in site_cache.
 """
 import http.client, json, os, time, urllib.error, urllib.request
@@ -18,6 +20,7 @@ RATE = os.path.join(config.ROOT, "data", "rate_state")
 LOG = os.path.join(config.ROOT, "data", "rate_log")
 SITE = os.path.join(config.ROOT, "data", "site_cache")
 GAP = {"search": 12, "exchange": 12, "fetch": 2.5}  # least seconds between two requests of a kind
+QUICK, QUICK_UNDER = {"search": 2, "exchange": 2, "fetch": 0.5}, 8  # the same while fewer requests than this were sent in 5 minutes
 TOTAL, TOTAL_WINDOW = 15, 300   # requests of all kinds together
 CAREFUL, CAREFUL_FOR = 8, 1800  # the same, for this many seconds after a refusal has ended
 
@@ -180,10 +183,11 @@ class Site:
         times = self.history.setdefault(policy, [])
         times[:] = [t for t in times if t > time.time() - 21600]
         now, wait = time.time(), 0
-        if times:
-            wait = max(0, times[-1] + GAP.get(policy, 0) - now)
         total = CAREFUL if now - self.blocked < CAREFUL_FOR else TOTAL
         everything = sorted(t for kind in self.history.values() for t in kind if t > now - TOTAL_WINDOW)
+        gap = GAP if len(everything) >= QUICK_UNDER or total == CAREFUL else QUICK
+        if times:
+            wait = max(0, times[-1] + min(gap.get(policy, 0), GAP.get(policy, 0)) - now)
         if len(everything) >= total:
             wait = max(wait, everything[-total] + TOTAL_WINDOW - now)
         for hits, window in self.rules.get(policy, [(3, 10)]):

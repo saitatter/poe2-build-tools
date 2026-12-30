@@ -50,7 +50,7 @@ class History:
         """price: what a search or poe.ninja answered for this item; predictions are not learned from."""
         if item["rarity"] not in ("Rare", "Magic") or not price or price.get("history") or price.get("typical") is None:
             return
-        row = {"id": sales.identity(item), "class": item["class"], "shape": shape(item["mods"]), "time": self.now, "by": "cheap quarter",
+        row = {"id": sales.identity(item), "class": item["class"], "shape": shape(item["mods"]), "time": price.get("at") or self.now, "by": "cheap quarter",
                "price": {k: price.get(k) for k in ("typical", "low", "matches", "how")}}
         self.added.append(row)
 

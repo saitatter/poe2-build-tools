@@ -77,6 +77,8 @@ class Work:
         if not (self.hand or self.checking):
             return self.ears.stop()
         self.follow_reading()
+        if self.single:  # sooner than the page does it
+            self.follow_single()
         change = stash_hand.clipboard_change()
         if change == self.copied:
             return
@@ -393,11 +395,25 @@ class Work:
             if not same:
                 self.panel.show_price(known[1], self.page.rates)
             return
+        entry, sure = (None, False) if same else self.glance(text)
+        if entry:
+            self.panel.show_price(entry, entry.get("rates") or self.page.rates, None if sure else "From before or from similar items. Searching...")
+        if sure:
+            self.watched, self.answers[text] = None, (time.time(), entry)
+            self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.page.rates))
+            return self.controls()
         self.watched = text
         running = self.single and self.single_of[2] == text
         if not (running or self.waiting_single and self.waiting_single[0]["text"] == text):
-            self.panel.searching("Searching the trade site...")
+            self.panel.searching("Searching..." if not entry else "From before or from similar items. Searching...")
             self.price_one({"text": text}, fresh=False, over=True)
+
+    def glance(self, text):
+        """What is known of an item without a request."""
+        try:
+            return one.glance(text, stash_jobs.options()["min_sell"])
+        except (MarketError, OSError):
+            return None, False
 
     def show_over(self, entry):
         """The price of a price checked item, in the panel over the game."""
@@ -414,7 +430,7 @@ class Work:
     def search_chosen(self, text, chosen):
         if not chosen and parse(text)["rarity"] != "Unique":
             return self.panel.say("Tick at least one modifier.")
-        self.watched = text
+        self.watched, self.panel.meanwhile = text, None  # what was known is not about these modifiers
         self.panel.searching("Searching the trade site...")
         self.price_one({"text": text}, chosen or None, over=True)
 

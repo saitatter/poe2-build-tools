@@ -1,12 +1,13 @@
 """What currency, other stackable things and uniques cost: poe.ninja, and the trade site's currency exchange.
 
-Cheap currency comes from poe.ninja only: the site's exchange listings cannot express fractions well and are full of junk
-offers (a Regal Orb shows ~10 exalted instead of ~1), because that trading happens in the in-game Currency
-Exchange. poe.ninja's digest of the in-game exchange is used for it, and the price says which source it is.
+poe.ninja's digest of the in-game Currency Exchange comes first: one download has every price. The exchange of the trade site is asked
+only for what is missing there. It wants a login now (HTTP 401), and before that its listings were mostly junk: of 52 questions up to
+2026-12-30 not one gave a usable price, and each took a request from the few that the site allows.
 """
-import re, urllib.parse
+import re, time, urllib.parse
 
-from poe2.core import config
+from poe2.core import config, store
+from poe2.trade import site
 from poe2.trade.site import TRADE, MarketError, RateLimited, Site
 
 NINJA = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
@@ -15,6 +16,7 @@ NINJA_TYPES = ["Currency", "Fragments", "Runes", "Essences", "UncutGems", "Ritua
 NINJA_UNIQUES = "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
 UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJewels", "UniqueFlasks", "UniqueCharms"]
 REFUSED_HOURS, LOGIN_HOURS = 1, 24  # an exchange price that the site would not give, or only with a login, is not asked for again before this
+LOGIN, CLOSED = re.compile("HTTP 40[13] "), "the exchange wants a login"
 STALE_HOURS = 72  # rates this old still serve while poe.ninja does not answer
 
 
@@ -23,7 +25,7 @@ def _failed(answer):
 
 
 def _again(answer):
-    return LOGIN_HOURS if re.match("HTTP 40[13] ", answer["failed"]) else REFUSED_HOURS
+    return LOGIN_HOURS if LOGIN.match(answer["failed"]) else REFUSED_HOURS
 
 
 class Rates(Site):
@@ -38,6 +40,11 @@ class Rates(Site):
         if self._ninja is None:
             self._ninja = self.cached("ninja " + self.league, 1, self._load_ninja, stale=STALE_HOURS)
         return self._ninja
+
+    def renew(self, hours=0.75):
+        """Reads the prices of poe.ninja again before they are too old, so that no price check has to wait for that."""
+        self.cached("ninja " + self.league, hours, self._load_ninja)
+        self.cached("uniques " + self.league, 3 * hours, self._load_uniques)
 
     def _load_ninja(self):
         values, rates = {}, None
@@ -94,6 +101,9 @@ class Rates(Site):
         key = name.lower()
         if key in self._official:
             return self._official[key]
+        closed = store.entry(site.SITE, CLOSED)
+        if closed and time.time() - closed["time"] < LOGIN_HOURS * 3600:
+            raise MarketError(closed["value"])  # whatever is asked for
         if self._ids is None:
             self._ids = self.cached("currency ids", 168, lambda: {
                 e["text"].lower(): e["id"] for g in self.get(TRADE + "/data/static", policy="data")["result"]
@@ -111,6 +121,8 @@ class Rates(Site):
         except RateLimited:
             raise  # says how long to wait, and nothing more is sent until then
         except MarketError as error:
+            if LOGIN.match(str(error)):
+                store.put(site.SITE, {CLOSED: {"time": time.time(), "value": str(error)}}, days=30)
             return {"failed": str(error)}
 
     def _load_official(self, key):
@@ -132,16 +144,15 @@ class Rates(Site):
     def value(self, name):
         """(value in exalted, source) of one stackable, or (None, None)."""
         digest = self.ninja().get(name.lower())
-        if digest is None or digest >= 5:
-            try:
-                official = self.official(name)
-            except MarketError:
-                if digest is None:
-                    raise
-                official = None  # the trade site is refusing requests; the digest still answers
-            if official:
-                return official, "trade site"
-        return (digest, "poe.ninja") if digest is not None else (None, None)
+        if digest is not None:
+            return digest, "poe.ninja"
+        try:
+            official = self.official(name)
+        except MarketError as error:
+            if not LOGIN.match(str(error)):
+                raise
+            official = None  # nobody without a login gets an answer: no price is known, which is no failure
+        return (official, "trade site") if official else (None, None)
 
     def divine(self):
         """Exalted per Divine Orb."""

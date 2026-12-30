@@ -3,11 +3,13 @@
 It gives way to the user: nothing starts within ten minutes of a search, and a price check ends what runs here. The trade site
 allows about 15 requests in 5 minutes, and an import takes one for every ten items.
 """
-import time
+import contextlib, threading, time
 
 from PyQt6.QtCore import QTimer
 
 from poe2.items import stash_jobs, stash_run
+from poe2.trade.rates import Rates
+from poe2.trade.site import MarketError
 
 BY = "Automatic update"
 EVERY = 2 * 3600  # seconds between two imports
@@ -25,12 +27,21 @@ class Upkeep:
 
     def begin(self):
         self.clock.start(60 * 1000)
+        self.warm()
+
+    def warm(self):
+        """Keeps the prices of poe.ninja fresh in the background; most of the time there is nothing to do."""
+        def read():
+            with contextlib.suppress(MarketError, OSError):  # the old prices still serve
+                Rates().renew()
+        threading.Thread(target=read, daemon=True).start()
 
     def runs(self):
         return bool(self.work.outside and self.work.outside["by"] == BY)
 
     def due(self):
         """Starts what is due, if nobody needs the trade site now."""
+        self.warm()
         work, now = self.work, self.now()
         if not stash_jobs.options()["auto_import"] or not stash_jobs.settings().get("account"):
             return

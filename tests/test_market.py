@@ -45,12 +45,25 @@ clock, now = time.time, time.time()
 site.time.time = lambda: now  # stands still: a busy computer may need more than a second for these lines
 first._pace("search")
 second._reload_rate()
-check("another program keeps the 12 s gap", second._wait("search") == 12)
+second.rules = {"search": [(5, 10)]}  # what the site announces
+check("the first few follow each other quickly, also from another program", second._wait("search") == 2)
+second.history["data"] = [now - 200 + n for n in range(7)]
+check("after that a search keeps the 12 s gap", second._wait("search") == 12)
+second.history["data"] = []
+second.blocked = now - 60
+check("so it does soon after a refusal", second._wait("search") == 12)
+second.blocked = 0
 site.time.time = clock
+first.history["data"] = [now - 100 + n for n in range(7)]
+with store.transaction(site.RATE):
+    first._save_rate()
 first.until = time.time() + 5
 before = len(first.history["search"])
 check("a request that would come too late is not waited for", refused(lambda: first._pace("search")) and len(first.history["search"]) == before)
 first.until = None
+first.history["data"] = []
+with store.transaction(site.RATE):
+    first._save_rate()
 check("downloads have their own shorter gap", second._wait("fetch") == 0)
 
 first._note(headers("1:10:0,29:300:0"), "search")
@@ -124,16 +137,26 @@ for _ in range(3):  # three programs, or one that prices many items
     asking = Market()
     asking._ids, asking._ninja, asking.get = {"divine orb": "divine"}, {"divine orb": 300.0}, refuse
     prices = [asking.divine() for _ in range(4)]
-check("an exchange price the site refuses is asked once, and the digest answers", sent == ["exchange"] and prices == [300.0] * 4)
+check("what poe.ninja has needs no request", sent == [] and prices == [300.0] * 4)
+asking._ninja = {}
+check("what it lacks is asked once, also when the site refuses", refused(asking.divine) and refused(asking.divine) and sent == ["exchange"])
 kept = store.entries(site.SITE)
 kept["official %s divine orb" % asking.league]["time"] -= 3601
 store.put(site.SITE, kept)
-asking.divine()
+refused(asking.divine)
 check("an hour later it is asked again", len(sent) == 2)
 kept["official %s divine orb" % asking.league]["value"] = {"failed": "HTTP 401 from the site: Unauthorized"}
 store.put(site.SITE, kept)
-asking.divine()
-check("but not when it wants a login", len(sent) == 2)
+check("but not when it wants a login, and that is no failure", asking.value("Divine Orb") == (None, None) and len(sent) == 2)
+
+
+def closed(url, body=None, policy=None):
+    sent.append(policy)
+    raise MarketError("HTTP 401 from the site: Unauthorized")
+
+
+asking.get, asking._ids = closed, {"this omen": "a", "that omen": "b"}
+check("then nothing else is asked there for a day", asking.value("This Omen") == asking.value("That Omen") == (None, None) and len(sent) == 3)
 first._uniques = {"name|base": [70.0, 12], "cheap|base": [0.9, 10000]}
 item = {"rarity": "Unique", "name": "Name", "base": "Base", "text": "u", "class": "Belts"}
 from poe2.trade import search_item
@@ -229,6 +252,28 @@ skimmed = other.gear(ring)
 check("of very many matches the listings are not downloaded for a tab", skimmed["typical"] == 1.0 and skimmed["matches"] == 9000 and not read and other.gear(ring) == skimmed)
 other.skim = False
 check("but they are when the item is asked for by hand", other.gear(ring)["matches"] == 9000 and read == [1])
+
+# what is known at once
+from poe2.items import one
+from poe2.trade import history
+history.FILE = os.path.join(folder, "glance history")
+RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30 to maximum Life"
+quick = lambda: Market()
+said = Market()
+store.put(site.SITE, {"ninja " + said.league: {"time": time.time(), "value": {"divine orb": 300.0, "divine": 300.0, "chaos": 15.0, "regal orb": 0.9}},
+                      "uniques " + said.league: {"time": time.time(), "value": {}}, "stat ids": {"time": time.time(), "value": {}}})
+entry, sure = one.glance("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20", 2.0)
+check("an orb has its price at once, without a request", sure and abs(entry["worth"] - 9.9) < 1e-9)
+check("an item nobody asked for has none", one.glance(RING, 2.0) == (None, False))
+at = lambda hours: store.put(market.CACHE, {said._key(said.gear_key(parse(RING))): {"time": time.time() - hours * 3600, "price": {
+    "typical": 40.0, "low": 30.0, "high": 50.0, "matches": 30, "how": "x", "at": time.time() - hours * 3600}}})
+at(20)
+entry, sure = one.glance(RING, 2.0)
+check("a price of today is as good as a search", sure and entry["worth"] == 40.0 and entry["rates"]["divine"] == 300.0)
+check("and is not taken for a new one later", time.time() - history.History(said).rows[-1]["time"] > 19 * 3600)
+at(50)
+entry, sure = one.glance(RING, 2.0)
+check("an older one is shown while the site is asked", not sure and entry["worth"] == 40.0)
 
 # the choices of a remnant, as Windows reads them
 from poe2.items import remnants

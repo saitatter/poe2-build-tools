@@ -271,6 +271,7 @@ with tempfile.TemporaryDirectory() as folder:
     acting(answers)
     stash_hand.clipboard = lambda: result["text"]
     page.work.panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    page.work.glance = lambda text: (None, False)
     page.work.choices_of = lambda text: [("+30 to maximum Life", 24.0, True)]
     overlay.front, overlay.pressed = lambda: (7, False), lambda: False  # the game is in front
     page.work.price_check()
@@ -334,6 +335,18 @@ with tempfile.TemporaryDirectory() as folder:
         check("a button that is still held from inside, as when dragging, does not close it", panel.isVisible())
         panel.hide()
         check("a closed panel does not look at the mouse", not panel.eyes.isActive())
+    # what is known at once, before a search and instead of one
+    count, asked = len(commands), []
+    page.work.price_one = lambda item, chosen=None, fresh=True, over=False: asked.append(item["text"])
+    page.work.glance = lambda text: (dict(result, text=text), False)
+    page.work.price_copied(RING.replace("Dire", "Early"))
+    check("an old price is shown while the search goes on", "\u2248 " in panel.value.text() and "Searching" in panel.value.text() and panel.go.clock.isActive() and len(asked) == 1)
+    page.work.watched = None
+    page.work.glance = lambda text: (dict(result, text=text), True)
+    page.work.price_copied(RING.replace("Dire", "Known"))
+    check("one that is good enough needs none", "\u2248 " not in panel.value.text() and "font-size:22px" in panel.value.text() and len(asked) == 1 and not panel.go.clock.isActive())
+    page.work.glance = lambda text: (None, False)
+    del page.work.price_one
     # the choices of a remnant
     row = lambda name, count, low, high: {"name": name, "count": count, "low": low, "high": high}
     event = {"phase": "choices", "rows": [row("Orb of <b>", 2, 0.6, 0.6), row("Uncut Spirit Gem (Level 17-19)", 1, 11.0, 70.0), row("Bauble", None, 0.046, 0.046), row("New", 1, None, None)],
@@ -443,6 +456,7 @@ with tempfile.TemporaryDirectory() as folder:
         jobs.store.save(jobs.BOARD, dict(jobs.last_board(), running=False, failed=failed))
         page.work.follow()
 
+    care.warm = lambda: None
     care.now, care.later = lambda: clock["now"], 0  # a Stop above made it wait
     with mock.patch.multiple(jobs, last_import=lambda path: clock["imported"], last_search=lambda: clock["searched"], settings=lambda: {"account": clock["account"]}), \
             mock.patch.multiple(upkeep.stash_run, start=begin, new_items=lambda path: clock["new"]):

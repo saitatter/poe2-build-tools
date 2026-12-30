@@ -310,6 +310,7 @@ class PricePanel(OverGame):
         super().__init__("Price check")
         self.setFixedWidth(WIDE)
         self.search, self.page, self.orbs = search, page, orbs or (lambda text, size: html.escape(text))
+        self.meanwhile = None  # (entry, rates, words): what was known before the search that runs
         self.item_text, self.rows = None, []  # rows: [modifier, line of the plate, field or None, what it rolls]
         outer = self.inside
         self.plate = Plate()
@@ -382,7 +383,7 @@ class PricePanel(OverGame):
         self.listings.hide()
         self.copy.setEnabled(False)
         self.copy.show_rich(None)
-        self.stack, self.note = item["stack"], ""
+        self.stack, self.note, self.meanwhile = item["stack"], "", None
         self.searching("Searching the trade site...")
         self.open()
 
@@ -413,7 +414,11 @@ class PricePanel(OverGame):
 
     def searching(self, words):
         """The same as say(), while an answer is still to come."""
-        self.say(words)
+        if self.meanwhile:
+            entry, rates, _ = self.meanwhile
+            self.show_price(entry, rates, words)
+        else:
+            self.say(words)
         self.go.busy(True)
 
     def say(self, words):
@@ -422,7 +427,9 @@ class PricePanel(OverGame):
         self.value.setText(words)
         self.adjustSize()
 
-    def show_price(self, entry, rates):
+    def show_price(self, entry, rates, still=None):
+        """still: what is said while a search goes on; the price is then only what was known before it."""
+        self.meanwhile = (entry, rates, still) if still else None
         price, worth = entry.get("price") or {}, entry.get("worth")
         offers = price.get("offers") or []
         self.offers, self.rates = offers, rates
@@ -443,7 +450,9 @@ class PricePanel(OverGame):
             parts.append("<span style='color:%s'>%s listings</span>" % ((BAD, GOLD, GOOD)[sure], matches))
         if entry.get("grade"):
             parts.append("score <b>%d</b>" % entry["grade"]["score"])
-        self.say("<span style='font-size:22px; font-weight:600'>%s</span>%s" % (self.orbs(money(worth, rates, True), 24), "<br>" + " &nbsp;\u00b7&nbsp; ".join(parts) if parts else ""))
+        if still:
+            parts = ["<span style='color:%s'>%s</span>" % (DIM, html.escape(still))]
+        self.say("<span style='font-size:22px; font-weight:600'>%s%s</span>%s" % ("\u2248 " if still else "", self.orbs(money(worth, rates, True), 24), "<br>" + " &nbsp;\u00b7&nbsp; ".join(parts) if parts else ""))
         # what is only looked up now and then waits under the mouse
         self.value.setToolTip("\n".join(filter(None, [
             "List %s for %d %s." % ("the stack of %d" % self.stack if self.stack > 1 else "it", *stash_jobs.ask_in(worth, rates)),

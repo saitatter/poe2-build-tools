@@ -84,6 +84,36 @@ def price(market, text, min_sell, chosen=None, fresh=True):
     return dict(triage.detail(market, None, dict(item, worth=worth), verdict, why, None, 1), state="done", rates=rates)
 
 
+class Asks(Exception):
+    """A request would be needed."""
+
+
+def glance(text, min_sell, market=None):
+    """(entry, sure): the price of an item from what is on this computer, at once. sure: as good as a search. Otherwise it is an old price or
+    what similar items were worth, to be shown while the trade site is asked; (None, False) when nothing is known."""
+    market = market or Market()
+
+    def no_request(*_, **__):
+        raise Asks()
+    market.get = no_request
+    try:
+        entry = price(market, text, min_sell, None, False)
+        return (entry, True) if entry["worth"] is not None else (None, False)
+    except (Asks, MarketError):
+        pass
+    item = parse(text)
+    try:
+        old = market.cache.get(market._key(market.gear_key(item)))
+        known = old and old["price"] or History(market).estimate(item)
+        if not known or known.get("typical") is None:
+            return None, False
+        rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
+        item.update(price=known, worth=known["typical"], grade=None)
+        return dict(triage.detail(market, None, item, "CHECK", known["how"], None, 1), state="done", rates=rates), False
+    except (Asks, MarketError):
+        return None, False
+
+
 def keep(market, path, entry):
     """Writes the new price over that of the same item in the file of a tab."""
     try:

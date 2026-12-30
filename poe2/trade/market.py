@@ -12,9 +12,9 @@ from poe2.trade.site import TRADE, MarketError, RateLimited  # noqa: F401  (the 
 
 ROOT = config.ROOT
 CACHE = os.path.join(ROOT, "data", "price_cache")
-CACHE_HOURS = 6
+CACHE_HOURS = 24  # the window says how old a price is, and Search asks again
 NINJA_FLOOR = 10  # exalted; below this poe.ninja's price of a unique can be many times under what the site asks
-CHEAP_HOURS = 48  # an item worth under 2 exalted rarely becomes worth selling
+CHEAP_HOURS = 168  # an item worth under 2 exalted rarely becomes worth selling
 
 CATEGORIES = {
     "Bows": "weapon.bow", "Crossbows": "weapon.crossbow", "Quarterstaves": "weapon.warstaff",

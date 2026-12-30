@@ -9,6 +9,7 @@
 - Tools of the MCP server run at the same time: a price no longer waits for a search that takes minutes, and a second measurement gets an engine of its own.
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
 - The app learns what each modifier and pair of modifiers adds to a price, per kind of item, from every price and listing it sees. Items get a value score, the promising ones are searched first, and `mod_values` shows the weights and how well they do.
+- Price checks are much faster: orbs and items whose price is still kept show it at once, others show an older price or that of similar items while the search runs. Prices are kept for a day, those under 2 exalted for a week; Search asks again.
 - PrintScreen with the list of a remnant open shows the price of every choice beside it, the best one lit. A click on a heading sorts them.
 - While the app is open the public tabs are imported every two hours and new items are priced. It waits until nothing was searched for ten minutes, stops for a price check and can be switched off in the settings.
 - Pricing a tab goes from the most promising item to the least by its value score, and says when only cheap looking ones are left. Items with more than 5000 matches take one request instead of two.
@@ -19,6 +20,7 @@
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.
 
 ### Fixes
+- Orbs no longer wait for the currency exchange of the trade site, which gave no usable price and used up requests. What has no price there is said to have none instead of failing.
 - Tablets, charms, flasks, waystones and relics get a price: they are compared with others of the same base. A tab is also searched for tablets and charms.
 - Prices of few listings that were kept from before 2026-12-29 were far too high and are not used again.
 - Plain bases without modifiers are no longer listed as things to look at by hand.
