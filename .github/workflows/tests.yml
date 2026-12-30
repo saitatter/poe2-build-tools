@@ -28,6 +28,18 @@ jobs:
           python -m pip install ruff==0.8.6
           python -m ruff check .
 
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
   test:
     name: test (Python ${{ matrix.python }})
     runs-on: windows-latest

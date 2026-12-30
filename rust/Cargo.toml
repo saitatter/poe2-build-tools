@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# tests search and match a lot: without this they take ten times as long
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

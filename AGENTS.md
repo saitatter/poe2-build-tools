@@ -14,6 +14,8 @@
 - Run `ruff check .` and `python tests/run.py` (needs `requirements.txt`); run
   `python tests/test_engine.py` (a build made for the test) and `python tests/test_pob_mcp.py` when Path of Building behaviour changes (parts `gear`, `swaps`, `instills`, `supports`, `craft`, `everything` for those tools).
   Report checks actually performed and their limits.
+- In `rust/` run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. Port the tests of a part first, then the part;
+  `rust/README.md` says what is ported.
 - When advice or a number turns out wrong, fix the cause: a test, or a check or warning in the tool that gave it. A note alone is
   not enough, and the same mistake must not need a second correction from the user.
 - Save what programs remember with `poe2/core/store.py`, not in files of their own.

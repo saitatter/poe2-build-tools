@@ -32,6 +32,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### CI & Build
+- The start of a Rust version is in `rust/`, with its tests: the database, the settings, reading items, the waystone search and the Expedition planner. The app does not use it yet.
 - Python 3.13 or newer is needed from the source; 3.8 is no longer tested.
 
 ### Fixes
