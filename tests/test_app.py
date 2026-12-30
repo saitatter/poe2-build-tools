@@ -414,6 +414,8 @@ for line in sys.stdin:
     work.ears.start(100)
     check("the reading ends", until(lambda: not work.reading))
     check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
+    until(lambda: work.follow_look_up() or not work.looking)
+    started = len(commands)
     work.read_choices(Image.new("RGB", (495, 900)))
     check("the next list is read by the same program", until(lambda: not work.reading) and len(commands) == started and not work.pictures)
     shown = list_panel.table.text()
@@ -433,15 +435,19 @@ for line in sys.stdin:
     check("that is drawn", any(drawn.pixelColor(x, y).name() == "#d8bd84" for x in range(drawn.width()) for y in range(drawn.height())))
     list_panel.show_nothing("no list")
     check("without a list the panel says so and stays", list_panel.isVisible() and "no list" in list_panel.table.text() and not list_panel.turn.isActive())
-    acting('import json; print("PROGRESS " + json.dumps({"phase": "gem", "name": "Skill: Repulsion", "value": 7.0}), flush=True)')
-    work.gems, work.gem_job = {}, None
+    acting('import json; print("PROGRESS " + json.dumps({"phase": "found", "name": "Skill: Repulsion", "value": 7.0, "icon": None}), flush=True)')
+    work.found, work.looking = {}, None
     work.show_list([row("Skill: Repulsion", 1, None, None)], {}, False, anew=True)
-    check("a gem has a spinner while its price is asked for", work.gem_job and "<img" in list_panel.table.text() and "--gems" in commands[-1])
+    check("a gem has a spinner while its price is asked for", work.looking and "image/png" in list_panel.table.text() and "--look-up" in commands[-1])
 
     def gathered():
-        work.follow_gems()
-        return not work.gem_job
+        work.follow_look_up()
+        return not work.looking
     check("and then its price", until(gathered) and list_panel.rows[0]["low"] == 7.0 and "no price" not in list_panel.table.text() and not list_panel.turn.isActive())
+    acting("pass")
+    asked = len(commands)
+    work.show_list([row("Skill: Silent", 1, None, None)], {}, False, anew=True)
+    check("what gets no answer is not asked again and again", until(gathered) and len(commands) == asked + 1 and "no price" in list_panel.table.text())
     from poe2.app.price_panel import Slide, scrolled_by
     named = lambda *names: [row(name, 1, 1.0, 1.0) for name in names]
     check("a scrolled list is told from another one", (scrolled_by(named("a", "b", "c", "d"), named("c", "d", "e", "f")), scrolled_by(named("c", "d", "e"), named("b", "c", "d")),

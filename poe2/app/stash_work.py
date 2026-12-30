@@ -46,8 +46,8 @@ class Work:
         self.waiting = False  # whether the panel of the choices is open with nothing in it yet
         self.follows, self.seen, self.looked, self.missed = False, None, 0.0, 0  # the list on the screen, while its choices are shown
         self.listing = [], {}, False  # the last list as it was read: rows, rates, whether newer prices come
-        self.gems, self.gem_job, self.gem_wait = {}, None, 0.0  # choice -> its price on the trade site; the program that asks; not before
-        self.gems_asked = []
+        self.found, self.looking, self.not_before = {}, None, 0.0  # choice -> (price of a gem, file of its picture); the program that asks
+        self.asked_for = []
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -93,7 +93,7 @@ class Work:
         if not (self.hand or self.checking):
             return self.ears.stop()
         self.follow_reading()
-        self.follow_gems()
+        self.follow_look_up()
         if self.single:  # sooner than the page does it
             self.follow_single()
         if self.checking:
@@ -207,40 +207,44 @@ class Work:
             os.remove(path)
 
     def show_list(self, rows, rates, more, anew=False):
-        """Shows a list with what is known of its gems, and asks for those that are not priced yet."""
+        """Shows a list with what is known of its choices, and asks for what is not: their pictures, and the prices of gems."""
         self.listing = rows, rates, more
         shown, missing = [], []
         for row in rows:
-            if row["low"] is None and remnants.gem_of(row["name"]):
-                if row["name"] in self.gems:
-                    row = dict(row, low=self.gems[row["name"]], high=self.gems[row["name"]])
-                elif time.time() >= self.gem_wait:
-                    row = dict(row, gathering=True)
-                    missing.append(row["name"])
+            known = self.found.get(row["name"])
+            gem = row["low"] is None and remnants.gem_of(row["name"])
+            if known:
+                price, picture = known
+                row = dict(row, icon=picture, **({"low": price, "high": price} if gem else {}))
+            elif time.time() >= self.not_before:
+                row = dict(row, gathering=bool(gem))
+                missing.append(row["name"])
             shown.append(row)
         if anew or shown != self.choices.rows:
             self.choices.show_choices(shown, rates, more)
-        if missing and not self.gem_job:
+        if missing and not self.looking:
             self.upkeep.give_way()
-            self.gems_asked = missing
-            self.gem_job = stash_jobs.Job("gems", stash_jobs.gems_command(missing))
+            self.asked_for = missing
+            self.looking = stash_jobs.Job("choices", stash_jobs.look_up_command(missing))
 
-    def follow_gems(self):
-        job = self.gem_job
+    def follow_look_up(self):
+        job = self.looking
         if not job:
             return
         news = False
         for event in job.events():
-            if event["phase"] == "gem":
-                self.gems[event["name"]], news = event["value"], True
+            if event["phase"] == "found":
+                self.found[event["name"]], news = (event["value"], event["icon"]), True
             elif event["phase"] == "limit":
-                self.gem_wait, news = time.time() + event["wait"], True
+                self.not_before, news = time.time() + event["wait"], True
                 self.say("waiting %s for the trade site limit" % stash_jobs.clock(event["wait"]))
         if job.over:
-            self.gem_job, news = None, True
+            self.looking, news = None, True
+            if time.time() >= self.not_before:  # also what it said nothing about: else it would be asked again and again
+                for name in self.asked_for:
+                    self.found.setdefault(name, (None, None))
             if job.failed:
-                self.gems.update({name: self.gems.get(name) for name in self.gems_asked})
-                self.say("the gems were not priced: " + job.last_line())
+                self.say("the choices were not looked up: " + job.last_line())
         if news and self.choices.isVisible():
             self.show_list(*self.listing)
 
@@ -639,8 +643,8 @@ class Work:
         self.choices.hide()
         if self.reader:
             self.reader.stop()
-        if self.gem_job:
-            self.gem_job.stop()
+        if self.looking:
+            self.looking.stop()
         for path in list(self.pictures):
             self.forget(path)
         if self.hand:

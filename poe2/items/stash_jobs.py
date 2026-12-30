@@ -119,8 +119,8 @@ def remnants_command():
     return ["poe2.items.remnants", "--serve"]
 
 
-def gems_command(names):
-    return ["poe2.items.remnants", "--gems"] + list(names)
+def look_up_command(names):
+    return ["poe2.items.remnants", "--look-up"] + list(names)
 
 
 def estimates_command():

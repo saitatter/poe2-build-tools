@@ -2,7 +2,7 @@
 
 Usage: python -m poe2.items.remnants picture.png
        python -m poe2.items.remnants --serve      a picture for each path on stdin; what the app keeps running
-       python -m poe2.items.remnants --gems "Skill Level 20: Repulsion" ...     what such gems are listed for
+       python -m poe2.items.remnants --look-up "Skill Level 20: Repulsion" ...  the picture of each choice, and what gems are listed for
 The words are read by the text recognition of Windows, on this computer. The prices are those of poe.ninja, which are kept for an
 hour; only for skill and support gems, which it does not have, the trade site is asked, once for each. Nothing is sent to the game.
 """
@@ -11,6 +11,7 @@ import argparse, base64, difflib, json, os, re, subprocess, sys, tempfile, threa
 from PIL import Image
 
 from poe2.core import cli
+from poe2.items import stash_icons
 from poe2.items.triage import PROGRESS
 from poe2.trade.market import Market, MarketError, RateLimited, asking
 from poe2.trade.rates import Rates
@@ -148,37 +149,49 @@ def gem_of(name):
 
 
 def gem_price(market, name):
-    """What the cheapest listings of this gem ask, in exalted, or None. name: a choice as gem_of() knows it."""
+    """(what the cheapest listings of this gem ask in exalted or None, the address of its picture or ""). name: a choice as gem_of() knows it."""
     wanted, level = gem_of(name)
     names = market.cached("gem names", 168, lambda: [e["type"] for g in market.get(TRADE + "/data/items", policy="data")["result"]
                                                      if g["label"] == "Gems" for e in g["entries"]])
     kind = next((n for n in names if letters(n) == letters(wanted)), None)  # the site minds the capitals
     if not kind:
-        return None
+        return None, ""
 
     def ask():
         query = {"status": {"option": "securable"}, "type": kind, "stats": [{"type": "and", "filters": []}]}
         if level:
             query["filters"] = {"misc_filters": {"filters": {"gem_level": {"min": level, "max": level}}}}
-        result = market.search(query)
-        values = market.prices(result)
+        result, listings = market.search(query), []
+        values = market.prices(result, None, None, listings)
         total = result.get("total", len(values))
-        return {"matches": total, "typical": asking(values, total) if values else None, "how": "gems of this name"}
-    return market.remember("gem %s %s" % (kind, level), ask)["typical"]
+        return {"matches": total, "typical": asking(values, total) if values else None, "how": "gems of this name",
+                "icon": next((entry["item"]["icon"] for entry, _ in listings if (entry.get("item") or {}).get("icon")), "")}
+    found = market.remember("gem with picture %s %s" % (kind, level), ask)
+    return found["typical"], found.get("icon", "")
 
 
-def price_gems(names, market=None):
-    """Says each price as it is known."""
-    market = market or Market()
+def picture_address(market, name):
+    """The address of the picture the trade site shows for a thing it trades by name, or ""."""
+    pictures = market.cached("static pictures", 168, lambda: {letters(e["text"]): e["image"] for g in market.get(TRADE + "/data/static", policy="data")["result"]
+                                                              for e in g["entries"] if e.get("text") and e.get("image")})
+    name = re.sub(r"(Level \d+)-\d+", r"\1", re.sub(r" Pile$", "", name))  # the list says neither how much of it nor the level of a gem
+    address = pictures.get(letters(name), "")
+    return stash_icons.IMAGES + address if address.startswith("/") else address
+
+
+def look_up(names, market=None, folder=None, get=stash_icons.download):
+    """Says of each choice, as it is known: {"name", "value" of a gem in exalted, "icon": the file with its picture or None}."""
+    market, folder = market or Market(), folder or os.path.join(stash_icons.FOLDER, "items")
     for name in names:
+        value, address = None, ""
         try:
-            said = {"phase": "gem", "name": name, "value": gem_price(market, name)}
+            value, address = gem_price(market, name) if gem_of(name) else (None, picture_address(market, name))
         except RateLimited as error:  # nothing more is sent; the app asks again after the wait
             print(PROGRESS + json.dumps({"phase": "limit", "wait": error.wait}), flush=True)
             return
         except MarketError:
-            said = {"phase": "gem", "name": name, "value": None}
-        print(PROGRESS + json.dumps(said), flush=True)
+            pass
+        print(PROGRESS + json.dumps({"phase": "found", "name": name, "value": value, "icon": address and stash_icons.item_picture(address, folder, get)}), flush=True)
 
 
 def choices(lines, values, high):
@@ -253,10 +266,10 @@ def main():
     options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     options.add_argument("picture", nargs="?")
     options.add_argument("--serve", action="store_true")
-    options.add_argument("--gems", nargs="+")
+    options.add_argument("--look-up", nargs="+")
     args = options.parse_args()
-    if args.gems:
-        return cli.run(lambda: price_gems(args.gems) or "")
+    if args.look_up:
+        return cli.run(lambda: look_up(args.look_up) or "")
     if args.serve:
         return serve()
     if not args.picture:

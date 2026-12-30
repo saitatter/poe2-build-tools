@@ -7,7 +7,7 @@ the keyboard only when you click into it. Nothing is sent to the game: a click b
 """
 import base64, calendar, contextlib, functools, html, re, time
 
-from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, QVariantAnimation
 from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF, QTextDocument
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
@@ -29,6 +29,7 @@ QLineEdit:hover, QLineEdit:focus { border-color: %s; }
 QToolTip { background: #1b1916; color: %s; border: 1px solid %s; padding: 6px; }
 """ % (WORDS, WORDS, LINE, LINE, BRONZE, WORDS, BRONZE)
 SHOWN = 10  # listings
+ART = 22    # pixels of the picture of a choice of a remnant
 SPIN, STEPS, TURN = "\x01", 12, 80  # stands for the spinner in words; its pictures of one round; milliseconds for each
 CURRENCIES = {"exalted": "ex", "divine": "div"}
 MODES = (("Exact", 1.0, "Similar items must roll at least what yours rolls."),
@@ -77,6 +78,23 @@ def _arc(step, size):
 def spinner(size=14):
     """The spinner as it stands now."""
     return _arc(int(time.monotonic() * 1000 / TURN) % STEPS, size)
+
+
+@functools.lru_cache(maxsize=None)
+def _nothing():
+    """A clear picture, so that a row without one is as high as the others."""
+    picture = QPixmap(1, 1)
+    picture.fill(Qt.GlobalColor.transparent)
+    kept = QBuffer()
+    kept.open(QIODevice.OpenModeFlag.WriteOnly)
+    picture.save(kept, "PNG")
+    return "data:image/png;base64," + base64.b64encode(bytes(kept.data())).decode()
+
+
+def art(path):
+    """The picture of a choice as rich text; a clear one of the same size without it."""
+    address = QUrl.fromLocalFile(path).toString() if path else _nothing()
+    return "<img src='%s' width='%d' height='%d'>" % (html.escape(address), ART, ART)
 
 
 def in_order(offers, rates, by, down):
@@ -543,8 +561,9 @@ class Slide(QWidget):
         super().__init__(table)
         self.before, self.after, self.done = before, after, 0.0
         high = after.height() / after.devicePixelRatio()
-        line = (high - 18) / (rows + 1)  # 8 of padding and 1 of border on each side, the headings a line of their own
-        self.top, self.way = round(9 + line), by * line
+        head = table.fontMetrics().height() + 8  # the headings, with no picture
+        line = (high - 18 - head) / max(rows, 1)  # 8 of padding and 1 of border on each side
+        self.top, self.way = round(9 + head), by * line
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setGeometry(table.rect())
         self.run = QVariantAnimation(self)
@@ -656,9 +675,12 @@ class ChoicesPanel(OverGame):
         lines = []
         for number, row in numbered:
             colour = GOLD if row["low"] is not None and row["low"] == best else WORDS
-            lines.append("<tr><td align='right' style='color:%s'>%d</td><td style='color:%s'>%s</td><td align='right' style='color:%s'><b>%s</b></td></tr>" % (
-                DIM, number, colour, html.escape("%s\u00d7 %s" % (row["count"] or "?", row["name"])), colour, self.price(row)))
+            cell = "<td style='vertical-align:middle; color:%s'%s>%s</td>"
+            lines.append("<tr>%s%s%s%s</tr>" % (cell % (DIM, " align='right'", number), cell % (colour, "", art(row.get("icon"))),
+                                               cell % (colour, "", html.escape("%s\u00d7 %s" % (row["count"] or "?", row["name"]))),
+                                               cell % (colour, " align='right'", "<b>%s</b>" % self.price(row))))
         head = "".join("<td align='%s'><a href='%s' style='color:%s; text-decoration:none'>%s</a></td>" % (side, key, WORDS if lit else DIM, name + (mark if lit else ""))
-                       for key, name, side, lit, mark in (("game", "#", "right", not self.sorted, ""), ("game", "Reward", "left", False, ""), ("price", "Price", "right", self.sorted, " \u25bc")))
+                       for key, name, side, lit, mark in (("game", "#", "right", not self.sorted, ""), ("game", "", "left", False, ""), ("game", "Reward", "left", False, ""),
+                                                          ("price", "Price", "right", self.sorted, " \u25bc")))
         self.table.setText("<table width='100%%' cellspacing='0' cellpadding='4'><tr>%s</tr>%s</table>" % (head, "".join(lines)))
         self.adjustSize()
