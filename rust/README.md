@@ -10,10 +10,10 @@ the network are not needed.
 | --- | --- | --- |
 | `test_store` | `tests/store.rs`, `tests/config.rs`, `tests/sales.rs`, `tests/stash.rs` | the folders of Path of Building |
 | `test_waystone` | `tests/waystone.rs` | nothing |
-| `test_expedition` | `tests/expedition.rs` | everything that reads or draws a picture: icons, walls, the counter, following the map |
+| `test_expedition` | `tests/expedition.rs`, `tests/vision.rs` | nothing |
 | `test_program` | `tests/version.rs`, `tests/config.rs` | the programs and the MCP server |
-| `test_market` | `tests/site.rs`, `tests/market.rs`, `tests/remnants.rs` | reading the picture of a remnant, the pictures of its choices |
+| `test_market` | `tests/site.rs`, `tests/market.rs`, `tests/remnants.rs` | the pictures of remnant choices |
 | `test_worth` | `tests/worth.rs` | nothing |
-| `test_tools`, `test_stash_scan` | `tests/items.rs`, `tests/market.rs`, `tests/history.rs`, `tests/sales.rs`, `tests/affixes.rs`, `tests/public_tabs.rs`, `tests/combos.rs`, `tests/stash.rs` | reading and drawing a stash tab picture, crafting and the tools for a build |
+| `test_tools`, `test_stash_scan` | `tests/items.rs`, `tests/market.rs`, `tests/history.rs`, `tests/sales.rs`, `tests/affixes.rs`, `tests/public_tabs.rs`, `tests/combos.rs`, `tests/stash.rs`, `tests/vision.rs` | crafting and the tools for a build |
 | `test_stash` | `tests/stash.rs` | running background programs |
 | `test_upgrades`, `test_convert`, `test_app`, `test_engine`, `test_pob_mcp` | | everything |

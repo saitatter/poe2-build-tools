@@ -1,7 +1,12 @@
 //! Plan where to place Expedition explosives. It only says where: placing them is up to the player.
+pub mod counter;
+mod fft2d;
+pub mod follow;
 mod ground;
 mod marks;
 mod plan;
+pub mod vision;
+pub mod walls;
 
 pub use ground::Ground;
 pub use marks::{Marks, State};

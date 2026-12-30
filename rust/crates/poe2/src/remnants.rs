@@ -250,3 +250,132 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     rows.sort_by(|a, b| a.top.total_cmp(&b.top));
     rows
 }
+
+/// The part of the screen with the list; a picture that was cut out already stays whole.
+pub fn part_of(image: &image::RgbImage) -> image::RgbImage {
+    let (w, h) = (image.width(), image.height());
+    if (w as f64) > (h as f64) * 1.3 {
+        let crop_w = ((h as f64 * 0.55).round() as u32).min(w).max(1);
+        image::imageops::crop_imm(image, 0, 0, crop_w, h).to_image()
+    } else {
+        image.clone()
+    }
+}
+
+/// Persistent Windows text recognition reader (runs Windows.Media.Ocr once and answers picture paths).
+pub struct Reader {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+}
+
+const OCR_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime]
+$null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime]
+$task = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Get-Answer($asked, $kind) { $run = $task.MakeGenericMethod($kind).Invoke($null, @($asked)); $run.Wait(); $run.Result }
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US'))
+if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+if (-not $engine) { exit 1 }
+while ($asked = [Console]::In.ReadLine()) {
+  try {
+    $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($asked))
+    $file = Get-Answer ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $stream = Get-Answer ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $decoder = Get-Answer ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $picture = Get-Answer ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $found = Get-Answer ($engine.RecognizeAsync($picture)) ([Windows.Media.Ocr.OcrResult])
+    $lines = @(foreach ($line in $found.Lines) {
+      $words = @(foreach ($word in $line.Words) { $word })
+      $last = $words[-1].BoundingRect
+      ,@([double]$words[0].BoundingRect.Y, [double]($last.X + $last.Width), $line.Text)
+    })
+    $stream.Dispose()
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $lines -Compress -Depth 3))
+  } catch {
+    [Console]::Out.WriteLine('null')
+  }
+}
+"#;
+
+fn b64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+impl Reader {
+    pub fn start() -> std::result::Result<Self, String> {
+        #[cfg(not(windows))]
+        {
+            return Err("pictures can be read on Windows only".into());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use std::process::{Command, Stdio};
+            let utf16: Vec<u8> = OCR_SCRIPT.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let mut child = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &b64(&utf16)])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            let stdin = child.stdin.take().ok_or("no stdin")?;
+            let stdout = std::io::BufReader::new(child.stdout.take().ok_or("no stdout")?);
+            Ok(Reader { child, stdin, stdout })
+        }
+    }
+
+    pub fn lines(&mut self, image: &image::RgbImage) -> std::result::Result<Vec<Line>, String> {
+        use std::io::{BufRead, Write};
+        const LARGER: f64 = 1.5;
+        let nw = ((image.width() as f64 * LARGER).round() as u32).max(1);
+        let nh = ((image.height() as f64 * LARGER).round() as u32).max(1);
+        let big = image::imageops::resize(image, nw, nh, image::imageops::FilterType::Lanczos3);
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let path = std::env::temp_dir().join(format!("poe2-ocr-{}-{ns}.png", std::process::id()));
+        big.save(&path).map_err(|e| e.to_string())?;
+        let encoded = b64(path.to_string_lossy().as_bytes());
+        let write_res = writeln!(self.stdin, "{encoded}").and_then(|()| self.stdin.flush());
+        let mut line = String::new();
+        let read_res = write_res.and_then(|()| self.stdout.read_line(&mut line));
+        let _ = std::fs::remove_file(&path);
+        read_res.map_err(|e| e.to_string())?;
+        let parsed: serde_json::Value = serde_json::from_str(line.trim()).unwrap_or(serde_json::Value::Null);
+        let Some(arr) = parsed.as_array() else {
+            return Err("Windows could not read the picture; is a language with text recognition installed?".into());
+        };
+        Ok(arr
+            .iter()
+            .filter_map(|row| {
+                let r = row.as_array()?;
+                Some(Line { top: r.first()?.as_f64()? / LARGER, right: r.get(1)?.as_f64()? / LARGER, text: r.get(2)?.as_str()?.to_owned() })
+            })
+            .collect())
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
