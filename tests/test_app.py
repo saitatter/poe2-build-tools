@@ -269,8 +269,7 @@ with tempfile.TemporaryDirectory() as folder:
 
     acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
     stash_hand.clipboard = lambda: result["text"]
-    for over in (page.work.peek, page.work.panel):
-        over.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    page.work.panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.work.choices_of = lambda text: [("+30 to maximum Life", 24.0, True)]
     overlay.front, overlay.pressed = lambda: (7, False), lambda: False  # the game is in front
     page.work.price_check()
@@ -331,8 +330,8 @@ with tempfile.TemporaryDirectory() as folder:
     page.work.checking, page.work.again = False, True
     page.work.collected()
     check("price checking goes on after collecting", page.work.checking and page.work.ears.isActive())
-    page.work.hotkey()
-    check("the key switches price checking off and says so", not page.work.checking and "Price check off" in page.work.peek.text())
+    page.work.price_check()
+    check("the button switches price checking off", not page.work.checking and not panel.isVisible())
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
     page.checked = None
 

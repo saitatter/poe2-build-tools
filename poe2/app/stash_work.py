@@ -2,11 +2,9 @@
 import html, json, os, tempfile, time, webbrowser
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QInputDialog
 
 from poe2.app import dialogs, overlay
-from poe2.app.overlay import KEYS, Overlay
 from poe2.app.look import with_orbs
 from poe2.app.price_panel import PricePanel
 from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
@@ -29,7 +27,7 @@ class Work:
         self.single, self.single_of, self.waiting_single = None, None, None
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
         self.again = False  # whether price checking goes on after collecting
-        self.peek, self.watched = Overlay(), None  # short words over the game, and the copied item whose price is waited for
+        self.watched = None  # the copied item whose price is waited for
         self.panel = PricePanel(self.search_chosen, self.open_chosen, lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size))
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
@@ -346,7 +344,6 @@ class Work:
 
     def price_copied(self, text):
         """An item copied during a price check: the answer of a moment ago is shown again, else it is searched once."""
-        self.peek.dismiss()
         if overlay.front()[1]:  # copied in the app: it shows the price itself
             self.watched = None
             return self.price_one({"text": text}, fresh=False)
@@ -392,14 +389,6 @@ class Work:
         except (MarketError, OSError) as error:
             self.panel.say(html.escape(str(error)))
 
-    def hotkey(self):
-        """The key that turns price checking on and off from inside the game: what happened is shown there."""
-        if self.hand:
-            return self.peek.show_words("Price check", "<p>A tab is being collected: end that first.</p>", QCursor.pos())
-        self.price_check()
-        self.peek.show_words("Price check %s" % ("on" if self.checking else "off"),
-                             "<p>%s</p>" % ("Point at an item and press Ctrl+C." if self.checking else "%s turns it on again." % KEYS), QCursor.pos())
-
     def price_check(self, quiet=False):
         """Switches it: while on, as it is from the start of the app, every item copied with Ctrl+C is priced."""
         if self.hand:
@@ -410,13 +399,11 @@ class Work:
             self.ears.start(100)
         if not self.checking:
             self.watched = None
-            self.peek.dismiss()
             self.panel.hide()
         self.controls() if quiet else self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
 
     def close(self):
         self.ears.stop()
-        self.peek.dismiss()
         self.panel.hide()
         if self.hand:
             self.hand.finish()

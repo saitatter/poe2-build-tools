@@ -12,7 +12,6 @@ from PyQt6.QtWidgets import QHBoxLayout, QInputDialog, QLineEdit, QMenu, QSizePo
 
 from poe2.app import dialogs, stash_menu, stash_shown
 from poe2.app.card import Card
-from poe2.app.overlay import KEYS
 from poe2.app.look import GOLD, Bar, button, explain, icon, label, with_orbs
 from poe2.app.stash_list import ItemList
 from poe2.app.stash_strip import Strip
@@ -73,7 +72,7 @@ class StashPage(QWidget):
                 ("collect", "Collect a tab", "collect", False, self.work.collect, "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item. Press the button again when done."),
                 ("price", "Price this tab", "price", True, self.work.price, "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop."),
                 ("all", "Price all tabs", "all", False, self.work.price_all, "Prices what has no price yet in every tab, the most promising items first. You can look through the tabs meanwhile."),
-                ("check", "Price on Ctrl+C", "copy", False, self.work.price_check, "While this is on, every item you copy in the game with Ctrl+C is priced and shown here and over the game. It is on when the app starts. %s switches it from anywhere." % KEYS),
+                ("check", "Price on Ctrl+C", "copy", False, self.work.price_check, "While this is on, every item you copy in the game with Ctrl+C is priced and shown here and over the game. It is on when the app starts."),
                 ("stop", "Stop", "stop", False, self.work.stop, "Ends what runs now. Everything done so far is kept.")):
             self.actions[name] = button(text, glyph, help, command, main)
             row.addWidget(self.actions[name])

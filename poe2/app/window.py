@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QMainWindow, QSta
 
 from poe2.app import look, TITLE
 from poe2.app.look import FIELD, MUTED, PANEL, TEXT, Bar, button, icon, label
-from poe2.app.overlay import KEYS, Hotkey
 from poe2.app.pages import Sales, Settings, ToDo, Wealth
 from poe2.app.stash import StashPage
 from poe2.app.shortcut import ICON
@@ -307,9 +306,6 @@ def run(page=None, file=None, image=None, plan=None):
     window = Window(scan, image)
     sys.excepthook = window.failed
     window.server = listen(window)
-    window.hotkey = Hotkey(app, window.stash.work.hotkey)
-    if window.hotkey.taken:
-        window.statusBar().showMessage("%s is taken by another program: use the Price on Ctrl+C button." % KEYS, 15000)
     if plan is not None:
         from poe2.app.expedition import ExpeditionPage
         window.add_expedition(ExpeditionPage(**plan))
