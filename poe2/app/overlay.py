@@ -1,4 +1,4 @@
-"""What the price check asks of Windows: which window is in front, whether a mouse button is down, whether Ctrl+C was pressed, and how the
+"""What the price check asks of Windows: which window is in front, whether a mouse button is down, whether Alt+E was pressed, and how the
 game looks at that moment.
 
 Only asked: nothing is sent to the game, and clicks and keys go where they always go.
@@ -29,12 +29,12 @@ def pressed():
     return any([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in (1, 2)])  # a list: both are asked, so none is left over
 
 
-def copy_pressed():
-    """Whether Ctrl+C is down, or was since this was last asked."""
+def key_pressed():
+    """Whether Alt+E is down, or was since this was last asked."""
     if os.name != "nt":
         return False
     import ctypes
-    return all([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in (0x11, 0x43)])
+    return all([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in (0x12, 0x45)])
 
 
 def game():
