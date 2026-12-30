@@ -37,11 +37,11 @@ KNOWN = {"text": RING, "title": "Dire Loop, Ruby Ring", "class": "Rings", "rarit
                                   "steps": [{"name": "Exalted Orb", "cost": 1.0, "stop": None}]}}
 
 from PyQt6.QtGui import QFont, QFontMetricsF
-from PyQt6.QtCore import QEvent, QRect, QPointF, Qt
+from PyQt6.QtCore import QEvent, QPoint, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, pages, plate, session, stash as page_module, stash_menu, stash_work, window as w
+from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, window as w
 from poe2.app.expedition import ExpeditionPage
 from poe2.core import program
 
@@ -272,6 +272,7 @@ with tempfile.TemporaryDirectory() as folder:
     for over in (page.work.peek, page.work.panel):
         over.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.work.choices_of = lambda text: [("+30 to maximum Life", 24.0, True)]
+    overlay.front, overlay.pressed = lambda: (7, False), lambda: False  # the game is in front
     page.work.price_check()
     copies[0] += 1
     check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
@@ -286,7 +287,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("a click on a modifier ticks and unticks it", unticked == [] and panel.chosen() == [("+30 to maximum Life", 24.0)])
     check("and it says what to ask, in whole orbs", "List it for 3 chaos" in panel.value.text() and panel.note == "~price 3 chaos")
     page.work.show_over(dict(result, rates={"divine": 45.0}))
-    check("a price is said in orbs at the rates of its search, not those of the tab", "about 1.0 div" in panel.value.text() and panel.note == "~price 1 divine")
+    check("a price is said in orbs at the rates of its search, not those of the tab", "about 1.0" in panel.value.text() and "div" in panel.value.text().split("about 1.0")[1][:200] and panel.note == "~price 1 divine")
     page.work.show_over(result)
     before = len(commands)
     copies[0] += 1
@@ -298,6 +299,32 @@ with tempfile.TemporaryDirectory() as folder:
     panel.run(panel.search)
     del page.work.price_one
     check("the ticked modifiers and lowest rolls are searched again", searched == [[("+30 to maximum Life", 30.0)]])
+    check("the range is said in one orb", price_panel.between(12.0, 120.0, 45.0, {"chaos": 15.0}) == "0.8 to 8 chaos" and price_panel.between(3.0, None, 3.0, {}) == "3 ex")
+    beside, inside = panel.frameGeometry().bottomRight() + QPoint(40, 40), panel.frameGeometry().center()
+    with mock.patch.object(price_panel, "QCursor") as pointer:
+        def look(place, down, window=7, ours=False):
+            """Opens the panel over the game, looks around once, and says whether it is still there."""
+            overlay.front, overlay.pressed = lambda: (7, False), lambda: False
+            panel.open()
+            pointer.pos.return_value = place
+            overlay.front, overlay.pressed = lambda: (window, ours), lambda: down
+            panel.look_around()
+            return panel.isVisible()
+        check("a click in the panel keeps it, one beside it closes it", look(inside, True) and look(beside, False) and not look(beside, True))
+        check("so does another window in front, the app too, but not the panel itself", not look(inside, False, 8) and not look(inside, False, 9, True) and look(inside, False, int(panel.winId())))
+        panel.open()
+        panel.down = True
+        pointer.pos.return_value, overlay.pressed, overlay.front = beside, lambda: True, lambda: (7, False)
+        panel.look_around()
+        check("a button that is still held from inside, as when dragging, does not close it", panel.isVisible())
+        panel.hide()
+        check("a closed panel does not look at the mouse", not panel.eyes.isActive())
+    overlay.front, asked = lambda: (9, True), []
+    page.work.price_one = lambda item, chosen=None, fresh=True: asked.append(item["text"])
+    page.work.price_copied(RING.replace("Dire", "Other"))
+    del page.work.price_one
+    check("an item copied in the app itself is priced there, without the panel", len(asked) == 1 and not panel.isVisible())
+    overlay.front = lambda: (7, False)
     page.work.hotkey()
     check("the key switches price checking off and says so", not page.work.checking and "Price check off" in page.work.peek.text())
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept

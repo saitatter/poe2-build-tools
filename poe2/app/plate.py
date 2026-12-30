@@ -175,8 +175,9 @@ class Plate(QWidget):
         slanted.setItalic(True)
         for number, (y, broken, side, tier, band, flavour) in enumerate(self.placed):
             high = 20 * s
-            if number in self.marked:
-                pen.fillRect(QRectF(34 * s, y, wide - 68 * s, high * len(broken)), QColor(150, 140, 120, 60))
+            for n, line in enumerate(broken if number in self.marked else ()):  # behind the words only
+                long = QFontMetricsF(body).horizontalAdvance(whole(plain(line))) + 10 * s
+                pen.fillRect(QRectF((wide - long) / 2, y + n * high + 1, long, high - 2), QColor(92, 92, 104, 150))
             ends = picture("hovermodbgabyss") if band == BANDS["desecrated"] else None
             if ends:
                 half = min(wide / 2, ends.width() / 2 * s / AS_IN_GAME)

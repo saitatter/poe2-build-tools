@@ -5,8 +5,9 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QInputDialog
 
-from poe2.app import dialogs
+from poe2.app import dialogs, overlay
 from poe2.app.overlay import KEYS, Overlay
+from poe2.app.look import with_orbs
 from poe2.app.price_panel import PricePanel
 from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
@@ -28,7 +29,7 @@ class Work:
         self.single, self.single_of, self.waiting_single = None, None, None
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
         self.peek, self.watched = Overlay(), None  # short words over the game, and the copied item whose price is waited for
-        self.panel = PricePanel(self.search_chosen, self.open_chosen)
+        self.panel = PricePanel(self.search_chosen, self.open_chosen, lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size))
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -309,7 +310,7 @@ class Work:
             if event["phase"] == "limit":
                 self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
                 if asked == self.watched:
-                    self.panel.say(self.message.capitalize())
+                    self.panel.searching(self.message.capitalize())
             elif event["phase"] == "result":
                 entry = event["item"]
                 self.answers[asked] = time.time(), entry
@@ -343,6 +344,9 @@ class Work:
     def price_copied(self, text):
         """An item copied during a price check: the answer of a moment ago is shown again, else it is searched once."""
         self.peek.dismiss()
+        if overlay.front()[1]:  # copied in the app: it shows the price itself
+            self.watched = None
+            return self.price_one({"text": text}, fresh=False)
         same = text == self.panel.item_text
         if same:
             self.panel.open()  # as it was left, with its ticks
@@ -357,7 +361,7 @@ class Work:
         self.watched = text
         running = self.single and self.single_of[2] == text
         if not (running or self.waiting_single and self.waiting_single[0]["text"] == text):
-            self.panel.say("Searching the trade site...")
+            self.panel.searching("Searching the trade site...")
             self.price_one({"text": text}, fresh=False)
 
     def show_over(self, entry):
@@ -376,7 +380,7 @@ class Work:
         if not chosen and parse(text)["rarity"] != "Unique":
             return self.panel.say("Tick at least one modifier.")
         self.watched = text
-        self.panel.say("Searching the trade site...")
+        self.panel.searching("Searching the trade site...")
         self.price_one({"text": text}, chosen or None)
 
     def open_chosen(self, text, chosen):
