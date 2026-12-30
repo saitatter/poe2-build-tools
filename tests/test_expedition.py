@@ -135,5 +135,35 @@ check("a covered detonator is found as a guess", place is not None and abs(place
 empty = Image.fromarray(np.random.RandomState(2).randint(40, 90, (1440, 900, 3), np.uint8))
 check("no detonator is guessed on bare ground", e.detonator(empty, [], [art]) == (None, False))
 
+# the map of a plan on a later picture
+from poe2.items.expedition_follow import Finder, Follow
+rng = np.random.RandomState(5)
+
+
+def screen(moved, signs, ground, covered=()):
+    out = ground.copy()
+    for n, (sign, (x, y)) in enumerate(signs):
+        if n not in covered:
+            out.paste(sign, (x - 10 + moved[0], y - 10 + moved[1]))
+    return out
+
+
+grounds = [Image.fromarray(rng.randint(0, 120, (1440, 2560, 3), "uint8")) for _ in range(2)]
+signs = [(Image.fromarray(rng.randint(0, 255, (21, 21, 3), "uint8")), (900 + 80 * (n % 4) + 5 * n, 450 + 90 * (n // 4))) for n in range(12)]
+followed = Follow(screen((0, 0), signs, grounds[0]), [place for _, place in signs])
+later = screen((-310, 205), signs, grounds[1], covered=(0, 3, 5, 6, 10))
+check("a map that moved far is found on other ground, also half covered", followed.anywhere(later)[0] == (-310, 205))
+chosen, box = followed.part((-303, 199), later.size)
+check("then a small part with uncovered icons is enough", not set(chosen) & {0, 3, 5, 6, 10} and box[2] * box[3] < 200000
+      and followed.near(later.crop((box[0], box[1], box[0] + box[2], box[1] + box[3])), (-303, 199), chosen=chosen, corner=box[:2])[0] == (-310, 205))
+check("another map is not taken for it", followed.anywhere(screen((0, 0), [(Image.fromarray(rng.randint(0, 255, (21, 21, 3), "uint8")), p) for _, p in signs], grounds[1])) is None)
+if sys.argv[1:2] == ["follow"]:
+    import time
+    a, b = (e.fit_height(Image.open(path)) for path in sys.argv[2:4])
+    real = Follow(a, [f[1:3] for f in e.read(a) if f[0] not in e.MARKERS])
+    for name, look in (("anywhere", lambda: real.anywhere(b)), ("a detonator", lambda: Finder().sees(b))):
+        began = time.time()
+        print(name, look(), "%.0f ms" % ((time.time() - began) * 1000))
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

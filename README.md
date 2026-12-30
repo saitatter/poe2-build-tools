@@ -165,8 +165,8 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 - The golden chest looks different in the game than in the downloaded icons. Show it once:
   `python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"`, with the position on a 1440 pixel high screen. `detonator=X,Y` works the same way.
 - It does not see walls, water or the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
-- The marks over the game need Windowed Fullscreen, the map zoom the plan was made at, and four or more icons in view. While they are on, the app takes a picture
-  of the game's window about ten times a second to see where the map is; the pictures stay in memory. Screenshots do not show the marks.
+- The marks over the game need Windowed Fullscreen, the map zoom the plan was made at, and four or more icons in view. While they are on, the app looks at
+  a small part of the game's window up to ten times a second to see where the map is, about 4 to 10% of one core; the pictures stay in memory. Screenshots do not show the marks.
 - So far it was tried on one map at 2560x1440. Reports from other maps and resolutions are welcome.
 
 </details>

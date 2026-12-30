@@ -664,7 +664,7 @@ with tempfile.TemporaryDirectory() as folder:
 
     # the plan over the map in the game
     from poe2.app import map_marks
-    shift, looks = [(40, -30)], [0]
+    shift, looks, sizes = [(40, -30)], [0], []
     rng = __import__("numpy").random.RandomState(3)
     ground = Image.fromarray(rng.randint(0, 90, (1440, 2560, 3), "uint8"))
     signs = [Image.fromarray(rng.randint(0, 255, (21, 21, 3), "uint8")) for _ in range(9)]
@@ -678,7 +678,7 @@ with tempfile.TemporaryDirectory() as folder:
         return out
     showing = [True]
     overlay.game, overlay.leave_out = lambda: (0, 0, 2560, 1440), lambda window: True
-    overlay.picture = lambda box: game_screen(shift[0], showing[0])
+    overlay.picture = lambda box: sizes.append(box[2:]) or game_screen(shift[0], showing[0]).crop((box[0], box[1], box[0] + box[2], box[1] + box[3]))
     planner.show_map(game_screen((0, 0)), Marks([("currency", x, y) for x, y in spots], (900, 480)), os.path.join(folder, "over"))
     planner.start()
     until(done, 30)
@@ -688,8 +688,10 @@ with tempfile.TemporaryDirectory() as folder:
     planner.show_on_game()
     over = planner.over
     check("the plan is drawn over the game where the map is now", until(lambda: over.isVisible() and over.drawn and over.drawn[1] == (40, -30)) and len(over.places) == len(planner.chain) + 1)
+    del sizes[:]
     shift[0] = (52, -21)
     check("and follows the map", until(lambda: over.drawn[1] == (52, -21)))
+    check("with a small part of the screen, not all of it", sizes and max(w * h for w, h in sizes) < 2560 * 1440 / 10)
     at = over.on_game((1000, 500))
     check("at the right place of the window", abs(at.x() * over.devicePixelRatioF() - 1052) < 1 and abs(at.y() * over.devicePixelRatioF() - 479) < 1 and not over.grab().isNull() and not problems)
     flags = over.windowFlags()
@@ -712,6 +714,18 @@ with tempfile.TemporaryDirectory() as folder:
     check("the same button ends it, and no more pictures are taken", not over.isVisible() and not planner.over_on and looks[0] <= seen + 1)
     read = map_marks.e.read
     map_marks.e.read = lambda frame: [("currency", x, y, 1.0) for x, y in spots] + [("detonator", 900, 480, 1.0)]
+    finder, map_marks.Finder = map_marks.Finder, lambda: types.SimpleNamespace(sees=lambda frame: False)
+    blind, reads = map_marks.Watch(None, True), []
+    map_marks.e.read, reading = lambda frame: reads.append(1) or [], map_marks.e.read
+    blind.look()
+    check("without a detonator on the screen the icons are not read", not reads and blind.news.empty())
+    map_marks.Finder = lambda: types.SimpleNamespace(sees=lambda frame: True)
+    blind = map_marks.Watch(None, True)
+    for _ in range(9):
+        blind.searched = 0
+        blind.look()
+    check("a map that cannot be planned is read ever more rarely", len(reads) == 4)
+    map_marks.e.read = reading
     late = map_marks.Watch(None, True)
     late.look()
     check("a map without a plan is sent to be planned, once", late.news.get_nowait()[0] == "new" and (setattr(late, "searched", 0), late.look(), late.news.empty())[2])
@@ -719,7 +733,7 @@ with tempfile.TemporaryDirectory() as folder:
     showing[0], kept_plan.missing = False, time.time() - 100
     kept_plan.look()
     check("a plan with marks made by hand is never replaced by itself", kept_plan.news.empty())
-    map_marks.e.read = read
+    map_marks.e.read, map_marks.Finder = read, finder
     overlay.game = lambda: None
 
     # one window, and how it was left

@@ -6,7 +6,7 @@
 | `test_convert.py` | nothing; the guide converter and searches with a login, on made-up data |
 | `test_store.py` | nothing; the database, files of older versions, broken settings |
 | `test_program.py` | nothing; folders, starting programs, the first start, without Path of Building |
-| `test_expedition.py` | numpy, scipy and Pillow; the Expedition planner |
+| `test_expedition.py` | numpy, scipy and Pillow; the Expedition planner. `test_expedition.py follow A.png B.png` times the search for the map of A on B |
 | `test_stash.py` | nothing; the stash tabs as data |
 | `test_stash_scan.py` | numpy and Pillow; items in a picture of a tab, prices, imports |
 | `test_app.py` | PyQt6, numpy, scipy and Pillow; the window, which stays off the screen |

@@ -1,21 +1,24 @@
 """The planned explosives, drawn over the map of the game.
 
 A window without a frame lies over the game and lets every click through: it only shows. While it is on, a thread takes a picture of the
-game's window a few times a second, finds how far the map has moved since the plan was made, and the marks follow. Without the map, or
+game's window, most of the time only the small part with a few icons, finds how far the map has moved since the plan was made, and the marks follow. Without the map, or
 with another window in front, nothing is drawn. Nothing is sent to the game.
 """
 import queue, threading, time
 
+from PIL import Image
 from PyQt6.QtCore import QPointF, QRect, Qt
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QWidget
 
 from poe2.app import overlay
 from poe2.items import expedition as e
+from poe2.items.expedition_follow import NEAR, Finder
 
-LOOK = 0.1      # seconds between two pictures while the map is followed
-IDLE = 0.4      # the same while there is no map
-FAR = 4         # seconds between two searches of the whole screen
+LOOK = 0.1      # seconds between two pictures while the map moves
+STILL = 0.3     # the same while it does not
+IDLE = 0.5      # the same while there is no map
+FAR, RARE = 3, 12  # seconds between two looks at the whole screen, at first and after a minute without a map
 OTHER = 20      # seconds the map of the plan is missing until another map may take its place
 ICONS = 8       # so many icons make a map worth planning
 TIRED = 15 * 60 # seconds without a map until it switches itself off
@@ -31,6 +34,7 @@ class Watch:
         self.follow, self.asked, self.other = follow, asked, other
         self.seen, self.news, self.on = None, queue.Queue(), True  # seen: (box of the game, shift)
         self.shift, self.missing, self.searched, self.sent = (0, 0), time.time(), 0, False
+        self.moved, self.finder, self.tries = 0, None, 0  # when the map moved last; who looks for another map; readings that led to no plan
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
@@ -44,36 +48,58 @@ class Watch:
             time.sleep(wait)
 
     def look(self):
-        """One picture; returns how long to wait for the next one."""
-        box = overlay.game()
-        shot = overlay.picture(box) if box else None
-        if not shot:
+        """One look; returns how long to wait for the next one."""
+        box, now = overlay.game(), time.time()
+        if not box:
             self.seen = None
             return IDLE
-        frame, now, far = e.fit_height(shot), time.time(), False
-        found = self.follow and (self.follow.near(frame, self.shift) or self.follow.near(frame, self.shift, 90))
-        if not found and now - self.searched >= FAR:
-            self.searched, far = now, True
-            found = self.follow and self.follow.anywhere(frame)
+        found, frame = self.follow and self.glance(box), None
+        if not found and (self.seen or now - self.searched >= (FAR if now - self.missing < 60 else RARE)):
+            shot = overlay.picture(box)
+            frame = e.fit_height(shot) if shot else None
+        if frame:
+            self.searched = now
+            found = self.follow and (self.follow.near(frame, self.shift) or self.follow.anywhere(frame))
         if found:
             if not self.seen:
                 self.news.put(("found",))
+            if found[0] != self.shift:
+                self.moved = now
             self.shift, self.missing, self.asked = found[0], now, False
             self.seen = box, self.shift
-            return LOOK
+            return LOOK if now - self.moved < 1 else STILL
         if self.seen:
             self.seen = None
             self.news.put(("lost",))
         if now - self.missing > TIRED:
             self.on = False
             self.news.put(("tired",))
-        elif far and not self.sent and (not self.follow or self.asked or self.other and now - self.missing > OTHER) and self.worth_planning(frame):
+        elif frame and not self.sent and (not self.follow or self.asked or self.other and now - self.missing > OTHER) and self.worth_planning(frame):
             self.sent = True  # what follows is a plan, and a new Watch with it
             self.news.put(("new", frame))
         return IDLE
 
-    @staticmethod
-    def worth_planning(frame):
+    def glance(self, box):
+        """The map close to where it was, from a picture of the few icons only."""
+        left, top, wide, high = box
+        scale = high / e.HEIGHT
+        some = self.follow.part(self.shift, (round(wide / scale), e.HEIGHT))
+        if not some:
+            return None
+        chosen, (x, y, width, height) = some
+        shot = overlay.picture((left + round(x * scale), top + round(y * scale), round(width * scale), round(height * scale)))
+        if not shot:
+            return None
+        return self.follow.near(shot if high == e.HEIGHT else shot.resize((width, height), Image.BILINEAR), self.shift, NEAR, chosen, (x, y))
+
+    def worth_planning(self, frame):
+        """Reading all icons keeps several cores busy for a second: only with a detonator on the screen, and ever more rarely when it led to nothing."""
+        self.finder = self.finder or Finder()
+        if not self.finder.sees(frame):
+            return False
+        self.tries += 1
+        if self.tries & (self.tries - 1):  # the 1st, 2nd, 4th, 8th ... time
+            return False
         kinds = [f[0] for f in e.read(frame)]
         return "detonator" in kinds and sum(kind not in e.MARKERS for kind in kinds) >= ICONS
 
