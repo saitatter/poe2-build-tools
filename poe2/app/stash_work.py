@@ -286,12 +286,13 @@ class Work:
         if item:
             self.price_one(item)
 
-    def price_one(self, item, chosen=None, fresh=True):
+    def price_one(self, item, chosen=None, fresh=True, over=False):
         """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits.
-        fresh=False: a price that was searched in the last hours will do."""
+        fresh=False: a price that was searched in the last hours will do.
+        over: asked over the game, so the answer is shown there and the page stays as the user left it."""
         self.upkeep.give_way()
         if self.single:
-            self.waiting_single = item, chosen, fresh
+            self.waiting_single = item, chosen, fresh, over
             return
         files = []
         for content in (item["text"], None if chosen is None else json.dumps(chosen)):
@@ -304,14 +305,14 @@ class Work:
             files.append(name)
         inside = next((i["home"][2] for i in self.page.items if i["text"] == item["text"]), None)  # the file its price is written in
         self.single = stash_jobs.Job("one", stash_jobs.one_command(files[0], files[1], inside, fresh))
-        self.single_of = inside, [f for f in files if f], item["text"]
+        self.single_of = inside, [f for f in files if f], item["text"], over
         self.say("searching the trade site for %s" % item.get("title", "the copied item"))
 
     def follow_single(self):
         job = self.single
         if not job:
             return
-        inside, files, asked = self.single_of
+        inside, files, asked, over = self.single_of
         for event in job.events():
             if event["phase"] == "limit":
                 self.message = "waiting %s for the trade site limit" % stash_jobs.clock(event["wait"])
@@ -323,13 +324,12 @@ class Work:
                 if inside:
                     self.page.read()
                     self.page.stamp = self.page.saved()
-                    # show it, also when it was only copied and not the one in the panel
-                    self.page.checked = None
-                    self.page.pinned = next((i for i in self.page.items if i["text"] == asked), self.page.pinned)
                 else:
-                    self.page.pinned, self.page.checked = None, entry
                     stash_jobs.learn([entry], self.page.rates)
-                self.page.opened = True
+                if not over:  # show it, also when it was only copied and not the one in the panel
+                    self.page.checked = None if inside else entry
+                    self.page.pinned = next((i for i in self.page.items if i["text"] == asked), self.page.pinned) if inside else None
+                    self.page.opened = True
                 self.message = "%s: %s" % (entry["title"], money(entry["worth"], self.page.rates) if entry["worth"] is not None else "no price")
                 if asked == self.watched:
                     self.show_over(entry)
@@ -367,7 +367,7 @@ class Work:
         running = self.single and self.single_of[2] == text
         if not (running or self.waiting_single and self.waiting_single[0]["text"] == text):
             self.panel.searching("Searching the trade site...")
-            self.price_one({"text": text}, fresh=False)
+            self.price_one({"text": text}, fresh=False, over=True)
 
     def show_over(self, entry):
         """The price of a price checked item, in the panel over the game."""
@@ -386,7 +386,7 @@ class Work:
             return self.panel.say("Tick at least one modifier.")
         self.watched = text
         self.panel.searching("Searching the trade site...")
-        self.price_one({"text": text}, chosen or None)
+        self.price_one({"text": text}, chosen or None, over=True)
 
     def open_chosen(self, text, chosen):
         try:

@@ -274,9 +274,11 @@ with tempfile.TemporaryDirectory() as folder:
     overlay.front, overlay.pressed = lambda: (7, False), lambda: False  # the game is in front
     page.work.price_check()
     copies[0] += 1
-    check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
-          and "Searched 2 hours ago" in said() and "--details" not in commands[0])
-    panel = page.work.panel
+    panel, was = page.work.panel, (page.current(), page.opened)
+    check("an item copied in the game is priced over the game only, the page stays as it was", until(lambda: result["text"] in page.work.answers and not page.work.single)
+          and (page.current(), page.opened) == was and "--details" not in commands[0])
+    page.work.price_one({"text": RING}, fresh=False, over=True)
+    check("also when it is in the open tab", until(lambda: not page.work.single) and (page.current(), page.opened) == was)
     check("its price is also shown over the game", panel.isVisible() and "Lone Loop" in panel.text() and "font-size:22px" in panel.value.text() and "maximum Life" in panel.text())
     check("with the listings, the seller's name as plain words", "45" in panel.listings.text() and "Some&lt;b&gt;one#1" in panel.listings.text())
     before = len(problems)
@@ -306,7 +308,7 @@ with tempfile.TemporaryDirectory() as folder:
     page.work.listen()
     check("the same item again shows the answer without a search", len(commands) == before and not page.work.single and "font-size:22px" in panel.value.text() and "--kept" in commands[-1])
     searched = []
-    page.work.price_one = lambda item, chosen=None: searched.append(chosen)
+    page.work.price_one = lambda item, chosen=None, over=False: searched.append(chosen)
     panel.lower(1.0)
     panel.run(panel.search)
     del page.work.price_one
@@ -336,6 +338,9 @@ with tempfile.TemporaryDirectory() as folder:
     panel.show_price({"worth": 11.0, "price": None}, {})
     check("an orb has only its price: no choices, and the item over the whole width", panel.choice.isHidden() and panel.go.isHidden() and panel.plate.width() == panel.width() - 24
           and "11 \u00d7 " in panel.value.text())
+    page.work.price_copied(result["text"])
+    check("one copied in the app itself is shown there", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
+          and "Searched 2 hours ago" in said())
     page.work.show_over(result)
     panel.hide()
     page.work.price_one = lambda item, chosen=None, fresh=True: asked.append(item["text"])
