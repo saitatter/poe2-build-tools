@@ -277,6 +277,8 @@ check("an older one is shown while the site is asked", not sure and entry["worth
 
 # the choices of a remnant, as Windows reads them
 from poe2.items import remnants
+from poe2.trade import rates
+check("the alloys a remnant offers are among the prices read", "Verisium" in rates.NINJA_TYPES)
 have = {"gemcutter's prism": 5.0, "gemcutters-prism": 5.0, "glassblower's bauble": 3.0, "lesser jeweller's orb": 0.05, "greater jeweller's orb": 9.0, "orb of transmutation": 0.3,
         "uncut spirit gem (level 17)": 12.0, "uncut spirit gem (level 18)": 11.0, "uncut spirit gem (level 19)": 70.0, "uncut spirit gem (level 20)": 900.0}
 seen = [(229, 715, "2x Gemcutter's Prism"), (292, 714, "x Glassblower's Bauble"), (355, 716, "IX Lesser Jeweller's Orb"), (418, 715, "Uncut Spirit Gem"), (440, 715, ".."),

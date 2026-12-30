@@ -27,6 +27,7 @@
 ### Fixes
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.
+- Alloys, such as Cyclonic Alloy in the list of a remnant, have a price: that list of poe.ninja was not read.
 - Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
 - Orbs no longer wait for the currency exchange of the trade site, which gave no usable price and used up requests. What has no price there is said to have none instead of failing.
 - Tablets, charms, flasks, waystones and relics get a price: they are compared with others of the same base. A tab is also searched for tablets and charms.

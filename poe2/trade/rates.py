@@ -12,7 +12,8 @@ from poe2.trade.site import TRADE, MarketError, RateLimited, Site
 
 NINJA = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
 NINJA_TYPES = ["Currency", "Fragments", "Runes", "Essences", "UncutGems", "Ritual", "Delirium", "Breach", "Abyss",
-               "SoulCores", "Idols", "LineageSupportGems", "Expedition"]
+               "SoulCores", "Idols", "LineageSupportGems", "Expedition",
+               "Verisium"]  # the alloys
 NINJA_UNIQUES = "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
 UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJewels", "UniqueFlasks", "UniqueCharms"]
 REFUSED_HOURS, LOGIN_HOURS = 1, 24  # an exchange price that the site would not give, or only with a login, is not asked for again before this
