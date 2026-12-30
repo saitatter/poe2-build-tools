@@ -28,6 +28,7 @@ class Work:
         self.asking, self.imported = None, None  # the item a plan was asked for; what the import found
         self.single, self.single_of, self.waiting_single = None, None, None
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
+        self.again = False  # whether price checking goes on after collecting
         self.peek, self.watched = Overlay(), None  # short words over the game, and the copied item whose price is waited for
         self.panel = PricePanel(self.search_chosen, self.open_chosen, lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size))
         self.answers = {}  # text of a searched item -> (when, what was found)
@@ -63,7 +64,7 @@ class Work:
             return self.collected()
         if self.page.tab == stash_jobs.ALL:
             return self.say("open the tab to collect first, or a new one with +")
-        self.checking = False
+        self.checking, self.again = False, self.checking
         self.hand = stash_hand.Collector(self.page.path, stash_hand.screen())
         self.copied, self.page.stamp, self.page.pinned = stash_hand.clipboard_change(), None, None
         self.say("In the game, with the stash open: press PrintScreen (for the picture), then Ctrl+C on each item.")
@@ -89,6 +90,8 @@ class Work:
 
     def collected(self):
         hand, self.hand, self.page.stamp = self.hand, None, None
+        if self.again:  # it was only set aside for the collecting
+            self.price_check(quiet=True)
         if not hand.finish():
             return self.say("nothing was copied; the earlier list is back")
         self.say("%d items collected" % len(hand.items))
@@ -246,7 +249,7 @@ class Work:
         elif self.outside and not self.single:
             done, total_ = self.outside["done"], self.outside["total"]
             words = "%s: %s" % (self.outside["by"], stash_jobs.board_words(self.outside))
-        elif self.hand or self.checking or self.single:
+        elif self.hand or self.single:
             words = self.message
         else:
             priced = sum(i.get("state", "done") == "done" for i in self.page.items)
@@ -397,8 +400,8 @@ class Work:
         self.peek.show_words("Price check %s" % ("on" if self.checking else "off"),
                              "<p>%s</p>" % ("Point at an item and press Ctrl+C." if self.checking else "%s turns it on again." % KEYS), QCursor.pos())
 
-    def price_check(self):
-        """While on, every item copied with Ctrl+C is priced."""
+    def price_check(self, quiet=False):
+        """Switches it: while on, as it is from the start of the app, every item copied with Ctrl+C is priced."""
         if self.hand:
             return
         self.checking = not self.checking
@@ -409,7 +412,7 @@ class Work:
             self.watched = None
             self.peek.dismiss()
             self.panel.hide()
-        self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
+        self.controls() if quiet else self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
 
     def close(self):
         self.ears.stop()

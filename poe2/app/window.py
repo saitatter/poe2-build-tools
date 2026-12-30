@@ -315,6 +315,7 @@ def run(page=None, file=None, image=None, plan=None):
         window.add_expedition(ExpeditionPage(**plan))
     if scan == OPEN:
         window.restore()
+    window.stash.work.price_check(quiet=True)
     window.show()
     window.pages["sales"].session.begin()
     stash_icons.fetch_later(window.stash.icon_folder)

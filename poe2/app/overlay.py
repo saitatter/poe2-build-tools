@@ -12,8 +12,8 @@ from PyQt6.QtWidgets import QLabel
 
 from poe2.app.look import EDGE, GOLD, PANEL, TEXT
 
-KEYS = "Ctrl+Shift+D"  # turns price checking on and off, also while the game has the keyboard
-MODIFIERS, KEY = 0x0002 | 0x0004 | 0x4000, ord("D")  # Ctrl, Shift, once for each press
+KEYS = "Alt+E"  # turns price checking on and off, also while the game has the keyboard
+MODIFIERS, KEY = 0x0001 | 0x4000, ord("E")  # Alt, once for each press
 WM_HOTKEY = 0x0312
 WIDE, ASIDE = 320, 24
 AWAY, LONGEST = 150, 6.0  # the words go when the mouse has moved this far, or after this many seconds

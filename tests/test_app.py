@@ -327,6 +327,10 @@ with tempfile.TemporaryDirectory() as folder:
     del page.work.price_one
     check("an item copied in the app itself is priced there, without the panel", len(asked) == 1 and not panel.isVisible())
     overlay.front = lambda: (7, False)
+    page.work.hand = types.SimpleNamespace(finish=lambda: False, items=[])
+    page.work.checking, page.work.again = False, True
+    page.work.collected()
+    check("price checking goes on after collecting", page.work.checking and page.work.ears.isActive())
     page.work.hotkey()
     check("the key switches price checking off and says so", not page.work.checking and "Price check off" in page.work.peek.text())
     stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor = kept
