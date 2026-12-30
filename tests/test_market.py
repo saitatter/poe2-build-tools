@@ -3,7 +3,7 @@ import os, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.core import store
-from poe2.trade import market, site
+from poe2.trade import market, site, worth
 from poe2.trade.market import Market, MarketError
 
 if len(sys.argv) > 1:  # a helper process that books requests at the same time as others
@@ -16,7 +16,7 @@ if len(sys.argv) > 1:  # a helper process that books requests at the same time a
     sys.exit()
 
 folder = tempfile.mkdtemp()
-for part, name in ((site, "RATE"), (site, "SITE"), (site, "LOG"), (market, "CACHE")):
+for part, name in ((site, "RATE"), (site, "SITE"), (site, "LOG"), (market, "CACHE"), (worth, "LISTINGS"), (worth, "MODEL")):
     setattr(part, name, os.path.join(folder, name))
 failures = []
 
@@ -143,7 +143,7 @@ check("prices knows orbs and uniques, and says where else to look", said[0] == "
       and "search_item" in said[2])
 first._ninja = None
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)
-first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None: [3.0, 4.0, 5.0, 5.0, 5.0]
+first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None, item=None: [3.0, 4.0, 5.0, 5.0, 5.0]
 few = [5.0, 6.0, 8.0, 10.0, 12.0, 12.8, 15.2, 17.0, 17.0, 17.0]
 check("with few listings the price comes from the cheap end, not from the middle of nearly all of them",
       (market.asking(few, 12), market.asking(few, 9000), market.asking([3.0], 1)) == (10.0, 12.8, 3.0))

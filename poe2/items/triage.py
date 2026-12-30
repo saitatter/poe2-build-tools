@@ -11,8 +11,8 @@ from poe2.core import builds, cli, config, store
 from poe2.items import estimates
 from poe2.items.items import bare, parse, read_items
 from poe2.crafting import sell_plan
-from poe2.trade import combos, price_item, rolls, sales
-from poe2.trade.history import History
+from poe2.trade import combos, price_item, rolls, sales, worth as learned
+from poe2.trade.history import CHEAP, History
 from poe2.trade.uses import Uses
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
 from poe2.core.measure import text_file
@@ -93,9 +93,13 @@ def promise(market, book, history, item, looks=None):
         guesses.append(combos.promise(book, item))
     except MarketError:
         pass  # no exchange rate now
+    known = item.get("grade")
+    if known:
+        guesses.append(known["typical"])
     if looks is not None:
         return max(guesses)
-    guesses.append(history.like(item) or 0)
+    if not known:
+        guesses.append(history.like(item) or 0)
     low = rolls.weak(item)
     return max(guesses) + 0.5 * sum(mod not in low for mod in item["mods"])
 
@@ -240,7 +244,7 @@ def detail(market, book, item, verdict, why, craft, sells_at):
     near = book and not item["corrupted"] and not item["unidentified"] and item["rarity"] in ("Normal", "Magic", "Rare")
     return {"text": item["text"], "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"], "corrupted": item["corrupted"],
             "unidentified": item["unidentified"], "verdict": verdict, "why": why, "worth": item.get("worth"), "price": price, "craft": extra,
-            "listed": asked(market, item), "uses": item.get("uses") or [], "closest": combos.closest(book, item, item.get("worth")) if near else []}
+            "listed": asked(market, item), "grade": item.get("grade"), "uses": item.get("uses") or [], "closest": combos.closest(book, item, item.get("worth")) if near else []}
 
 
 def table(market, rows):
@@ -266,6 +270,9 @@ class Run:
             self.found = upgrades(engine, build_xml, items)
         self.book = combos.Book(market) if prices else None
         self.history = History(market) if prices else None
+        self.weights = learned.model(market) if prices else None  # what modifiers are worth, learned from earlier prices
+        for item in items:
+            item["grade"] = learned.judge(self.weights, item)
         self.ledger = sales.Ledger(market) if prices else None
         self.uses = (uses or Uses(market)) if prices else None
         self.crafting = plan_cost is not None and engine and prices
@@ -295,7 +302,9 @@ class Run:
             item = self.items[n]
             # a base is priced by its own search; near a well paid combination a prediction is not good enough
             if worth_pricing(item) and not crafting_base(item):
-                guess = self.history.estimate(item)
+                guess, known_by = self.history.estimate(item), item.get("grade")
+                if guess and guess["history"] == "cheap" and known_by and known_by["typical"] / known_by["within"] >= CHEAP:
+                    continue  # the weights say otherwise: ask
                 try:
                     if guess and not (guess["history"] == "cheap" and combos.chance(self.book, item, guess["typical"])):
                         known[n] = guess

@@ -8,11 +8,11 @@ from poe2.character import (augments, effects, gems, instills, passives, pob_syn
 from poe2.core import builds, config, measure, pob_engine, store
 from poe2.crafting import corruption, craft_plan, crafting, sell_plan, worn as worn_items
 from poe2.items import items, triage
-from poe2.trade import combos, finish, listings, market, price_item, report, rolls as pricing, sales
+from poe2.trade import combos, finish, listings, market, price_item, report, rolls as pricing, sales, worth
 from poe2.trade.market import CATEGORIES
 
 kept_data = tempfile.TemporaryDirectory()  # the sales and prices of the user are not touched
-sales.FILE, combos.PRICES = (os.path.join(kept_data.name, name) for name in ("sales", "combos"))
+sales.FILE, combos.PRICES, worth.LISTINGS, worth.MODEL = (os.path.join(kept_data.name, name) for name in ("sales", "combos", "listings", "weights"))
 
 failures = []
 

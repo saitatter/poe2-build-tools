@@ -1,6 +1,6 @@
 """Offline tests of the prices on a stash tab and of finding items in a picture of a drawn stash tab; needs numpy and Pillow. Usage: python test_stash_scan.py
 With data/test/stash_tab1.png and .txt (a real tab and its full scan, not in the repository) that tab is checked too."""
-import collections, os, sys, tempfile, time
+import collections, os, sys, tempfile, time, types
 
 from PIL import Image, ImageDraw
 
@@ -146,10 +146,11 @@ fake = Quiet()
 import json
 
 from poe2.items import stash_jobs as jobs, stash_paint, stash_tab, triage
-from poe2.trade import combos, history, rules, sales, uses
+from poe2.trade import combos, history, rules, sales, uses, worth
 
 kept_data = tempfile.TemporaryDirectory()  # the sales and prices of the user are not touched
 sales.FILE, history.FILE, combos.PRICES = (os.path.join(kept_data.name, name) for name in ("sales", "history", "combos"))
+worth.LISTINGS, worth.MODEL = (os.path.join(kept_data.name, name) for name in ("listings", "weights"))
 
 RING = "Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30(20-40) to maximum Life"
 BOW = "Item Class: Bows\nRarity: Magic\nLong Bow\n--------\nItem Level: 81\n--------\nUnidentified (Tier 3)"
@@ -462,6 +463,12 @@ after = history.History(Stored(), now=3000)
 check("expensive finds end the prediction", not any((after.estimate(i) or {}).get("history") == "cheap" for i in weak))
 store.put(sales.FILE, {"test|1": {"state": "sold", "class": "Rings", "mods": ["+50 to maximum Life"], "got": 45.0, "ended": 900}})
 check("what you sold comes first", history.History(Stored(), now=1000).estimate(band("Sold twin", 55))["typical"] == 45.0)
+from poe2.items import stash_tab as shown
+scored = triage.detail(Stored(), None, dict(weak[0], worth=5.0, grade={"score": 91, "typical": 40.0, "within": 2.3, "parts": [[["+# to maximum life"], 4.0]]}), "SELL", "x", None, 1)
+said = "\n".join(text for _, text in shown.details(scored, {}))
+check("the value score is shown with its reasons", "91 of 100" in said and "to maximum life: x4" in said and "The searched price counts" in said)
+order = lambda grade: triage.promise(Stored(), types.SimpleNamespace(combos={}), history.History(Stored(), now=2000), dict(weak[0], grade=grade), None)
+check("what the weights call valuable is searched first", order({"typical": 500.0, "within": 2.0}) > order(None) + 100)
 verdict = triage.judge(market, weak[0], None, 2.0, False, {"history": "cheap", "typical": 1.0, "low": 1.0, "matches": None, "how": "x"})
 check("a predicted cheap item is never advised to be destroyed", verdict[0] == "KEEP" and "not searched" in verdict[1])
 # prices found for this item, or taken over from another one

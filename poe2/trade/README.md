@@ -15,6 +15,7 @@ Read-only: nothing here buys, lists or sends messages.
 | `uniques.py` | | uniques for `find_upgrades`: measured in PoB first, in every variant, then the best are searched |
 | `flasks.py` | | flasks and charms for `find_upgrades`: listed, not ranked |
 | `best_set.py` | `best_set` | the best set for a budget out of the saved listings, measured together |
+| `worth.py` | `mod_values` | what modifiers and pairs of them add to a price: weights learned from searched items, downloaded listings and combinations, with a test of itself |
 | `check_set.py` | `check_set` | several items worn together |
 | `search_item.py` | `search_item`, `prices` | cheapest listings of a base or unique |
 | `rolls.py` | | which modifiers make the price: weak rolls, and the ones a similar item must have |

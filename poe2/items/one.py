@@ -9,7 +9,7 @@ import argparse, contextlib, json, time
 from poe2.core import cli, store
 from poe2.items import triage
 from poe2.items.items import bare, parse
-from poe2.trade import rolls
+from poe2.trade import rolls, worth as learned
 from poe2.trade.history import History
 from poe2.trade.listings import query_link
 from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited, asking
@@ -59,7 +59,7 @@ def search(market, item, chosen):
     wanted, how = query(market, item, chosen)
     result = market.search(wanted)
     offers = []
-    values = market.prices(result, offers)
+    values = market.prices(result, offers, item)
     if not values:
         return {"matches": 0, "how": how, "at": time.time()}
     total = result.get("total", len(values))
@@ -84,6 +84,7 @@ def price(market, text, min_sell, chosen=None, fresh=True):
     else:
         item["price"] = search(market, item, chosen)
         value = item["worth"] = item["price"].get("typical")
+    item["grade"] = learned.judge(learned.model(market), item)
     worth = item.get("worth") if item.get("worth") is not None else value
     if worth is not None:
         verdict, why = "SELL" if worth >= min_sell else "KEEP", "; ".join(filter(None, [(item.get("price") or {}).get("how")]))
@@ -106,7 +107,7 @@ def keep(market, path, entry):
         items = saved.setdefault("items", [])
         same = [n for n, old in enumerate(items) if bare(old["text"]) == bare(entry["text"])]
         for n in same:
-            items[n] = dict(items[n], **{key: entry[key] for key in ("verdict", "why", "worth", "price", "state")})
+            items[n] = dict(items[n], **{key: entry[key] for key in ("verdict", "why", "worth", "price", "state", "grade")})
         if not same:
             items.append(entry)
         if rates:

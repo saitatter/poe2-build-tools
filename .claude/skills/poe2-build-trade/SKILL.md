@@ -82,7 +82,7 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
 - `sell_plan` leaves out: quality, sockets and runes to add, Vaal Orbs (`corrupt_value`), Fracturing, and the value of a free place.
 
 ## Headless PoB (no GUI, no screenshots)
-- Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `skills`, `weak_spots`, `best_supports`, `compare_item`, `check_set`, `check_in`, `try_changes` (any mix of changes in one call: use it instead of a script or several tools), `passive_value`, `passive_swaps`,
+- Prefer the `pob` MCP server (`.mcp.json` -> `poe2/server/pob_mcp.py`): `list_builds`, `stats`, `skills`, `weak_spots`, `best_supports`, `compare_item`, `check_set`, `check_in`, `mod_values` (which modifiers are paid for), `try_changes` (any mix of changes in one call: use it instead of a script or several tools), `passive_value`, `passive_swaps`,
   `instill_value`, `augment_value`, `gem_quality`, `craft_odds`, `sell_plan`, `combos`, `corrupt_value`, `fix_requirements`, `price_item`, `sales`, `wear_items`, `what_next`,
   `polish`, `condition_value`, `affinity_value`, `best_set`, `weapon_set_value`, `timeless_value`,
   `spirit_options`, `simulate_set`, `campaign_rewards`, `rebuild_guide`, `import_character`.

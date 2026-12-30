@@ -196,7 +196,7 @@ fu.collect, fu.search, fu.item_link, fu.store = kept_collect, kept_search, kept_
 
 
 # a search that has to stop goes on in the next call
-kept = {name: getattr(fu, name) for name in ("measuring_base", "full_weights", "weights", "queries", "overlooked", "search", "query_link", "store", "uniques", "restrict")}
+kept = {name: getattr(fu, name) for name in ("measuring_base", "full_weights", "weights", "queries", "overlooked", "search", "query_link", "store", "uniques", "restrict", "worth")}
 drawer, asked_for = {}, []
 
 
@@ -211,6 +211,7 @@ def some(market, asked, log, failed, most, left=None):
 fu.measuring_base, fu.full_weights, fu.weights = (lambda *a: ("base", (0, 0))), (lambda *a: ([], {})), (lambda *a: ([], None))
 fu.queries, fu.overlooked, fu.query_link = (lambda *a: [(n, {}, {}) for n in "abc"]), (lambda *a: []), (lambda *a: "")
 fu.uniques = type("None", (), {"shortlist": staticmethod(lambda *a: []), "worth_it": staticmethod(lambda r: r), "report": staticmethod(lambda r: []), "queries": staticmethod(lambda *a: [])})
+fu.worth = type("None", (), {"note": staticmethod(lambda *a: None)})
 fu.restrict, fu.search = (lambda asked, *a, **k: asked), some
 fu.store = type("Drawer", (), {"load": staticmethod(lambda path: drawer.get(path, {})), "save": staticmethod(drawer.__setitem__)})
 asking = type("Asking", (FakeMarket,), {"login": None})()

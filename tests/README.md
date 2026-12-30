@@ -11,6 +11,7 @@
 | `test_stash_scan.py` | numpy and Pillow; items in a picture of a tab, prices, imports |
 | `test_app.py` | PyQt6, numpy, scipy and Pillow; the window, which stays off the screen |
 | `test_upgrades.py` | nothing; searches, set check, reports |
+| `test_worth.py` | nothing; what is learned about the worth of modifiers |
 | `test_tools.py` | nothing; comparisons, crafting, builds |
 | `test_engine.py` | Path of Building; the calculations on a small build made in the test, whatever you wear |
 | `test_pob_mcp.py` | Path of Building, your `config.json`, your build and `data/current_gear.txt` |

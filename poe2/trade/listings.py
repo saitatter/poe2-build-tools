@@ -76,6 +76,11 @@ def mods(item, field):
     return [clean(m if isinstance(m, str) else m.get("description", "")) for m in item.get(field, [])]
 
 
+def modifiers(item):
+    """The modifiers that were rolled or crafted on a listing, without base, runes and enchantment."""
+    return [m for field in ("fracturedMods", "explicitMods", "craftedMods", "desecratedMods") for m in mods(item, field)]
+
+
 def drawbacks(item):
     """Modifiers that make an item worse in play while PoB counts nothing for them."""
     return [m + ", which PoB ignores" for field in ("implicitMods", "explicitMods") for m in mods(item, field) if "reduced Projectile Range" in m]

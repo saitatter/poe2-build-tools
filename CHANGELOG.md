@@ -8,6 +8,7 @@
 
 - Tools of the MCP server run at the same time: a price no longer waits for a search that takes minutes, and a second measurement gets an engine of its own.
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
+- The app learns what each modifier and pair of modifiers adds to a price, per kind of item, from every price and listing it sees. Items get a value score, the promising ones are searched first, and `mod_values` shows the weights and how well they do.
 - `try_changes` measures any mix of items, runes, passives, supports, skills, gem levels and quality together, with the price and what breaks.
 - `check_in` imports the character, says what changed since the last check and lists the next improvements in one call.
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Know what your items are worth and what to improve next in Path of Exile 2.</strong><br>
-  A Windows app that prices your stash and plans Expeditions, and 40 tools for an AI assistant that measure every
+  A Windows app that prices your stash and plans Expeditions, and 41 tools for an AI assistant that measure every
   upgrade, craft and passive on your own character in Path of Building.
 </p>
 
@@ -14,7 +14,7 @@
   <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white" alt="Python 3.8 or newer"></a>
-  <img src="https://img.shields.io/badge/MCP-40%20tools-b45309" alt="MCP server with 40 tools">
+  <img src="https://img.shields.io/badge/MCP-41%20tools-b45309" alt="MCP server with 41 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -262,6 +262,7 @@ that is measured on your character.
 | `best_set` | the best set for a budget, out of the listings already found |
 | `check_in` | imports the character, says what changed since the last check and lists the next improvements |
 | `try_changes` | any mix of items, runes, passives, supports, skills, levels and quality measured together: gain, price and what breaks |
+| `mod_values` | what each modifier, and each pair, adds to the price of a kind of item, learned from the prices seen so far |
 | `check_set` | equip several items together: total change and what breaks |
 | `wear_items` | a working copy of the build with bought or planned items; other tools take it as `build=working` |
 | `search_item` | cheapest listings of a named base or unique, for example trial keys |

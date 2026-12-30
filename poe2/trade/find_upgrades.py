@@ -18,7 +18,7 @@ import argparse, os, re, sys, time
 import xml.etree.ElementTree as ET
 
 from poe2.core import builds, config, pob_engine, store
-from poe2.trade import finish, flasks, report, uniques
+from poe2.trade import finish, flasks, report, uniques, worth
 from poe2.trade.kinds import ATTACKS, ARMOUR, FLASKS, KINDS, facts, resolve
 from poe2.trade.listings import drawbacks, item_link, mods, pob_text, query_link, search, summary
 from poe2.trade.market import Market, MarketError, RateLimited, ROOT
@@ -310,6 +310,7 @@ def collect(engine, xml, name, budgets, level, replay, fresh, market, lines, opt
         asked = own + ([] if attack else overlooked(name, full, weighted, needs, level, budgets[-1]))
         asked = restrict(asked, options, market, KINDS[name].item_class) + known
         listings = search(market, go_on(asked, saved), Log, failed, most=10, left=left)
+    worth.note(market, KINDS[name].item_class, listings.values())
     listings = dict(before, **listings)
     if left:
         lines.append("NOT FINISHED: %d searches are left (%s). What was found so far is ranked here; call again with the same arguments, without "

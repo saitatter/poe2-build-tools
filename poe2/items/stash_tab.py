@@ -137,6 +137,11 @@ def details(item, rates):
 
     if item["text"]:
         out.append(("item", ""))  # the window draws it here
+    grade = item.get("grade")
+    if grade:
+        out += [("head", "VALUE SCORE"), ("good" if grade["score"] >= 80 else "plain", "%d of 100 by its modifiers, about %s" % (grade["score"], cost(grade["typical"])))]
+        out += [("quiet", "%s: x%g" % (" with ".join(name.replace("#", "").replace("  ", " ").strip() for name in names), times)) for names, times in grade["parts"]]
+        out.append(("quiet", "Learned from earlier prices; half of the time within x%.1f. The searched price counts, not this one." % grade["within"]))
     if learned.get("says"):
         out.append(("head", "YOUR SALES SAY"))
         if learned.get("price"):

@@ -94,8 +94,9 @@ class Market(Rates):
         url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(self.league))
         return self.get(url, {"query": query, "sort": {"price": "asc"}}, policy="search")
 
-    def prices(self, result, offers=None):
-        """What the first listings ask, in exalted. offers: a list that gets one line about each of them, the cheapest first."""
+    def prices(self, result, offers=None, item=None):
+        """What the first listings ask, in exalted. offers: a list that gets one line about each of them, the cheapest first.
+        item: what the search was for; the listings are then kept to learn what modifiers are worth."""
         ids = result["result"][:10]
         if not ids:
             return []
@@ -110,6 +111,9 @@ class Market(Rates):
                     listing = entry["listing"]
                     offers.append({"amount": price["amount"], "currency": price["currency"], "ilvl": (entry.get("item") or {}).get("ilvl"),
                                    "seller": (listing.get("account") or {}).get("name", ""), "listed": listing.get("indexed", "")})
+        if item and item["rarity"] != "Unique":
+            from poe2.trade import sales, worth
+            worth.note(self, item["class"], data["result"], sales.identity(item))
         return sorted(values)
 
     @staticmethod
@@ -182,7 +186,7 @@ class Market(Rates):
             if result.get("total", 0) >= 4 or (query, how) == attempts[-1]:
                 break
         offers = []
-        values = self.prices(result, offers)
+        values = self.prices(result, offers, item)
         if not values:
             return {"matches": 0, "how": how}
         total = result.get("total", len(values))

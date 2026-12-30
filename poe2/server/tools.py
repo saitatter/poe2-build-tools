@@ -396,6 +396,12 @@ def what_next(arguments):
                          arguments.get("sometimes") or "", uptime(arguments), bool(arguments.get("damage_first")))
 
 
+def mod_values(arguments):
+    from poe2.trade import worth
+    from poe2.trade.market import Market
+    return worth.report(Market(), arguments.get("item_class"))
+
+
 def try_changes(arguments):
     from poe2.character import changes as trying
     from poe2.trade.market import Market
@@ -602,6 +608,9 @@ TOOLS = {
                  schema({"build": COMMON["build"], "character": text_property("Default: " + str(config.CHARACTER)), "conditions": CONDITIONS, "sometimes": SOMETIMES,
                          "uptime": UPTIME, "budget": {"type": "number", "description": "Exalted, default the highest budget in config.json"},
                          "damage_first": {"type": "boolean", "description": "true = order by damage, EHP hardly counts"}})),
+    "mod_values": (mod_values, "What each modifier and pair of modifiers adds to the price of a kind of item, learned from every price and listing seen so far, and how "
+                   "far to trust it. Sends no search. Use it to say why an item is worth something or what to craft for.",
+                   schema({"item_class": text_property("As on the item: Rings, Amulets, Bows... Without it the best few of every kind")})),
     "wear_items": (wear_items, "Make a working copy of the build with items and runes put on (bought but not imported yet, or planned). "
                    "Other tools then take build=working. The saved build is not changed.",
                    schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
@@ -691,7 +700,7 @@ TOOLS = {
 
 # calls that change a build or the working copy: those that come later wait for them, unless they read no build
 CHANGES = {"import_character": None, "check_in": None, "rebuild_guide": None, "wear_items": None, "augment_value": "item", "try_changes": "save"}  # only with this argument
-NO_BUILD = {"prices", "search_item", "price_item", "sales", "combos", "stash", "stash_map"}
+NO_BUILD = {"prices", "mod_values", "search_item", "price_item", "sales", "combos", "stash", "stash_map"}
 
 
 def changes_build(name, arguments):
