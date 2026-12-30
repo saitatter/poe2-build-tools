@@ -41,19 +41,37 @@ def _plain(line):
     return line.strip()
 
 
-def offers_table(offers, orbs, now=None):
+def listed_at(offer):
+    """Seconds since 1970, or None."""
+    try:
+        return calendar.timegm(time.strptime(offer["listed"], "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return None
+
+
+# of the table of listings: (name, side, what it is sorted by, whether the first click puts the highest first)
+COLUMNS = {"price": ("Price", "right", lambda offer: offer["worth"], False), "ilvl": ("ilvl", "right", lambda offer: offer.get("ilvl") or 0, True),
+           "seller": ("Seller", "left", lambda offer: offer["seller"].lower(), False), "listed": ("Listed", "right", lambda offer: -(listed_at(offer) or 0), False)}
+
+
+def in_order(offers, rates, by, down):
+    """The listings sorted by a column. Those kept from before have no value in exalted: it comes from the rates."""
+    each = {"exalted": 1.0, "divine": rates.get("divine"), "chaos": rates.get("chaos")}
+    known = [offer if "worth" in offer else dict(offer, worth=offer["amount"] * (each.get(offer["currency"]) or 0)) for offer in offers]
+    return sorted(known, key=COLUMNS[by][2], reverse=down)
+
+
+def offers_table(offers, orbs, by="price", down=False, now=None):
     """The listings as rich text, prices with the pictures of orbs() where there are some. Seller names are words of other people: shown as they are, never read as anything else."""
     now, lines = now or time.time(), []
     for offer in offers[:SHOWN]:
-        try:
-            listed = age(max(0, now - calendar.timegm(time.strptime(offer["listed"], "%Y-%m-%dT%H:%M:%SZ"))))
-        except ValueError:
-            listed = ""
+        when = listed_at(offer)
+        listed = "" if when is None else age(max(0, now - when))
         cells = ("<b>%s</b>" % orbs("%g %s" % (offer["amount"], CURRENCIES.get(offer["currency"], offer["currency"])), 15),
                  str(offer.get("ilvl") or ""), html.escape(offer["seller"]), listed)
         lines.append("<tr><td align='right'>%s</td><td align='right'>%s</td><td>%s</td><td align='right'>%s</td></tr>" % cells)
-    head = "".join("<td align='%s'><span style='color:%s'>%s</span></td>" % (side, DIM, name)
-                   for name, side in (("Price", "right"), ("ilvl", "right"), ("Seller", "left"), ("Listed", "right")))
+    head = "".join("<td align='%s'><a href='%s' style='color:%s; text-decoration:none'>%s%s</a></td>" % (
+        side, key, WORDS if key == by else DIM, name, ("" if key != by else " \u25bc" if down else " \u25b2")) for key, (name, side, _, _) in COLUMNS.items())
     return "<table width='100%%' cellspacing='0' cellpadding='4'><tr>%s</tr>%s</table>" % (head, "".join(lines))
 
 
@@ -231,6 +249,11 @@ class PricePanel(QFrame):
             made.setWordWrap(True)
             made.setStyleSheet("background: %s; border: 1px solid %s; padding: 8px 10px" % (BOX, LINE))
             outer.addWidget(made)
+        self.listings.setToolTip("Click a heading to sort by it, again to turn the order round.")
+        self.listings.linkActivated.connect(self.sort_by)
+        by = stash_jobs.options().get("offers_by")
+        self.by, self.down = by if isinstance(by, list) and len(by) == 2 and by[0] in COLUMNS else ("price", False)
+        self.offers, self.rates = [], {}
         self.value.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.go = Ornate("Search", "Asks the trade site for the price with the lit modifiers.", lambda: self.run(self.search))
         outer.addWidget(self.go)
@@ -340,7 +363,8 @@ class PricePanel(QFrame):
     def show_price(self, entry, rates):
         price, worth = entry.get("price") or {}, entry.get("worth")
         offers = price.get("offers") or []
-        self.listings.setText(offers_table(offers, self.orbs) if offers else "")
+        self.offers, self.rates = offers, rates
+        self.fill()
         self.listings.setVisible(bool(offers))
         self.copy.setEnabled(worth is not None)
         if worth is None:
@@ -365,6 +389,16 @@ class PricePanel(QFrame):
             "The colour of the listings says how sure the price is: green from 20 on, red under 4." if matches else "",
             "The score is what its modifiers were worth so far, 0 to 100." if entry.get("grade") else "",
             "" if offers or self.go.isHidden() else "Press Search for the listings."])))
+
+    def fill(self):
+        self.listings.setText(offers_table(in_order(self.offers, self.rates, self.by, self.down), self.orbs, self.by, self.down) if self.offers else "")
+
+    def sort_by(self, column):
+        """A click on a heading of the listings. The order is kept for the next items."""
+        self.by, self.down = column, not self.down if column == self.by else COLUMNS[column][3]
+        self.fill()
+        with contextlib.suppress(OSError):
+            stash_jobs.remember(offers_by=[self.by, self.down])
 
     @staticmethod
     def asked(worth, rates):

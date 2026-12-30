@@ -1,5 +1,5 @@
 """Offline tests of the app, with windows that are never on the screen; needs PyQt6, numpy, scipy and Pillow. Usage: python test_app.py"""
-import json, os, subprocess, sys, tempfile, time, traceback, types
+import json, os, re, subprocess, sys, tempfile, time, traceback, types
 from unittest import mock
 
 from PIL import Image
@@ -281,6 +281,17 @@ with tempfile.TemporaryDirectory() as folder:
     check("with the listings, the seller's name as plain words", "45" in panel.listings.text() and "Some&lt;b&gt;one#1" in panel.listings.text())
     before = len(problems)
     check("the panel can be drawn with a price in it", not panel.grab().isNull() and len(problems) == before)
+    several = [{"amount": a, "currency": c, "ilvl": i, "seller": s, "listed": "2026-12-%02dT10:00:00Z" % day} for a, c, i, s, day in
+               ((1, "divine", 70, "Bea", 3), (40, "exalted", 82, "adam", 9), (3, "chaos", 75, "Cid", 1))]
+    panel.offers, panel.rates = several, {"divine": 300.0, "chaos": 15.0}
+    sellers = lambda: re.findall("Bea|adam|Cid", panel.listings.text())
+    seen = []
+    for column in ("price", "price", "ilvl", "ilvl", "listed", "seller"):
+        panel.listings.linkActivated.emit(column)
+        seen.append("".join(s[0] for s in sellers()))
+    check("a click on a heading sorts the listings, a second one turns them round", seen == ["BCa", "aCB", "aCB", "BCa", "aBC", "aBC"])
+    check("the order is kept for the next start", jobs.options()["offers_by"] == ["seller", False] and price_panel.PricePanel(None, None).by == "seller")
+    panel.sort_by("price")
     line = panel.rows[0][1]
     panel.toggle(line)
     unticked = panel.chosen()

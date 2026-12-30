@@ -148,7 +148,7 @@ class Market(Rates):
                 values.append(price["amount"] * rate)
                 if offers is not None:
                     listing = entry["listing"]
-                    offers.append({"amount": price["amount"], "currency": price["currency"], "ilvl": (entry.get("item") or {}).get("ilvl"),
+                    offers.append({"worth": price["amount"] * rate, "amount": price["amount"], "currency": price["currency"], "ilvl": (entry.get("item") or {}).get("ilvl"),
                                    "seller": (listing.get("account") or {}).get("name", ""), "listed": listing.get("indexed", "")})
         if item and item["rarity"] != "Unique":
             from poe2.trade import sales, worth
