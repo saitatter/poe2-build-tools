@@ -114,6 +114,10 @@ def price_command(path, chosen, details=None, new=False):
             + (["--details", details] if details else []) + (["--new"] if new else []))
 
 
+def remnants_command(picture):
+    return ["poe2.items.remnants", picture]
+
+
 def estimates_command():
     return ["poe2.items.estimates", "--install", "--progress"]
 

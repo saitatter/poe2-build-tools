@@ -6,9 +6,9 @@ from PyQt6.QtWidgets import QInputDialog
 
 from poe2.app import dialogs, overlay
 from poe2.app.look import with_orbs
-from poe2.app.price_panel import PricePanel
+from poe2.app.price_panel import ChoicesPanel, PricePanel
 from poe2.app.upkeep import Upkeep
-from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
+from poe2.items import one, remnants, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
 from poe2.trade.market import Market, MarketError
@@ -29,7 +29,9 @@ class Work:
         self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
         self.again = False  # whether price checking goes on after collecting
         self.watched = None  # the copied item whose price is waited for
-        self.panel = PricePanel(self.search_chosen, self.open_chosen, lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size))
+        orbs = lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size)
+        self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), ChoicesPanel(orbs)
+        self.reading, self.picture = None, None  # the program that reads a picture of a remnant's list, and that picture
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -74,6 +76,7 @@ class Work:
         """One change of the clipboard is one key press of the user; it is read once."""
         if not (self.hand or self.checking):
             return self.ears.stop()
+        self.follow_reading()
         change = stash_hand.clipboard_change()
         if change == self.copied:
             return
@@ -87,6 +90,32 @@ class Work:
                 self.say(said)
         elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
             self.price_copied(content.replace("\r\n", "\n").strip())
+        elif not isinstance(content, str) and not self.reading and not overlay.front()[1]:
+            self.read_choices(content)
+
+    def read_choices(self, picture):
+        """A PrintScreen in the game: when the list of a remnant is on it, what each choice is worth is shown beside it."""
+        handle, self.picture = tempfile.mkstemp(suffix=".png")
+        with os.fdopen(handle, "wb") as f:
+            remnants.part_of(picture).save(f, "PNG", compress_level=1)
+        self.reading = stash_jobs.Job("choices", stash_jobs.remnants_command(self.picture))
+
+    def follow_reading(self):
+        job = self.reading
+        if not job:
+            return
+        for event in job.events():
+            if event["phase"] == "choices" and event["rows"]:
+                self.panel.hide()
+                self.choices.show_choices(event["rows"], event["rates"])
+                self.say("%d choices of a remnant priced" % len(event["rows"]))
+            elif event["phase"] == "choices":
+                self.say("no choices of a remnant in that picture")
+        if job.over:
+            self.reading = None
+            os.remove(self.picture)
+            if job.failed:
+                self.say("the picture was not read: " + job.last_line())
 
     def collected(self):
         hand, self.hand, self.page.stamp = self.hand, None, None
@@ -352,6 +381,7 @@ class Work:
         if overlay.front()[1]:  # copied in the app: it shows the price itself
             self.watched = None
             return self.price_one({"text": text}, fresh=False)
+        self.choices.hide()
         same = text == self.panel.item_text
         if same:
             self.panel.open()  # as it was left, with its ticks
@@ -405,12 +435,16 @@ class Work:
         if not self.checking:
             self.watched = None
             self.panel.hide()
+            self.choices.hide()
         self.controls() if quiet else self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
 
     def close(self):
         self.ears.stop()
         self.upkeep.close()
         self.panel.hide()
+        self.choices.hide()
+        if self.reading:
+            self.reading.stop()
         if self.hand:
             self.hand.finish()
         if self.single:

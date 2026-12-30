@@ -230,5 +230,21 @@ check("of very many matches the listings are not downloaded for a tab", skimmed[
 other.skim = False
 check("but they are when the item is asked for by hand", other.gear(ring)["matches"] == 9000 and read == [1])
 
+# the choices of a remnant, as Windows reads them
+from poe2.items import remnants
+have = {"gemcutter's prism": 5.0, "gemcutters-prism": 5.0, "glassblower's bauble": 3.0, "lesser jeweller's orb": 0.05, "greater jeweller's orb": 9.0, "orb of transmutation": 0.3,
+        "uncut spirit gem (level 17)": 12.0, "uncut spirit gem (level 18)": 11.0, "uncut spirit gem (level 19)": 70.0, "uncut spirit gem (level 20)": 900.0}
+seen = [(229, 715, "2x Gemcutter's Prism"), (292, 714, "x Glassblower's Bauble"), (355, 716, "IX Lesser Jeweller's Orb"), (418, 715, "Uncut Spirit Gem"), (440, 715, ".."),
+        (481, 714, "2x Orbof Transmutatjon"), (530, 715, "3x Something New"), (900, 715, "Far Below"), (229, 180, "2x Gemcutter's Prism"), (410, 640, "Orb of Transmutation")]
+rows = remnants.choices(seen, have, 1440)
+check("the choices are found by their right edge, also when a letter was read wrong", [r["name"] for r in rows] == ["Gemcutter's Prism", "Glassblower's Bauble", "Lesser Jeweller's Orb",
+      "Uncut Spirit Gem (Level 17-19)", "Orb of Transmutation", "Something New"])
+check("a stack is priced whole, one with an unread number each", [(r["count"], r["low"]) for r in rows] == [(2, 10.0), (None, 3.0), (1, 0.05), (1, 11.0), (2, 0.6), (3, None)])
+check("a gem has the range of the levels in maps, or the price of its own", rows[3]["high"] == 70.0 and remnants.known_price("Uncut Spirit Gem (Level 20)", have)[1:] == (900.0, 900.0))
+check("the name of one orb somewhere is no list, one with a number is", remnants.choices(seen[-1:], have, 1440) == [] and len(remnants.choices(seen[:1], have, 1440)) == 1
+      and remnants.choices([], have, 1440) == [])
+from PIL import Image
+check("only the side of the screen with the list is read", remnants.part_of(Image.new("RGB", (2560, 1440))).size == (792, 1440) and remnants.part_of(Image.new("RGB", (700, 900))).size == (700, 900))
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

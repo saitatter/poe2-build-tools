@@ -204,32 +204,114 @@ class Ornate(QAbstractButton):
         pen.end()
 
 
-class PricePanel(QFrame):
-    def __init__(self, search, page, orbs=None):
-        """search(text, chosen) and page(text, chosen) get [(modifier, lowest value or None)]. orbs(text, size): the text as HTML with
-        the pictures of the orbs."""
+class OverGame(QFrame):
+    """A window over the game that does not take its keyboard. It is closed by a click beside it, and by another window in front."""
+    kept = "panel"  # the option with the place where it was left
+
+    def __init__(self, title):
         super().__init__()  # no parent: it stays when the window of the app is minimized
         self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet(STYLE)
-        self.setFixedWidth(WIDE)
-        self.search, self.page, self.orbs = search, page, orbs or (lambda text, size: html.escape(text))
-        self.item_text, self.rows, self.held = None, [], None  # rows: [modifier, line of the plate, field or None, what it rolls]
+        self.held = None
         self.over, self.down = 0, False  # the window it was opened over; whether a mouse button was down at the last look
         self.eyes = QTimer(self)
         self.eyes.timeout.connect(self.look_around)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 0, 12, 10)
-        outer.setSpacing(8)
+        self.inside = QVBoxLayout(self)
+        self.inside.setContentsMargins(12, 0, 12, 10)
+        self.inside.setSpacing(8)
         head = QHBoxLayout()
         head.setContentsMargins(0, 4, 0, 0)
-        self.title = QLabel()
-        self.title.setTextFormat(Qt.TextFormat.RichText)
-        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name = QLabel("<span style='color:%s'>%s</span> <span style='color:%s'>(%s)</span>" % (DIM, title, WORDS, html.escape(config.LEAGUE)))
+        name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         head.addSpacing(26)
-        head.addWidget(self.title, 1)
+        head.addWidget(name, 1)
         head.addWidget(Drawn("", "Closes this panel. A click beside it does the same.", self.hide, "withdrawn"))
-        outer.addLayout(head)
+        self.inside.addLayout(head)
+
+    def usual(self, room):
+        """Where it opens as long as nobody moved it. room: the free part of the screen."""
+        return room.topLeft() + QPoint(20, 40)
+
+    def boxed(self):
+        """A place for rich text."""
+        made = QLabel()
+        made.setTextFormat(Qt.TextFormat.RichText)
+        made.setWordWrap(True)
+        made.setStyleSheet("background: %s; border: 1px solid %s; padding: 8px 10px" % (BOX, LINE))
+        self.inside.addWidget(made)
+        return made
+
+    def paintEvent(self, _):
+        pen, wide, high = QPainter(self), self.width(), self.height()
+        shade = QLinearGradient(0, 0, 0, high)
+        for at, colour in ((0, "#1a1612"), (0.08, NIGHT), (1, "#100e0c")):
+            shade.setColorAt(at, QColor(colour))
+        pen.fillRect(self.rect(), shade)
+        pen.setPen(QColor(BRONZE))
+        pen.drawRect(0, 0, wide - 1, high - 1)
+        pen.setPen(QColor("#241f18"))
+        pen.drawRect(1, 1, wide - 3, high - 3)
+        pen.setPen(QColor(LINE))
+        pen.drawLine(1, 33, wide - 2, 33)
+        pen.end()
+
+    def open(self):
+        if not self.isVisible():
+            room = QGuiApplication.primaryScreen().availableGeometry()
+            kept = stash_jobs.options().get(self.kept)
+            place = QPoint(*kept) if isinstance(kept, list) and len(kept) == 2 else self.usual(room)
+            if not any(screen.availableGeometry().contains(place) for screen in QGuiApplication.screens()):
+                place = self.usual(room)
+            self.move(place)
+        self.adjustSize()
+        window = overlay.front()[0]
+        if window != int(self.winId()):  # else it is in front itself, over the same window as before
+            self.over = window
+        overlay.pressed()  # a click from before does not count
+        self.down = False
+        self.show()
+        self.raise_()
+        self.eyes.start(LOOK)
+
+    def look_around(self):
+        """Closes the panel after a click beside it, and when another window comes to the front."""
+        if QApplication.activePopupWidget():  # the menu of a field
+            return
+        window, _ = overlay.front()
+        before, self.down = self.down, overlay.pressed()
+        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos())
+        if beside or window and window not in (self.over, int(self.winId())):
+            self.hide()
+
+    def hideEvent(self, event):
+        self.eyes.stop()
+        super().hideEvent(event)
+
+    # -- dragged by any empty place
+    def mousePressEvent(self, event):
+        self.held = event.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, event):
+        if self.held is not None:
+            self.move(event.globalPosition().toPoint() - self.held)
+
+    def mouseReleaseEvent(self, _):
+        if self.held is not None:
+            self.held = None
+            with contextlib.suppress(OSError):  # else it opens in the usual place
+                stash_jobs.remember(**{self.kept: [self.x(), self.y()]})
+
+
+class PricePanel(OverGame):
+    def __init__(self, search, page, orbs=None):
+        """search(text, chosen) and page(text, chosen) get [(modifier, lowest value or None)]. orbs(text, size): the text as HTML with
+        the pictures of the orbs."""
+        super().__init__("Price check")
+        self.setFixedWidth(WIDE)
+        self.search, self.page, self.orbs = search, page, orbs or (lambda text, size: html.escape(text))
+        self.item_text, self.rows = None, []  # rows: [modifier, line of the plate, field or None, what it rolls]
+        outer = self.inside
         self.plate = Plate()
         self.plate.clicked = self.toggle
         outer.addWidget(self.plate)
@@ -243,12 +325,7 @@ class PricePanel(QFrame):
             modes.addWidget(made)
         modes.addStretch(1)
         outer.addWidget(self.choice)
-        self.value, self.listings = QLabel(), QLabel()
-        for made in (self.value, self.listings):
-            made.setTextFormat(Qt.TextFormat.RichText)
-            made.setWordWrap(True)
-            made.setStyleSheet("background: %s; border: 1px solid %s; padding: 8px 10px" % (BOX, LINE))
-            outer.addWidget(made)
+        self.value, self.listings = self.boxed(), self.boxed()
         self.listings.setToolTip("Click a heading to sort by it, again to turn the order round.")
         self.listings.linkActivated.connect(self.sort_by)
         by = stash_jobs.options().get("offers_by")
@@ -266,24 +343,9 @@ class PricePanel(QFrame):
         foot.addStretch(1)
         outer.addLayout(foot)
 
-    def paintEvent(self, _):
-        pen, wide, high = QPainter(self), self.width(), self.height()
-        shade = QLinearGradient(0, 0, 0, high)
-        for at, colour in ((0, "#1a1612"), (0.08, NIGHT), (1, "#100e0c")):
-            shade.setColorAt(at, QColor(colour))
-        pen.fillRect(self.rect(), shade)
-        pen.setPen(QColor(BRONZE))
-        pen.drawRect(0, 0, wide - 1, high - 1)
-        pen.setPen(QColor("#241f18"))
-        pen.drawRect(1, 1, wide - 3, high - 3)
-        pen.setPen(QColor(LINE))
-        pen.drawLine(1, 33, wide - 2, 33)
-        pen.end()
-
     def show_item(self, text, choices):
         """choices: what poe2.items.one.choices() gives for this item."""
         item = parse(text)
-        self.title.setText("<span style='color:%s'>Price check</span> <span style='color:%s'>(%s)</span>" % (DIM, WORDS, html.escape(config.LEAGUE)))
         rows = affixes.rows(text)
         self.item_text = text
         self.plate.marked = set()
@@ -405,52 +467,63 @@ class PricePanel(QFrame):
         count, orb = stash_jobs.ask_in(worth, rates)
         return count, CURRENCIES.get(orb, orb)
 
-    def open(self):
-        if not self.isVisible():
-            room = QGuiApplication.primaryScreen().availableGeometry()
-            kept = stash_jobs.options().get("panel")
-            place = QPoint(*kept) if isinstance(kept, list) and len(kept) == 2 else room.topLeft() + QPoint(20, 40)
-            if not any(screen.availableGeometry().contains(place) for screen in QGuiApplication.screens()):
-                place = room.topLeft() + QPoint(20, 40)
-            self.move(place)
-        self.adjustSize()
-        window = overlay.front()[0]
-        if window != int(self.winId()):  # else it is in front itself, over the same window as before
-            self.over = window
-        overlay.pressed()  # a click from before does not count
-        self.down = False
-        self.show()
-        self.raise_()
-        self.eyes.start(LOOK)
-
-    def look_around(self):
-        """Closes the panel after a click beside it, and when another window comes to the front."""
-        if QApplication.activePopupWidget():  # the menu of a field
-            return
-        window, _ = overlay.front()
-        before, self.down = self.down, overlay.pressed()
-        beside = self.down and not before and not self.frameGeometry().contains(QCursor.pos())
-        if beside or window and window not in (self.over, int(self.winId())):
-            self.hide()
-
     def hideEvent(self, event):
-        self.eyes.stop()
         self.go.busy(False)
         super().hideEvent(event)
 
     def text(self):
         return "\n".join([self.plate.text(), self.value.text(), self.listings.text()])
 
-    # -- dragged by any empty place
-    def mousePressEvent(self, event):
-        self.held = event.globalPosition().toPoint() - self.pos()
 
-    def mouseMoveEvent(self, event):
-        if self.held is not None:
-            self.move(event.globalPosition().toPoint() - self.held)
+class ChoicesPanel(OverGame):
+    """What each choice of a remnant is worth, beside the list in the game. It has the order of the game until a heading is clicked."""
+    kept = "choices_panel"
 
-    def mouseReleaseEvent(self, _):
-        if self.held is not None:
-            self.held = None
-            with contextlib.suppress(OSError):  # else it opens in the usual place
-                stash_jobs.remember(panel=[self.x(), self.y()])
+    def __init__(self, orbs=None):
+        super().__init__("Remnant choices")
+        self.setFixedWidth(NARROW)
+        self.orbs = orbs or (lambda text, size: html.escape(text))
+        self.rows, self.rates = [], {}
+        self.sorted = bool(stash_jobs.options().get("choices_by_price"))
+        self.table = self.boxed()
+        self.table.setToolTip("Prices of poe.ninja, for the whole stack. Click a heading to sort.\n"
+                              "The list in the game does not say the level of a gem: the range is that of the levels which drop in maps.")
+        self.table.linkActivated.connect(self.sort_by)
+
+    def usual(self, room):
+        """Right of the list, which the game draws as wide as half the height of the screen."""
+        screen = QGuiApplication.primaryScreen().geometry()
+        return screen.topLeft() + QPoint(round(screen.height() * 0.55), 40)
+
+    def show_choices(self, rows, rates):
+        """rows: what poe2.items.remnants.choices() gives."""
+        self.rows, self.rates = rows, rates
+        self.fill()
+        self.open()
+
+    def sort_by(self, column):
+        self.sorted = column == "price"
+        self.fill()
+        with contextlib.suppress(OSError):
+            stash_jobs.remember(choices_by_price=self.sorted)
+
+    def price(self, row):
+        if row["low"] is None:
+            return "<span style='color:%s'>no price</span>" % DIM
+        said = "%.2f ex" % row["low"] if row["high"] < 0.1 else money(row["low"], self.rates, True) if row["low"] == row["high"] else between(row["low"], row["high"], row["low"], self.rates)
+        return self.orbs(said, 15) + (" each" if row["count"] is None else "")
+
+    def fill(self):
+        numbered = list(enumerate(self.rows, 1))
+        best = max((row["low"] for row in self.rows if row["low"] is not None), default=None)
+        if self.sorted:
+            numbered.sort(key=lambda pair: -1 if pair[1]["low"] is None else pair[1]["low"], reverse=True)
+        lines = []
+        for number, row in numbered:
+            colour = GOLD if row["low"] is not None and row["low"] == best else WORDS
+            lines.append("<tr><td align='right' style='color:%s'>%d</td><td style='color:%s'>%s</td><td align='right' style='color:%s'><b>%s</b></td></tr>" % (
+                DIM, number, colour, html.escape("%s\u00d7 %s" % (row["count"] or "?", row["name"])), colour, self.price(row)))
+        head = "".join("<td align='%s'><a href='%s' style='color:%s; text-decoration:none'>%s</a></td>" % (side, key, WORDS if lit else DIM, name + (mark if lit else ""))
+                       for key, name, side, lit, mark in (("game", "#", "right", not self.sorted, ""), ("game", "Reward", "left", False, ""), ("price", "Price", "right", self.sorted, " \u25bc")))
+        self.table.setText("<table width='100%%' cellspacing='0' cellpadding='4'><tr>%s</tr>%s</table>" % (head, "".join(lines)))
+        self.adjustSize()

@@ -267,7 +267,8 @@ with tempfile.TemporaryDirectory() as folder:
         """Jobs that run this script instead."""
         jobs.subprocess.Popen = lambda command, **more: commands.append(command) or real([sys.executable, "-u", "-c", script], **more)
 
-    acting('import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result))
+    answers = 'import json; print("PROGRESS " + json.dumps({"phase": "result", "item": json.loads(%r)}), flush=True)' % json.dumps(result)
+    acting(answers)
     stash_hand.clipboard = lambda: result["text"]
     page.work.panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     page.work.choices_of = lambda text: [("+30 to maximum Life", 24.0, True)]
@@ -333,6 +334,37 @@ with tempfile.TemporaryDirectory() as folder:
         check("a button that is still held from inside, as when dragging, does not close it", panel.isVisible())
         panel.hide()
         check("a closed panel does not look at the mouse", not panel.eyes.isActive())
+    # the choices of a remnant
+    row = lambda name, count, low, high: {"name": name, "count": count, "low": low, "high": high}
+    event = {"phase": "choices", "rows": [row("Orb of <b>", 2, 0.6, 0.6), row("Uncut Spirit Gem (Level 17-19)", 1, 11.0, 70.0), row("Bauble", None, 0.046, 0.046), row("New", 1, None, None)],
+             "rates": {"divine": 300.0, "chaos": 15.0}}
+    acting('import json; print("PROGRESS " + json.dumps(json.loads(%r)), flush=True)' % json.dumps(event))
+    work, list_panel = page.work, page.work.choices
+    list_panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    stash_hand.clipboard = lambda: Image.new("RGB", (1600, 900))
+    overlay.front, overlay.pressed = lambda: (9, True), lambda: False
+    copies[0] += 1
+    work.listen()
+    check("a picture copied in the app is not read", work.reading is None)
+    overlay.front = lambda: (7, False)
+    copies[0] += 1
+    work.listen()
+    picture = work.picture
+    with Image.open(picture) as part:
+        check("a PrintScreen in the game is read, only the side with the list", part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
+    check("the reading ends", until(lambda: not work.reading))
+    check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
+    shown = list_panel.table.text()
+    check("with their prices", "2\u00d7 Orb of &lt;b&gt;" in shown and "11 to 70" in shown and "0.05" in shown and "each" in shown and "no price" in shown)
+    check("the picture is not kept", not os.path.exists(picture))
+    order_of = lambda: [list_panel.table.text().index(word) for word in ("Orb of", "Uncut", "Bauble", "New")]
+    check("in the order of the game", order_of() == sorted(order_of()))
+    list_panel.table.linkActivated.emit("price")
+    first = order_of()
+    check("a click on the heading puts the dearest first, and it is kept", first[1] < first[0] < first[2] < first[3] and jobs.options()["choices_by_price"] is True)
+    check("it can be drawn", not list_panel.grab().isNull() and not problems)
+    list_panel.hide()
+    acting(answers)
     overlay.front, asked = lambda: (9, True), []
     panel.show_item("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20\n--------\nUpgrades a Magic item to a Rare item", [])
     panel.show_price({"worth": 11.0, "price": None}, {})
