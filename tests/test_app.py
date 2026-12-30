@@ -248,6 +248,13 @@ with tempfile.TemporaryDirectory() as folder:
     check("Ctrl+Tab goes through the tabs", after == page.names()[2] and page.tab == "Tab 1" and not problems)
 
     # collecting and pricing what is copied
+    overlay.game, overlay.picture, overlay.copy = lambda: None, lambda box: Image.new("RGB", box[2:]), lambda: False  # never the real keys
+    overlay.key_pressed = overlay.key_held = lambda: False
+
+    def pressed_in_game():
+        """Alt+E over an item, which the game copies."""
+        page.work.sight = time.time(), Image.new("RGB", (495, 900))
+        copies[0] += 1
     kept, copies = (stash_hand.clipboard, stash_hand.clipboard_change, stash_hand.cursor), [0]
     stash_hand.clipboard_change, stash_hand.cursor = lambda: copies[0], lambda: (0, 0)
     stash_hand.clipboard = lambda: RING.replace("Dire", "Copied")
@@ -276,6 +283,9 @@ with tempfile.TemporaryDirectory() as folder:
     overlay.front, overlay.pressed = lambda: (7, False), lambda: False  # the game is in front
     page.work.price_check()
     copies[0] += 1
+    page.work.listen()
+    check("what the user copies is left alone", not commands and page.work.copied == copies[0] and not page.work.single)
+    pressed_in_game()
     panel, was = page.work.panel, (page.current(), page.opened)
     check("an item copied in the game is priced over the game only, the page stays as it was", until(lambda: result["text"] in page.work.answers and not page.work.single)
           and (page.current(), page.opened) == was and "--details" not in commands[0])
@@ -306,7 +316,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("a price is said in orbs at the rates of its search, not those of the tab", ">1.0" in panel.value.text() and "div" in panel.value.text().split(">1.0")[1][:200] and panel.note == "~price 1 divine")
     page.work.show_over(result)
     before = len(commands)
-    copies[0] += 1
+    pressed_in_game()
     page.work.listen()
     check("the same item again shows the answer without a search", len(commands) == before and not page.work.single and "font-size:22px" in panel.value.text() and "--kept" in commands[-1])
     searched = []
@@ -357,24 +367,43 @@ with tempfile.TemporaryDirectory() as folder:
     overlay.front, overlay.pressed, looks = lambda: (7, False), lambda: False, []
     overlay.picture = lambda box: looks.append(box) or Image.new("RGB", box[2:])
     overlay.game, overlay.key_pressed = lambda: None, lambda: True
+    sends = []
+    overlay.copy = lambda: sends.append(1) or True
     panel.hide()
+    work.ears.stop()
     work.look()
-    check("Alt+E in another program takes no picture", not looks and work.reading is None)
+    work.look()
+    check("Alt+E in another program does nothing", not looks and not sends and not work.wanted)
     overlay.game, overlay.key_pressed = lambda: (0, 0, 1600, 900), lambda: False
     work.look()
-    check("nor does the game without Alt+E", not looks)
+    check("nor does the game without Alt+E", not looks and not sends)
     work.price_copied(result["text"])
+    overlay.key_pressed = overlay.key_held = lambda: True
+    work.listen()
+    work.listen()
+    check("a panel in the way is closed, and the keys have to be let go", not panel.isVisible() and not looks and not sends)
+    overlay.key_pressed = overlay.key_held = lambda: False
+    for _ in range(3):
+        work.listen()
+    check("one press is one picture of the side with the list, and one Ctrl+C", looks == [(0, 0, 495, 900)] and len(sends) == 1)
+    copies[0] += 1
+    stash_hand.clipboard = lambda: result["text"]
+    work.listen()
+    check("a ring is priced and the picture forgotten", panel.isVisible() and work.sight is None and work.reading is None)
     overlay.key_pressed = lambda: True
-    work.ears.stop()
+    work.look()
+    overlay.key_pressed, work.wanted = lambda: False, work.wanted - 60
+    work.look()
+    check("keys held for long were meant for something else", len(sends) == 1 and not work.wanted)
+    overlay.key_pressed = lambda: True
+    work.look()
+    overlay.key_pressed = lambda: False
     work.listen()
-    check("a panel in the way is closed first", not panel.isVisible() and not looks)
+    work.sight = work.sight[0] - 1, work.sight[1]
     work.listen()
-    work.listen()
-    check("one press is one picture, only of the side with the list", looks == [(0, 0, 495, 900)])
     picture = work.picture
     with Image.open(picture) as part:
-        check("and the list is looked for in it", part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
-    overlay.key_pressed = lambda: False
+        check("without an item under the mouse the list is looked for", len(sends) == 2 and part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
     work.ears.start(100)
     check("the reading ends", until(lambda: not work.reading))
     check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
@@ -389,21 +418,15 @@ with tempfile.TemporaryDirectory() as folder:
     check("it can be drawn", not list_panel.grab().isNull() and not problems)
     list_panel.hide()
     acting(answers)
-    overlay.front, asked = lambda: (9, True), []
     panel.show_item("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20\n--------\nUpgrades a Magic item to a Rare item", [])
     panel.show_price({"worth": 11.0, "price": None}, {})
     check("an orb has only its price: no choices, and the item over the whole width", panel.choice.isHidden() and panel.go.isHidden() and panel.plate.width() == panel.width() - 24
           and "11 \u00d7 " in panel.value.text())
-    page.work.price_copied(result["text"])
-    check("one copied in the app itself is shown there", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
+    page.work.price_one({"text": result["text"]}, fresh=False)
+    check("a price asked in the app is shown there", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
           and "Searched 2 hours ago" in said())
     page.work.show_over(result)
     panel.hide()
-    page.work.price_one = lambda item, chosen=None, fresh=True: asked.append(item["text"])
-    page.work.price_copied(RING.replace("Dire", "Other"))
-    del page.work.price_one
-    check("an item copied in the app itself is priced there, without the panel", len(asked) == 1 and not panel.isVisible())
-    overlay.front = lambda: (7, False)
     page.work.hand = types.SimpleNamespace(finish=lambda: False, items=[])
     page.work.checking, page.work.again = False, True
     page.work.collected()

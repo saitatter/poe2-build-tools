@@ -11,9 +11,11 @@ from poe2.app.upkeep import Upkeep
 from poe2.items import one, remnants, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
-from poe2.trade.market import Market, MarketError
+from poe2.trade.market import SEARCHED, Market, MarketError
 
 
+NOTHING = 0.5   # seconds after asking the game for the item until it is clear that none is under the mouse
+HELD = 2        # seconds Alt+E may be held; after that it was meant for something else
 KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
 
@@ -26,12 +28,13 @@ class Work:
         self.outside = None  # a job of stash_run beside the window
         self.asking, self.imported = None, None  # the item a plan was asked for; what the import found
         self.single, self.single_of, self.waiting_single = None, None, None
-        self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Ctrl+C, and the clipboard seen last
+        self.hand, self.checking, self.copied = None, False, None  # collecting by hand, pricing on Alt+E, and the clipboard seen last
         self.again = False  # whether price checking goes on after collecting
         self.watched = None  # the copied item whose price is waited for
         orbs = lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size)
         self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), ChoicesPanel(orbs)
-        self.uncover, self.held_down = False, False  # Alt+E: a panel had to go first; the keys are down
+        self.held_down, self.wanted = False, None  # Alt+E: the keys are down; when they were pressed, until they are let go
+        self.sight = None  # (when, picture) of the screen when the game was asked for the item
         self.reading, self.picture = None, None  # the program that reads a picture of a remnant's list, and that picture
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
@@ -74,7 +77,7 @@ class Work:
         self.ears.start(100)
 
     def listen(self):
-        """One change of the clipboard is one key press of the user; it is read once."""
+        """What the user copies while collecting, and Alt+E while price checking. One key press is one read of the clipboard."""
         if not (self.hand or self.checking):
             return self.ears.stop()
         self.follow_reading()
@@ -84,6 +87,12 @@ class Work:
             self.look()
         change = stash_hand.clipboard_change()
         if change == self.copied:
+            if self.sight and time.time() - self.sight[0] > NOTHING:  # no item under the mouse
+                self.read_choices(self.sight[1])
+                self.sight = None
+            return
+        if not (self.hand or self.sight):  # copied by the user for something else: not read
+            self.copied = change
             return
         content = stash_hand.clipboard()
         if content is None:  # another program holds it: try again
@@ -93,25 +102,33 @@ class Work:
             said = self.hand.take(content, stash_hand.cursor())
             if said:
                 self.say(said)
-        elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
-            self.price_copied(content.replace("\r\n", "\n").strip())
+            return
+        seen, self.sight = self.sight, None
+        text = content.replace("\r\n", "\n").strip() if isinstance(content, str) else ""
+        if is_item(text):
+            self.price_copied(text)
+        if not is_item(text) or parse(text)["class"] not in SEARCHED:  # an orb may be one of the choices, under the mouse
+            self.read_choices(seen[1])
 
     def look(self):
-        """Reads the side of the screen with the list of a remnant when the user presses Alt+E in the game."""
+        """Alt+E in the game: once the keys are let go, keeps how the side of the screen with the list of a remnant looks and asks the game
+        for the item under the mouse, one time."""
         before, self.held_down = self.held_down, overlay.key_pressed()
-        if not self.uncover and (before or not self.held_down):
-            return
-        box, waited, self.uncover = overlay.game(), self.uncover, False
-        if not box:
-            return
-        if not waited and (self.panel.isVisible() or self.choices.isVisible()):
-            self.panel.hide()
+        if self.held_down and not before and overlay.game():
+            self.wanted = time.time()
+            self.panel.hide()  # they may cover the list, and are gone from the screen at the next look
             self.choices.hide()
-            self.uncover = True  # it is gone from the screen at the next look
+            return
+        if not self.wanted or overlay.key_held():  # with Alt still down it would be another key
+            return
+        late, self.wanted = time.time() - self.wanted > HELD, None
+        box = overlay.game()
+        if late or not box:
             return
         picture = overlay.picture((box[0], box[1], min(box[2], round(box[3] * remnants.LEFT)), box[3]))
-        if picture:
-            self.read_choices(picture)
+        self.copied = stash_hand.clipboard_change()  # only what the game answers now
+        if picture and overlay.copy():
+            self.sight = time.time(), picture
 
     def read_choices(self, picture):
         """When the list of a remnant is on it, what each choice is worth is shown beside it."""
@@ -292,7 +309,7 @@ class Work:
         self.page.actions["collect"].setEnabled(not runs)
         self.page.actions["collect"].setText("Done collecting" if self.hand else "Collect a tab")
         self.page.actions["check"].setEnabled(not self.hand)
-        self.page.actions["check"].setText("Stop price on Ctrl+C" if self.checking else "Price on Ctrl+C")
+        self.page.actions["check"].setText("Stop price on Alt+E" if self.checking else "Price on Alt+E")
         self.page.actions["stop"].setEnabled(runs)
         done = total_ = 0
         if job:
@@ -399,10 +416,7 @@ class Work:
         self.controls()
 
     def price_copied(self, text):
-        """An item copied during a price check: the answer of a moment ago is shown again, else it is searched once."""
-        if overlay.front()[1]:  # copied in the app: it shows the price itself
-            self.watched = None
-            return self.price_one({"text": text}, fresh=False)
+        """The item under the mouse at Alt+E: the answer of a moment ago is shown again, else it is searched once."""
         self.choices.hide()
         same = text == self.panel.item_text
         if same:
@@ -461,10 +475,10 @@ class Work:
             self.panel.say(html.escape(str(error)))
 
     def price_check(self, quiet=False):
-        """Switches it: while on, as it is from the start of the app, every item copied with Ctrl+C is priced."""
+        """Switches it: while on, as it is from the start of the app, Alt+E in the game prices the item under the mouse, or the list of a remnant."""
         if self.hand:
             return
-        self.checking = not self.checking
+        self.checking, self.wanted, self.sight = not self.checking, None, None
         if self.checking:
             self.copied = stash_hand.clipboard_change()  # not what was copied before
             self.ears.start(100)
@@ -472,7 +486,7 @@ class Work:
             self.watched = None
             self.panel.hide()
             self.choices.hide()
-        self.controls() if quiet else self.say("hover an item in the game and press Ctrl+C: its price is shown here" if self.checking else "price on Ctrl+C is off")
+        self.controls() if quiet else self.say("hover an item in the game and press Alt+E: its price is shown there" if self.checking else "price on Alt+E is off")
 
     def close(self):
         self.ears.stop()

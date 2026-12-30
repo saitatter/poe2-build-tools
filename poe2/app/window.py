@@ -1,8 +1,8 @@
 """The window of the project: a menu of pages on the left, the page beside it, and what a button does in the line below.
 
 Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings] [FILE]        (or poe2-tools.bat)
-FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed, and nothing is sent
-to the game: the program reads what you copied and where your mouse is. A second start brings the open window to the front.
+FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed. The program
+reads what you copied and where your mouse is; all it sends to the game is one Ctrl+C when you press Alt+E for a price. A second start brings the open window to the front.
 """
 import argparse, contextlib, getpass, json, os, sys, threading, time, traceback, zlib
 

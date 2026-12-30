@@ -49,7 +49,7 @@
 - **Nothing breaks silently** - Lost resistances, attributes, spirit or charm slots are named. So are worse mana and a smaller largest hit.
 - **Crafting with odds** - Plans combine orbs, omens, essences, bones and reforging, with the cost and the point at which to stop.
 
-**Read-only by design.** The tools never buy, sell, message or play, and send no input to the game. You get links; you decide.
+**Read-only by design.** The tools never buy, sell, message or play, and send no input to the game, with one exception: when you press Alt+E for a price, the app presses Ctrl+C once so that the game copies the item. You get links; you decide.
 
 Not affiliated with or endorsed by Grinding Gear Games.
 
@@ -94,9 +94,9 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 |---|---|
 | Collect a tab, Done collecting | takes your PrintScreen as the picture and every item you copy with Ctrl+C |
 | Price this tab, Price all tabs, Stop | asks the trade site item by item; what was priced is kept |
-| Alt+E in the game, with the list of a remnant open | shows what each choice is worth (poe.ninja), beside the list. Works while Price on Ctrl+C is on; the list is read from the screen by Windows on your computer, and the picture is not kept |
+| Alt+E in the game, with the list of a remnant open | shows what each choice is worth (poe.ninja), beside the list. Works while Price on Alt+E is on; the list is read from the screen by Windows on your computer, and the picture is not kept |
 | Import public tabs | reads your public tabs from the trade site: places and listed prices, nothing to copy. While the app is open it does this every two hours on its own and prices what is new, when nothing was searched for ten minutes (Settings: Keep the public tabs up to date) |
-| Price on Ctrl+C | on from the start: every item you copy with Ctrl+C is priced, also one that is in no tab; a panel over the game (Windowed Fullscreen) shows tiers and price, and lets you choose the modifiers to search by |
+| Price on Alt+E | on from the start: Alt+E in the game prices the item under the mouse, also one that is in no tab; a panel over the game (Windowed Fullscreen) shows tiers and price, and lets you choose the modifiers to search by |
 | Open, Compare by | opens the search on the trade site, or lets you choose which modifiers and rolls to compare by |
 | Search, Copy | asks the price of one item again; copies `~price 2 chaos` to paste in the game, in the largest orb where a whole number comes close (2.7 divine is asked in chaos) |
 | Show as list, Search | the items in a sortable list; only those with the typed words in name, class or modifiers |

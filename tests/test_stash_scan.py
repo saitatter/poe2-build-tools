@@ -656,12 +656,17 @@ blank = known.of(triage.parse("Item Class: Jewels\nRarity: Unique\nRuby\n-------
 check("an unidentified unique on a good base is pointed out", [u["tag"] for u in blank] == ["good base"] and uses.read_tiers(loot) == {"Ring": "t1", "Ruby": "t1"})
 check("other items have no such uses", known.of(triage.parse(RING), 5.0) == [])
 
-# nothing of this project may send input to the game
+# nothing of this project may send input to the game, but for the one Ctrl+C that the user allowed for each Alt+E (AGENTS.md)
 import glob, re
 SENDS = re.compile(r"SetCursorPos|keybd_event|mouse_event|SendInput|SendKeys|pyautogui|pynput")
-found = [path for path in glob.glob(os.path.join(config.ROOT, "poe2", "**", "*.py"), recursive=True)
-         if not path.endswith("pob_engine.py") and SENDS.search(open(path, encoding="utf-8").read())]  # there: names PoB's own stubs
-check("no script moves the mouse or presses keys", not found)
+sources = {os.path.relpath(path, config.ROOT).replace(os.sep, "/"): open(path, encoding="utf-8").read() for path in glob.glob(os.path.join(config.ROOT, "poe2", "**", "*.py"), recursive=True)
+           if not path.endswith("pob_engine.py")}  # there: names PoB's own stubs
+over = sources.pop("poe2/app/overlay.py")
+check("no script moves the mouse or presses keys", not [name for name, text in sources.items() if SENDS.search(text)])
+allowed = over[over.index("def copy():"):over.index("def game():")]
+check("but for one Ctrl+C", SENDS.findall(over) == ["keybd_event"] and SENDS.search(allowed) and "keys, up = (0x11, 0x43), 2" in allowed)
+check("which only Alt+E asks for, in one place", [(name, text.count("overlay.copy")) for name, text in sources.items() if "overlay.copy" in text] == [("poe2/app/stash_work.py", 1)]
+      and "overlay.copy()" in sources["poe2/app/stash_work.py"].split("def look(self)")[1].split("    def ")[0] and not [name for name, text in sources.items() if "overlay import" in text])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

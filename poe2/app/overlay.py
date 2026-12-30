@@ -1,9 +1,9 @@
 """What the price check asks of Windows: which window is in front, whether a mouse button is down, whether Alt+E was pressed, and how the
-game looks at that moment.
+game looks at that moment. And the only thing any tool here sends to the game: one Ctrl+C for one Alt+E of the user (copy).
 
-Only asked: nothing is sent to the game, and clicks and keys go where they always go.
+Everything else is only asked; clicks and keys go where they always go.
 """
-import os
+import os, time
 
 GAME = "Path of Exile 2"  # the title of its window
 
@@ -35,6 +35,32 @@ def key_pressed():
         return False
     import ctypes
     return all([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8001 for key in (0x12, 0x45)])
+
+
+def key_held():
+    """Whether Alt or E is still down."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    return any([ctypes.windll.user32.GetAsyncKeyState(key) & 0x8000 for key in (0x12, 0x45)])
+
+
+def copy():
+    """Asks the game for the text of the item under the mouse: one Ctrl+C, only while the game is in front. Nothing in the game changes by it.
+    The user allowed this one key on 2026-12-30, once for each Alt+E. Call it for nothing else and never repeat it."""
+    if os.name != "nt" or not game():
+        return False
+    import ctypes
+    press, scan = ctypes.windll.user32.keybd_event, ctypes.windll.user32.MapVirtualKeyW
+    keys, up = (0x11, 0x43), 2
+    try:
+        for key in keys:
+            press(key, scan(key, 0), 0, 0)
+            time.sleep(0.015)  # the game looks at its keys once a frame
+    finally:
+        for key in reversed(keys):
+            press(key, scan(key, 0), up, 0)
+    return True
 
 
 def game():

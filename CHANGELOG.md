@@ -4,12 +4,13 @@
 
 ### Features
 - The price to ask is a whole number of the largest orb that comes close to the value, so 2.7 divine is asked in chaos and not as a decimal.
-- Price check over the game: with **Price on Ctrl+C**, which is on from the start, a panel shows the copied item as the game draws it, its price and the cheapest listings with the icons of the orbs, the details under the mouse; click a heading to sort the listings, click modifiers to search by them, set lowest rolls, search again or open the trade site. A click beside the panel or another window in front closes it, so it is never over the app itself, and the app stays as it was. It can be dragged. The same item copied again shows the last answer without a new search.
+- Price check over the game: with **Price on Alt+E**, which is on from the start, Alt+E in the game opens a panel that shows the item under the mouse as the game draws it, its price and the cheapest listings with the icons of the orbs, the details under the mouse; click a heading to sort the listings, click modifiers to search by them, set lowest rolls, search again or open the trade site. A click beside the panel or another window in front closes it, so it is never over the app itself, and the app stays as it was. It can be dragged. The same item asked again shows the last answer without a new search.
 
 - Tools of the MCP server run at the same time: a price no longer waits for a search that takes minutes, and a second measurement gets an engine of its own.
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
 - The app learns what each modifier and pair of modifiers adds to a price, per kind of item, from every price and listing it sees. Items get a value score, the promising ones are searched first, and `mod_values` shows the weights and how well they do.
 - Price checks are much faster: orbs and items whose price is still kept show it at once, others show an older price or that of similar items while the search runs. Prices are kept for a day, those under 2 exalted for a week; Search asks again.
+- Alt+E works for everything: the app presses Ctrl+C once for you, so an item needs no other key, and what you copy yourself is left alone.
 - Alt+E with the list of a remnant open shows the price of every choice beside it, the best one lit. A click on a heading sorts them.
 - While the app is open the public tabs are imported every two hours and new items are priced. It waits until nothing was searched for ten minutes, stops for a price check and can be switched off in the settings.
 - Pricing a tab goes from the most promising item to the least by its value score, and says when only cheap looking ones are left. Items with more than 5000 matches take one request instead of two.
