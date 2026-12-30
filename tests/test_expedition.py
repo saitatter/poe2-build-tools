@@ -103,8 +103,8 @@ marks.left = 15, False
 check("with nothing placed the game's number is all", marks.tally(18) == 15 and marks.unseen == 0)
 marks.left = None
 marks.start, marks.placed = (0, 0), []
-marks.lie([(60, 0)], (60, 0))
-marks.lie([(60, 0), (90, 0)], (90, 0))
+marks.lie([(60, 0)], [(60, 0)])
+marks.lie([(60, 0), (90, 0)], [(90, 0)])
 marks.lie([(60, 0), (90, 0), (30, 0)])
 check("one that was only walked past is not the last", marks.placed == [(30, 0), (60, 0), (90, 0)] and marks.last == (90, 0))
 marks.start = start
@@ -129,6 +129,25 @@ check("without icons there is no answer", walls.ground(outline, [("cave", 400, 4
 marks = Marks([i for i in icons if i[0] != "detonator"], (700, 380), outline)
 chain = marks.plan(15, 110, 38, values)[0]
 check("no explosive is placed in a wall", len(chain) > 4 and walls.on(marks.ground(), [c[:2] for c in chain]).all())
+# a wire does not go through a wall either
+check("a wire through a wall is seen, one beside it is not", walls.crossed(ground, [(560, 580), (400, 700)], [(900, 580), (560, 760)]).tolist() == [True, False])
+route = [(700, 380)] + [c[:2] for c in chain]
+check("no wire is planned through a wall", not walls.crossed(marks.ground(), route[:-1], route[1:]).any() and not marks.broken(chain) and marks.broken([(560, 580), (900, 580)]))
+marks.placed = [(720, 560)]
+check("where an explosive lies the ground is open", walls.on(marks.ground(), [(720, 560)]).all())
+marks.placed = []
+# several pictures of one map: what is only on one of them fades
+def flash(n):
+    out = Image.new("RGB", scene.size)
+    out.paste(scene, (12 * n, -8 * n))
+    ImageDraw.Draw(out).line([(400 + 150 * n, 650), (500 + 150 * n, 800)], fill=(110, 105, 150), width=3)
+    return out
+sight = walls.Sight(walls.evidence(flash(0)))
+at_first = sight.outlines()[0][330:395, 205:245].any()
+for n in (1, 2, 3):
+    sight.add(walls.evidence(flash(n), (12 * n, -8 * n)))
+check("a false line goes when more pictures are laid together, the outline stays", at_first and not sight.outlines()[0][330:395, 205:245].any()
+      and walls.on(walls.ground(sight.outlines(), icons), [(400, 700), (950, 700), (720, 580), (240, 600)]).tolist() == [True, True, False, False])
 marks.important(720, 580)
 check("a place marked by hand in a wall counts as open", walls.on(marks.ground(), [(720, 580)]).all())
 

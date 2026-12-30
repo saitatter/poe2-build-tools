@@ -20,6 +20,9 @@ AROUND = 25                  # cells around the icons that are looked at
 OPPOSITE = 0.25              # how strongly the two sides of an outline differ, next to 1 for how much neighbours are alike
 FADE = 0.001                 # how fast a place far from everything known becomes unknown, which counts as wall
 HAZE, HAZY = 0.12, 0.025     # how much brighter the hazy side of an outline is at least on maps that have haze, and what that counts
+BORDER = 20                  # half pixels at the border of a picture that are not looked at when it is laid on another
+BRIGHT = 9.0                 # no single picture counts more than this for a line
+MEMORY = 6                   # so many pictures are remembered
 SPECK = 12                   # cells: open ground smaller than this is a misreading
 ROOM = 1                     # cells that stay free beside a wall
 NOT_OPEN = ("cave", "boss", "explosive")  # icons that also lie inside an outline
@@ -49,28 +52,59 @@ def pieces(lines):
     return named, np.array([0] + [max(p[0].stop - p[0].start, p[1].stop - p[1].start) for p in ndimage.find_objects(named)])
 
 
-def outlines(image):
-    """The outline of the walls on a screenshot of the usual height, as a mask of half its size, and haze() of it."""
-    small = np.asarray(image.convert("RGB").crop((0, 0, image.width, int(e.HEIGHT * 0.83) // CELL * CELL)).reduce(HALF), np.float32)
+def evidence(image, corner=(0, 0)):
+    """What one picture tells of the outlines, at half its size: how much each place looks like a line, how blue and how light it is,
+    and whether it was seen. corner: where the map of the plan has its corner on this picture, so that pictures can be laid together."""
+    x, y = corner
+    size = image.width // CELL * CELL, int(e.HEIGHT * 0.83) // CELL * CELL
+    small = np.asarray(image.convert("RGB").crop((x, y, x + size[0], y + size[1])).reduce(HALF), np.float32)
     blue = small[..., 2] - (small[..., 0] + small[..., 1]) / 2
     crest = np.maximum(crests(blue), 0)
     clear = crest / (2 + ndimage.uniform_filter(crest, 51)) * 3
-    blue = ndimage.maximum_filter(blue, 3)
-    lines = (clear > LINE) & (crest >= ndimage.maximum_filter(crest, 3) * 0.75)
+    seen = np.zeros(blue.shape, np.float32)
+    edge = 0 if corner == (0, 0) else BORDER  # what was not on the picture is black, and its border looks like a line
+    seen[max(-y, 0) // HALF + edge:max((size[1] - max(y, 0)) // HALF - edge, 0), max(-x, 0) // HALF + edge:max((size[0] - max(x, 0)) // HALF - edge, 0)] = 1
+    return np.stack([np.minimum(clear, BRIGHT), ndimage.maximum_filter(blue, 3), np.log(small.min(2) + 6), seen]).astype(np.float16)
+
+
+class Sight:
+    """Several pictures of one map laid together. The outline stays where it is while fire, monsters and the ground behind it change,
+    so the average shows it better than any of them."""
+
+    def __init__(self, first):
+        self.mean, self.times = first[:3].astype(np.float32), first[3].astype(np.float32)
+
+    def add(self, more):
+        """The newest pictures count most: the map shows more of itself as it is explored."""
+        self.times = np.minimum(self.times + more[3], MEMORY)
+        self.mean += (more[:3] - self.mean) * (more[3] / np.maximum(self.times, 1))
+
+    def outlines(self):
+        return trace(*self.mean)
+
+
+def trace(clear, blue, light):
+    """The outline of the walls as a mask of half the size of the screenshot, and haze() of it."""
+    lines = (clear > LINE) & (clear >= ndimage.maximum_filter(clear, 3) * 0.75)
     named, length = pieces(lines)
     lines &= ((ndimage.maximum(clear, named, np.arange(len(length))) > SURE) & (length >= 2 * SHORT))[named] & (blue > BLUE - 3)
     named, length = pieces(lines)
     lines &= ((ndimage.median(blue, named, np.arange(len(length))) > BLUE) & (length >= SHORT))[named]
-    return lines, haze(small, lines)
+    return lines, haze(light, lines)
 
 
-def haze(small, lines):
+def outlines(image):
+    """trace() of a single screenshot of the usual height."""
+    return trace(*evidence(image)[:3].astype(np.float32))
+
+
+def haze(light, lines):
     """How much brighter the ground beside an outline is than that on its other side, in cells; 0 away from the lines."""
     far, (row, column) = ndimage.distance_transform_edt(~lines, return_indices=True)
     height, width = lines.shape
     y, x = np.mgrid[:height, :width]
     beside = ((far >= 3) & (far <= 11)).astype(np.float32)
-    light = ndimage.uniform_filter(np.log(small.min(2) + 6), 3)
+    light = ndimage.uniform_filter(light, 3)
     more = (light - light[np.clip(2 * row - y, 0, height - 1), np.clip(2 * column - x, 0, width - 1)]) * beside
     more = ndimage.uniform_filter(more, 15) / np.maximum(ndimage.uniform_filter(beside, 15), 0.05) * beside
     return more[:height // 2 * 2, :width // 2 * 2].reshape(height // 2, 2, width // 2, 2).mean((1, 3))
@@ -142,6 +176,16 @@ def on(ground, spots):
     out = np.zeros(len(x), bool)
     out[seen] = ground[y[seen], x[seen]]
     return out
+
+
+def crossed(ground, a, b):
+    """Whether a wall lies on the straight way from each a to its b: explosives are joined by a wire, and walls stop that too."""
+    a, b = np.asarray(a, float).reshape(-1, 2), np.asarray(b, float).reshape(-1, 2)
+    if not len(a):
+        return np.zeros(0, bool)
+    free = ndimage.binary_dilation(ground, iterations=ROOM)  # beside a wall is no wall
+    many = int(np.abs(b - a).max() // (CELL / 2)) + 2
+    return sum((~on(free, a + (b - a) * part)).astype(int) for part in np.linspace(0, 1, many)) >= 2
 
 
 def shade(ground, icons, reach=60):

@@ -33,10 +33,11 @@ class Marks:
         return self.found + self.added
 
     def ground(self):
-        """The open ground, or None when walls are not looked at. A place marked by hand counts as open: that corrects a wrong wall."""
+        """The open ground, or None when walls are not looked at. A place marked by hand counts as open: that corrects a
+        wrong wall. So does one where an explosive lies."""
         if self.lines is None or not self.start:
             return None
-        icons = tuple(self.targets) + (("detonator",) + tuple(self.start),)
+        icons = tuple(self.targets) + (("detonator",) + tuple(self.start),) + tuple(("placed",) + tuple(p) for p in self.placed)
         if self.known[0] != icons:
             self.known = icons, walls.ground(self.lines, icons)
         return self.known[1]
@@ -133,14 +134,16 @@ class Marks:
         self.unseen = max(count - left - len(self.placed), 0)
         return left + len(self.placed) + self.unseen
 
-    def lie(self, places, latest=None):
-        """places: all placed explosives that were seen. latest: the one that was placed just now. One that was only walked past
+    def lie(self, places, latest=()):
+        """places: all placed explosives that were seen. latest: those that were placed just now. One that was only walked past
         lies somewhere in the chain, not at its end."""
-        self.last = latest or (self.last if self.last in places else None)
-        kept = [p for p in self.placed if p in places and p != latest]
-        if len(kept) + bool(latest) < len(places):
-            kept = e.in_order(self.start, [p for p in places if p != self.last]) + ([self.last] if self.last and self.last != latest else [])
-        self.placed = kept + ([latest] if latest else [])
+        latest = e.in_order(self.placed[-1] if self.placed else self.start, list(latest))
+        kept = [p for p in self.placed if p in places and p not in latest]
+        self.last = self.last if self.last in kept else None
+        if len(kept) + len(latest) < len(places):
+            kept = e.in_order(self.start, [p for p in places if p != self.last and p not in latest]) + ([self.last] if self.last else [])
+        self.placed = kept + latest
+        self.last = latest[-1] if latest else self.last
 
     def plan(self, count, reach, radius, values, max_remnants=None, pool=None, step=None, keep=()):
         """The chain of the explosives that are left, after those that are placed. keep: places of the plan until now; a plan
@@ -166,6 +169,20 @@ class Marks:
             return False
         lost = [i for i in chain[0][2] if e.apart([place], [self.targets[i][1:3]])[0, 0] > radius]
         return not lost and (len(chain) == 1 or e.apart([place], [chain[1][:2]])[0, 0] <= reach * e.MARGIN)
+
+    def broken(self, chain):
+        """Whether the chain is known now to go through a wall, or to stand in one."""
+        ground, spots = self.ground(), [tuple(c[:2]) for c in chain]
+        if ground is None or not spots:
+            return False
+        route = [self.placed[-1] if self.placed else self.start] + spots
+        through = walls.crossed(ground, route[:-1], route[1:])
+        return bool(through[1 if not self.placed else 0:].any() or not walls.on(ground, spots).all())
+
+    def longest(self, latest):
+        """How far apart the game let explosives be placed: from the newest one to the closest of the others."""
+        others = [p for p in self.placed if p != latest] + [self.start]
+        return float(e.apart([latest], others).min()) if not self.unseen else 0.0
 
     def summary(self, chain, radius=0):
         if not chain and not self.placed and self.lines is not None:

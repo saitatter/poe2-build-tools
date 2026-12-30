@@ -20,11 +20,13 @@ from poe2.core import store
 from poe2.items import expedition as e, expedition_counter
 from poe2.items.expedition_follow import Follow
 from poe2.items.expedition_marks import SHOWN, VIEW, Marks, look, marks_layer
-from poe2.items.expedition_walls import outlines
+from poe2.items.expedition_walls import Sight, evidence, on
 
 DRAG = 8    # a shorter pull is a click
 TONES = {"ask": BAD, "busy": "#7ab8ff", "done": GOOD, "note": GOLD}
 PICTURES = (".png", ".jpg", ".jpeg")
+REACH = "reach"  # the longest wire on each of the last maps
+FARTHEST = 1.8   # a longer one is a misreading
 HINT = ("Click or drag a circle: important  |  Right click an icon: never blast it  |  Right drag: no explosive there  |  Shift+click: detonator  |  "
         "Wheel: zoom  |  Middle button: move  |  Hold Space: hide everything")
 
@@ -140,6 +142,7 @@ class ExpeditionPage(QWidget):
         self.reach, self.radius, self.values, self.measured = (settings[k] for k in ("reach", "radius", "values", "measured"))
         self.output = os.path.join(self.folder, "plan.png")
         self.image, self.marks, self.saved, self.guessed, self.pool = None, None, None, False, None
+        self.usual, self.sight, self.looks, self.looking = self.reach, None, queue.Queue(), False  # looks: pictures of the walls that were worked out
         self.lines = None  # the outlines of the walls on this map, also while they are not used
         self.chain, self.run, self.answers, self.loaded = [], 0, queue.Queue(), 0  # run, loaded: numbers that make late answers void
         self.shown, self.hidden, self.centre, self.zoomed, self.status = look(), False, (0, 0), 0, ""
@@ -284,9 +287,11 @@ class ExpeditionPage(QWidget):
             try:
                 for _ in range(4):
                     self.pool.submit(e.saved_scale)  # starts the processes while the icons are looked for
-                lines = self.pool.submit(outlines, image)
+                sight = self.pool.submit(evidence, image)
                 found = e.read(image)
-                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None, lines.result()), store.load(saved)
+                sight = Sight(sight.result())
+                marks, state = Marks([f[:3] for f in found if f[0] not in e.MARKERS], None, sight.outlines()), store.load(saved)
+                marks.sight = sight
                 sure = bool(state and state["start"])
                 if not sure:
                     marks.start, sure = e.detonator(image, found)
@@ -313,7 +318,8 @@ class ExpeditionPage(QWidget):
 
     def ready(self, marks, guessed):
         """The icons are known: look at them and plan."""
-        self.marks, self.guessed, self.lines = marks, guessed, marks.lines
+        self.marks, self.guessed, self.lines, self.sight = marks, guessed, marks.lines, getattr(marks, "sight", None)
+        self.reach = self.learned_reach()
         marks.lines = self.lines if self.walls.isChecked() else None
         self.count.setValue(marks.tally(self.count.value()))
         for made in self.actions.values():
@@ -487,21 +493,75 @@ class ExpeditionPage(QWidget):
         hint = ", %d of them not seen yet: walk past them with the map open" % unseen if unseen else ""
         return text if not placed else "%d of %d placed%s%s.   %s" % (placed, self.count.value(), hint, "" if self.chain else ", nothing more to place", text)
 
-    def put(self, placed, left=None, latest=None):
+    def put(self, placed, left=None, latest=()):
         """Explosives were placed in the game, or one was taken back: the rest of the plan goes on from there.
-        left: what the game's counter says; latest: the one that was placed just now."""
+        left: what the game's counter says; latest: those that were placed just now."""
         m, before = self.marks, list(self.marks.placed)
         m.lie(placed, latest)
         m.left = left or m.left
         self.count.setValue(m.tally(self.count.value()))
+        if len(latest) == 1:
+            self.learn_reach(m.longest(latest[0]))
         rest = self.count.value() - len(m.placed) - m.unseen
-        one_more = latest and len(placed) == len(before) + 1 and m.follows(latest, self.chain, self.reach, self.radius)
+        one_more = len(latest) == 1 and len(placed) == len(before) + 1 and m.follows(latest[0], self.chain, self.reach, self.radius)
         if one_more or placed == before and len(self.chain) == rest:
             self.chain = self.chain[1:] if one_more else self.chain
             self.over.plan(m.start, self.chain, self.radius, m.placed, m.unseen)
             self.canvas.stale()
             return self.say(self.told(), "done")
         self.start(self.chain)
+
+    # -- what is learned while playing
+    def learned_reach(self):
+        """How far explosives can be placed: the least of what the last maps allowed, for a map can have a bonus of its own."""
+        seen = list(store.load(os.path.join(self.folder, REACH)).values())[-5:]
+        return max(self.usual, min(seen)) if len(seen) >= 2 else self.usual
+
+    def learn_reach(self, far):
+        """far: how far apart two explosives were placed. Farther than thought: from here on this map is planned with it."""
+        if not self.usual * 1.02 < far <= self.usual * FARTHEST:
+            return
+        path = os.path.join(self.folder, REACH)
+        known, name = store.load(path), os.path.basename(self.saved)
+        if far > known.get(name, 0):
+            known[name] = round(far, 1)
+            with contextlib.suppress(OSError):
+                store.save(path, dict(list(known.items())[-20:]))
+        self.reach = max(self.reach, far)
+
+    def look_at_walls(self, frame, shift):
+        """Another picture of the same map: the outlines are read from all of them together."""
+        if not self.sight or not self.pool or self.looking:
+            return
+        self.looking, loaded, sight, marks, chain = True, self.loaded, self.sight, Marks(self.marks.found), list(self.chain)
+        marks.restore(self.marks.state())
+        marks.placed = list(self.marks.placed)
+
+        def work():
+            try:
+                sight.add(self.pool.submit(evidence, frame, shift).result())
+                marks.lines = sight.outlines()
+                broken = marks.broken(chain)  # works out the ground too
+                self.looks.put((loaded, marks.lines, marks.known, chain, broken))
+            except Exception:  # the window closes, or a picture was no use: the walls stay as they were
+                self.looks.put((None,) * 5)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def walls_seen(self):
+        while not self.looks.empty():
+            loaded, lines, known, chain, broken = self.looks.get()
+            self.looking = False
+            if loaded != self.loaded or lines is None:
+                continue
+            self.lines = lines
+            if not self.walls.isChecked():
+                continue
+            self.marks.lines, self.marks.known = lines, known
+            self.canvas.stale()
+            if broken and chain == self.chain:
+                ground = self.marks.ground()
+                self.start([c for c in chain if on(ground, [c[:2]])[0]])
 
     # -- over the game
     def show_on_game(self):
@@ -549,6 +609,7 @@ class ExpeditionPage(QWidget):
     def look_at_game(self):
         watch = self.watch
         self.over.follow(watch.seen if watch else None)
+        self.walls_seen()
         while watch and not watch.news.empty():
             what, *more = watch.news.get()
             if what == "new":
@@ -556,6 +617,9 @@ class ExpeditionPage(QWidget):
                 return self.take(more[0])
             if what == "placed":
                 self.put(*more)
+                continue
+            if what == "view":
+                self.look_at_walls(*more)
                 continue
             if what == "blown":
                 self.over.plan((0, 0), [], 0)

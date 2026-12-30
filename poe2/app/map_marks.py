@@ -25,6 +25,9 @@ SIGHT = (1280, 700, 400, 320)  # the character on the map of a 2560 wide screen,
 START = 24      # nothing this close to the detonator is a placed explosive
 BESIDE, GONE = 90, 3  # an explosive this close to the character has to be seen; missing so many looks it was taken back
 ICONS = 8       # so many icons make a map worth planning
+VIEW, VIEWS, LATER = 4, 8, 20  # seconds between two pictures for the walls, at first; after so many of them; and then
+WALKED = 6      # pixels the map has to move until another picture shows it before something else
+FELL = 30       # seconds after the game's number fell in which a new explosive is the one that was placed: the character hides it at first
 TIRED = 15 * 60 # seconds without a map until it switches itself off
 FIRST, NEXT, LAID = "#ffd050", "#00ff60", "#c8c8c8"
 
@@ -37,8 +40,8 @@ def explosives():
 
 class Watch:
     """The thread that looks at the game. What it finds is in seen; news: ("new", picture), ("found",), ("lost",), ("tired",),
-    ("placed", [places], left, latest) with all explosives seen so far, in pixels of the plan, what the game's counter says and the one placed
-    just now, and ("blown",) when they went off."""
+    ("placed", [places], left, latest) with all explosives seen so far, in pixels of the plan, what the game's counter says and those placed
+    just now, ("view", picture, shift) to read the walls better, and ("blown",) when they went off."""
 
     def __init__(self, follow, asked, other=True, placed=(), start=None, left=None):
         """follow: a Follow of the plan's map, None without a plan. asked: the user wants the open map planned if it is another one.
@@ -47,6 +50,7 @@ class Watch:
         self.seen, self.news, self.on = None, queue.Queue(), True  # seen: (box of the game, shift)
         self.shift, self.missing, self.searched, self.sent = (0, 0), time.time(), 0, False
         self.placed, self.absent, self.counted, self.blown = list(placed), {}, 0, False
+        self.fell, self.viewed, self.views, self.view_at = [], time.time(), 0, (0, 0)
         self.left, self.says, self.latest = left, [], []  # the counter: as last told, the last readings; what was seen being placed
         self.start_at, self.once = start, []  # the detonator; what was seen in one look, and counts when the next one sees it too
         self.moved, self.finder, self.tries = 0, None, 0  # when the map moved last; who looks for another map; readings that led to no plan
@@ -85,6 +89,8 @@ class Watch:
             if not self.blown and now - self.counted >= COUNT:
                 self.counted = now
                 self.count(box)
+            elif now - self.viewed >= (VIEW if self.views < VIEWS else LATER):
+                self.view(box, now)
             return LOOK if now - self.moved < 1 else STILL
         if self.seen:
             self.seen = None
@@ -96,6 +102,18 @@ class Watch:
             self.sent = True  # what follows is a plan, and a new Watch with it
             self.news.put(("new", frame))
         return IDLE
+
+    def view(self, box, now):
+        """A picture of the whole map for its walls, when it lies before another part of the scene than the last time."""
+        if max(abs(a - b) for a, b in zip(self.shift, self.view_at)) < WALKED and now - self.viewed < LATER:
+            return
+        self.viewed = now
+        shot = overlay.picture(box)
+        frame = e.fit_height(shot) if shot else None
+        found = frame and self.follow.near(frame, self.shift)
+        if found:
+            self.views, self.view_at = self.views + 1, found[0]
+            self.news.put(("view", frame, found[0]))
 
     def count(self, box):
         """Looks for placed explosives around the character. Those farther away are not on the map; they are remembered."""
@@ -141,8 +159,11 @@ class Watch:
             self.news.put(("blown",))
         elif gone or new or count != self.left:
             self.placed = [p for p in self.placed if p not in gone] + new
-            latest = new[0] if len(new) == 1 and (fewer == 1 or not count) else None
-            self.latest = [p for p in self.latest if p in self.placed] + ([latest] if latest else [])
+            now = time.time()
+            self.fell = [t for t in self.fell if now - t < FELL] + [now] * max(fewer or 0, 0)
+            latest = new if len(new) <= len(self.fell) or len(new) == 1 and not count else []
+            self.fell = self.fell[len(latest):]
+            self.latest = [p for p in self.latest if p in self.placed] + latest
             self.left = count
             self.news.put(("placed", list(self.placed), count, latest))
 

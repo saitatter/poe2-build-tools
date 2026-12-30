@@ -56,6 +56,7 @@ RANGE, RADIUS = 87, 30  # grid units, from the ExpeditionIcons plugin; not state
 SCALE = 1.27           # overlay pixels per grid unit sideways at the default map zoom: an estimate until --calibrate
 SQUASH = 0.8           # the overlay is seen from an angle: up and down are this much shorter
 MARGIN = 0.92          # stay this far inside the reach, clicks are not exact
+CROSS = 2.0            # what a wire through a wall costs, in average icons: a wall can be a misreading, so it is not ruled out
 COARSE = 5             # travel spots per reach; fewer lose good chains
 BOOST = 0.04           # what one remnant adds to everything uncovered with it or later, a guess
 
@@ -262,6 +263,9 @@ def plan(targets, start, count, reach, radius, values, max_remnants=None, avoid=
             own.shutdown(wait=False)
 
 
+NEVER = -1e9
+
+
 def search_chain(targets, start, count, reach, radius, values, max_remnants, avoid, shift, around, must=(), forbid=(), ground=None, width=10):
     """One search on one grid; with around (places of a chain) on a finer grid near them only.
 
@@ -292,6 +296,17 @@ def search_chain(targets, start, count, reach, radius, values, max_remnants, avo
     chosen = useful(spots, covers, reach / COARSE / (2 if around else 1))
     spots, covers = spots[chosen], covers[chosen]
     near = np.vstack([apart(part, spots) <= reach for part in np.array_split(spots, len(spots) // 200 + 1)])
+    through = np.zeros_like(near)
+    start_through, cost = np.zeros(len(spots), bool), 0.0
+    if ground is not None and value.any():
+        from poe2.items.expedition_walls import crossed
+        cost, (one, other) = CROSS * float(value[value > 0].mean()), np.where(np.triu(near, 1))
+        blocked = crossed(ground, spots[one], spots[other])
+        through[one[blocked], other[blocked]] = through[other[blocked], one[blocked]] = True
+        close = np.where(apart([start], spots)[0] <= reach)[0]
+        start_through[close] = crossed(ground, np.repeat([start], len(close), 0), spots[close])
+        if start_through[close].all():  # a misreading around the detonator
+            start_through[:] = False
     # neighbouring spots are handled together, with only the chains that end near them: all against all takes gigabytes
     tile = (spots // (reach / 2)).astype(int)
     tiles = [np.where((tile == t).all(1))[0] for t in np.unique(tile, axis=0)]
@@ -314,9 +329,10 @@ def search_chain(targets, start, count, reach, radius, values, max_remnants, avo
             total = score[ids][:, None] + ((left * worth) @ reached) * (1 + BOOST * remnants)
             if len(must):
                 total = total + (left * must_worth) @ reached
-            total[~allowed] = -1
+            total = total - cost * (start_through[None, t] if last is None else through[last[ids]][:, t])
+            total[~allowed] = NEVER
             if max_remnants is not None:
-                total[remnants > max_remnants] = -1
+                total[remnants > max_remnants] = NEVER
             # the best few of every column, without sorting all of it
             most = min(width * 3, len(ids))
             order = np.argpartition(-total, most - 1, axis=0)[:most]
@@ -325,7 +341,7 @@ def search_chain(targets, start, count, reach, radius, values, max_remnants, avo
             # of chains that end here with the same targets only the best stays
             sets = (taken[ids][order] | covers[t][None]) @ names
             same = np.tril(np.abs(sets[:, None] - sets[None]).transpose(2, 0, 1) < 1e-9, -1).any(2).T
-            good = (top >= 0) & ~same
+            good = (top > NEVER / 2) & ~same
             good &= np.cumsum(good, axis=0) <= width
             r, c = np.where(good)
             rows.append(ids[order[r, c]])

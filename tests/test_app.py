@@ -6,7 +6,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from poe2.core import config, store
-from poe2.items import expedition as e, expedition_counter, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
+from poe2.items import expedition as e, expedition_counter, expedition_walls, public_tabs, stash_hand, stash_icons, stash_jobs as jobs, stash_paint, stash_tab
 from poe2.items.expedition_marks import Marks
 from poe2.items.items import read_items
 from poe2.trade import sales
@@ -776,6 +776,40 @@ with tempfile.TemporaryDirectory() as folder:
     check("with none placed the number of explosives is filled in", until(lambda: planner.count.value() == 15 and not planner.marks.placed and over.first == 1, 30))
     overlay.picture = with_explosives
     check("they are found again when the counter is not on the screen", until(lambda: len(planner.marks.placed) == 2 and over.first == 3, 30))
+    # the character hides a new explosive at first: the number falls before it is seen
+    watch = map_marks.Watch(planner.watch.follow, False, start=(0, 0), left=(15, False))
+    watch.shift, hidden = (0, 0), planner.marks.start
+    lying[:], shift[0], shown[0] = [], (0, 0), 4
+    overlay.picture = with_counter
+    near_him = (1290, 710)
+    for _ in range(4):
+        watch.count((0, 0, 2560, 1440))
+    lying.append(near_him)
+    for _ in range(3):
+        watch.count((0, 0, 2560, 1440))
+    told = [n for n in list(watch.news.queue) if n[0] == "placed"]
+    check("an explosive that is seen late is still the one that was placed last", told[0][1:] == ([], (14, True), []) and len(told[-1][3]) == 1 and told[-1][3] == told[-1][1])
+    overlay.picture = with_explosives
+    lying[:] = [first, second]
+    # more pictures of the map, and what the game allows
+    from concurrent.futures import ThreadPoolExecutor
+    pool, planner.pool = planner.pool, ThreadPoolExecutor(2)
+    planner.sight = expedition_walls.Sight(expedition_walls.evidence(game_screen((0, 0))))
+    planner.look_at_walls(game_screen((20, 10)), (20, 10))
+    check("the walls are read again from what the map shows later", until(lambda: not planner.looking, 20) and planner.sight.times.max() == 2 and planner.lines is not None and not problems)
+    planner.pool = pool
+    planner.walls.setChecked(False)
+    planner.walls.setChecked(True)
+    usual = planner.reach = planner.usual  # the explosives above lay far apart
+    store.save(os.path.join(planner.folder, "reach"), {})
+    planner.learn_reach(usual * 1.2)
+    check("a longer wire than thought is used at once", planner.reach == usual * 1.2 and planner.learned_reach() == usual)
+    planner.saved = os.path.join(folder, "another map")
+    planner.learn_reach(usual * 1.1)
+    planner.learn_reach(usual * 5)
+    check("and on the next maps the least of what the last ones allowed", abs(planner.learned_reach() - usual * 1.1) < 0.1)
+    planner.reach = usual
+    until(done, 30)
     shift[0] = (-300, 200)
     lying[:] = []
     until(lambda: over.isVisible() and over.drawn[1] == (-300, 200), 15)

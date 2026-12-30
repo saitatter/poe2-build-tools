@@ -134,7 +134,7 @@ As you place them, the app sees them on the map and plans the rest from the last
   <img src="docs/screenshots/expedition-over-game.jpg" alt="The planned places drawn over the map in the game: before the first explosive, and with 16 of 18 placed, where to put the last two" width="100%">
 </p>
 
-No explosive is planned inside walls. What was taken for a wall is shaded red on the page. If open ground is red, click on it; if a wall is not red, right drag a circle over it; or switch **Keep out of walls** off.
+No explosive is planned inside walls, and the wire between two of them goes around walls where it can. While the plan is shown over the game, the walls are read again from several pictures as you walk: fire and monsters fade from them, and the plan changes if it turns out to cross a wall. When you place explosives farther apart than the app expected, it plans with that distance, and remembers it for the next maps. What was taken for a wall is shaded red on the page. If open ground is red, click on it; if a wall is not red, right drag a circle over it; or switch **Keep out of walls** off.
 
 <p align="center">
   <img src="docs/screenshots/expedition-walls.jpg" alt="The Expedition page: walls shaded red and a chain of 18 explosives on open ground" width="100%">
