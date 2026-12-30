@@ -5,10 +5,10 @@ A click on a modifier lights it up; the number beside it is the lowest roll that
 so does another window in front, the app itself included. It can be dragged by any empty place and opens where it was left. It takes
 the keyboard only when you click into it. Nothing is sent to the game: a click beside the panel is only noticed, and the game gets it.
 """
-import calendar, contextlib, html, re, time
+import base64, calendar, contextlib, functools, html, re, time
 
-from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPolygonF, QTextDocument
+from PyQt6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRectF, Qt, QTimer
+from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF, QTextDocument
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from poe2.app import overlay
@@ -29,6 +29,7 @@ QLineEdit:hover, QLineEdit:focus { border-color: %s; }
 QToolTip { background: #1b1916; color: %s; border: 1px solid %s; padding: 6px; }
 """ % (WORDS, WORDS, LINE, LINE, BRONZE, WORDS, BRONZE)
 SHOWN = 10  # listings
+SPIN, STEPS, TURN = "\x01", 12, 80  # stands for the spinner in words; its pictures of one round; milliseconds for each
 CURRENCIES = {"exalted": "ex", "divine": "div"}
 MODES = (("Exact", 1.0, "Similar items must roll at least what yours rolls."),
          ("-10%", 0.9, "Similar items may roll 10% lower."),
@@ -52,6 +53,30 @@ def listed_at(offer):
 # of the table of listings: (name, side, what it is sorted by, whether the first click puts the highest first)
 COLUMNS = {"price": ("Price", "right", lambda offer: offer["worth"], False), "ilvl": ("ilvl", "right", lambda offer: offer.get("ilvl") or 0, True),
            "seller": ("Seller", "left", lambda offer: offer["seller"].lower(), False), "listed": ("Listed", "right", lambda offer: -(listed_at(offer) or 0), False)}
+
+
+@functools.lru_cache(maxsize=None)
+def _arc(step, size):
+    """One picture of the spinner, as rich text."""
+    picture = QPixmap(size * 2, size * 2)  # drawn large, shown small: smooth on a scaled screen too
+    picture.fill(Qt.GlobalColor.transparent)
+    pen = QPainter(picture)
+    pen.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ring = QRectF(3, 3, size * 2 - 6, size * 2 - 6)
+    pen.setPen(QPen(QColor(LINE), 4))
+    pen.drawEllipse(ring)
+    pen.setPen(QPen(QColor("#d8bd84"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    pen.drawArc(ring, -step * 360 * 16 // STEPS, 100 * 16)
+    pen.end()
+    kept = QBuffer()
+    kept.open(QIODevice.OpenModeFlag.WriteOnly)
+    picture.save(kept, "PNG")
+    return "<img src='data:image/png;base64,%s' width='%d' height='%d' style='vertical-align:middle'>" % (base64.b64encode(bytes(kept.data())).decode(), size, size)
+
+
+def spinner(size=14):
+    """The spinner as it stands now."""
+    return _arc(int(time.monotonic() * 1000 / TURN) % STEPS, size)
 
 
 def in_order(offers, rates, by, down):
@@ -313,6 +338,8 @@ class PricePanel(OverGame):
         self.meanwhile = None  # (entry, rates, words): what was known before the search that runs
         self.item_text, self.rows = None, []  # rows: [modifier, line of the plate, field or None, what it rolls]
         outer = self.inside
+        self.words, self.turn = "", QTimer(self)
+        self.turn.timeout.connect(self.draw_words)
         self.plate = Plate()
         self.plate.clicked = self.toggle
         outer.addWidget(self.plate)
@@ -418,14 +445,22 @@ class PricePanel(OverGame):
             entry, rates, _ = self.meanwhile
             self.show_price(entry, rates, words)
         else:
-            self.say(words)
+            self.say("%s %s" % (SPIN, words))
         self.go.busy(True)
 
     def say(self, words):
         self.go.busy(False)
         self.value.setToolTip("")
-        self.value.setText(words)
+        self.words = words
+        self.draw_words()
+        if SPIN in words:
+            self.turn.start(TURN)
+        else:
+            self.turn.stop()
         self.adjustSize()
+
+    def draw_words(self):
+        self.value.setText(self.words.replace(SPIN, spinner()))
 
     def show_price(self, entry, rates, still=None):
         """still: what is said while a search goes on; the price is then only what was known before it."""
@@ -451,7 +486,7 @@ class PricePanel(OverGame):
         if entry.get("grade"):
             parts.append("score <b>%d</b>" % entry["grade"]["score"])
         if still:
-            parts = ["<span style='color:%s'>%s</span>" % (DIM, html.escape(still))]
+            parts = ["%s <span style='color:%s'>%s</span>" % (SPIN, DIM, html.escape(still))]
         self.say("<span style='font-size:22px; font-weight:600'>%s%s</span>%s" % ("\u2248 " if still else "", self.orbs(money(worth, rates, True), 24), "<br>" + " &nbsp;\u00b7&nbsp; ".join(parts) if parts else ""))
         # what is only looked up now and then waits under the mouse
         self.value.setToolTip("\n".join(filter(None, [
@@ -477,6 +512,7 @@ class PricePanel(OverGame):
         return count, CURRENCIES.get(orb, orb)
 
     def hideEvent(self, event):
+        self.turn.stop()
         self.go.busy(False)
         super().hideEvent(event)
 
@@ -498,6 +534,8 @@ class ChoicesPanel(OverGame):
         self.table.setToolTip("Prices of poe.ninja, for the whole stack. Click a heading to sort.\n"
                               "The list in the game does not say the level of a gem: the range is that of the levels which drop in maps.")
         self.table.linkActivated.connect(self.sort_by)
+        self.turn = QTimer(self)
+        self.turn.timeout.connect(self.fill)
 
     def usual(self, room):
         """Right of the list, which the game draws as wide as half the height of the screen."""
@@ -507,7 +545,7 @@ class ChoicesPanel(OverGame):
     def show_reading(self):
         """Before anything is known."""
         self.rows, self.loading = [], True
-        self.table.setText("<span style='color:%s'>loading\u2026</span>" % DIM)
+        self.fill()
         self.open()
 
     def show_choices(self, rows, rates, loading=False):
@@ -515,6 +553,17 @@ class ChoicesPanel(OverGame):
         self.rows, self.rates, self.loading = rows, rates, loading
         self.fill()
         self.open()
+
+    def show_nothing(self, words):
+        """Says why there are no choices, instead of going away."""
+        self.rows, self.loading = [], False
+        self.turn.stop()
+        self.table.setText("<span style='color:%s'>%s</span>" % (DIM, html.escape(words)))
+        self.open()
+
+    def hideEvent(self, event):
+        self.turn.stop()
+        super().hideEvent(event)
 
     def sort_by(self, column):
         self.sorted = column == "price"
@@ -524,11 +573,18 @@ class ChoicesPanel(OverGame):
 
     def price(self, row):
         if row["low"] is None:
-            return "<span style='color:%s'>%s</span>" % (DIM, "loading\u2026" if self.loading else "no price")
+            return spinner() if self.loading else "<span style='color:%s'>no price</span>" % DIM
         said = "%.2f ex" % row["low"] if row["high"] < 0.1 else money(row["low"], self.rates, True) if row["low"] == row["high"] else between(row["low"], row["high"], row["low"], self.rates)
-        return self.orbs(said, 15) + (" each" if row["count"] is None else "") + (" <span style='color:%s'>\u2026</span>" % DIM if self.loading else "")
+        return self.orbs(said, 15) + (" each" if row["count"] is None else "") + (" " + spinner(12) if self.loading else "")
 
     def fill(self):
+        if self.loading and not self.turn.isActive():
+            self.turn.start(TURN)
+        elif not self.loading:
+            self.turn.stop()
+        if self.loading and not self.rows:  # nothing is read yet
+            self.table.setText("<p align='center'>%s</p>" % spinner(28))
+            return self.adjustSize()
         numbered = list(enumerate(self.rows, 1))
         best = max((row["low"] for row in self.rows if row["low"] is not None), default=None)
         if self.sorted:

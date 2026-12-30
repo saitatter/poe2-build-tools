@@ -10,6 +10,7 @@ from poe2.app.price_panel import ChoicesPanel, PricePanel
 from poe2.app.upkeep import Upkeep
 from poe2.items import one, remnants, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
+from poe2.core import store
 from poe2.items.stash_tab import money
 from poe2.trade.market import SEARCHED, Market, MarketError
 
@@ -114,6 +115,7 @@ class Work:
         text = content.replace("\r\n", "\n").strip() if isinstance(content, str) else ""
         if not is_item(text):
             return
+        self.note_alt_e("item of class %s" % parse(text)["class"])
         if self.waiting and not self.listed:
             self.waiting = False
             self.choices.hide()
@@ -166,6 +168,11 @@ class Work:
         with contextlib.suppress(OSError):
             os.remove(path)
 
+    def note_alt_e(self, what):
+        """Keeps what the last presses of Alt+E led to, to find out why one showed nothing. No text of the screen or of an item."""
+        with contextlib.suppress(store.StoreError, OSError):
+            store.put(os.path.join(os.path.dirname(stash_jobs.OPTIONS), "alt_e"), {str(time.time_ns()): what}, keep=50)
+
     def follow_reading(self):
         job = self.reader
         if not job:
@@ -182,10 +189,12 @@ class Work:
             if not event.get("more"):
                 self.reading = None
             empty, self.waiting = self.waiting, False
+            self.note_alt_e("failed: %s" % event["failed"] if event.get("failed") else "%d choices%s" % (len(event["rows"]), ", by then closed" if closed else ""))
             if closed:
                 continue
             if event.get("failed"):
-                self.say("the picture was not read: " + event["failed"])
+                why = "the picture was not read: " + event["failed"]
+                self.say(why)
             elif event["rows"]:
                 self.listed = True
                 self.panel.hide()
@@ -193,9 +202,10 @@ class Work:
                 self.say("%d choices of a remnant priced" % len(event["rows"]))
                 continue
             else:
-                self.say("no list of a remnant on the screen")
-            if empty:
-                self.choices.hide()
+                why = "no list of a remnant on the screen"
+                self.say(why)
+            if empty:  # the panel is open already: it says why it stays empty
+                self.choices.show_nothing(why)
         if job.over:
             self.reader = None
             for path in list(self.pictures):
