@@ -724,5 +724,35 @@ check("the modifier that rolls on items is searched, not its rare namesake", nam
 check("critical hit chance of a weapon is its own modifier", names["#% increased critical hit chance"] == "global"
       and names["#% increased critical hit chance (local)"] == crit)
 
+# any changes together
+from poe2.character import changes as trying
+row = trying.read("item: Rarity: Normal\nRuby Ring\n--------\nItem Level: 80 @ Ring 2")
+check("the text of an item can name its slot", row["step"][1] == "Ring 2" and "@" not in row["step"][2])
+check("changes are read", trying.read("supports: Bow Shot = Fork, Volt")["step"] == ("supports", "Bow Shot", "Fork, Volt") and trying.read("skill: Herald of Ice 12")["step"] == ("skill", "Herald of Ice", "12")
+      and trying.read("rune: Iron Rune @ Helmet 2")["step"] == ("augment", "Helmet", "2 Iron Rune") and trying.read("catalyst: Esh's @ Ring 1")["step"] == ("catalyst", "Ring 1", "Esh's"))
+for wrong in ("Fork", "buy: Fork", "supports: Bow Shot", "gem level: Bow Shot = high"):
+    try:
+        trying.read(wrong)
+        check("a change that is not clear is refused: " + wrong, False)
+    except ValueError as error:
+        check("a change that is not clear is refused: " + wrong, ":" in str(error))
+check("items first, then runes, then passives", [r["kind"] for r in trying.in_order([trying.read(t) for t in ("take: A", "off: B", "refund: C", "rune: Iron Rune @ Belt", "item: Rarity: Normal\nRuby Ring")])]
+      == ["item", "rune", "refund", "take", "off"])
+state = lambda dps: dict({key: 75 for key in measure.FIELDS}, dps=[dps, dps], ehp=1000, spirit=0, jewels="")
+grown = (state(100), state(110), state(105))
+found = ([dict(s) for s in grown], [[[s["dps"][0]] for s in grown]], [dict(s) for s in grown], {1: [("recipe", "Ire+Fear")], 2: [("points", "2"), ("says", "also loses X")]})
+said = trying.report([trying.read("instill: A"), trying.read("take: B")], found, {"distilled ire": 3.0, "distilled fear": 4.0, "ire": 3.0, "fear": 4.0}, None, ("", "", None))
+check("each step says what it adds, and the points and faults of all are named", "this step +10.0" in said and "CAREFUL: this one makes the rest worse" in said and "2 more passive points" in said and "also loses X" in said)
+key = lambda: pob_engine.answer_file("together.lua", b"x", {})
+one, kept_lua = key(), pob_engine.LUA
+with tempfile.TemporaryDirectory() as folder:
+    import shutil
+    pob_engine.LUA = shutil.copytree(kept_lua, os.path.join(folder, "lua"))
+    same = key()
+    with open(os.path.join(pob_engine.LUA, "steps.lua"), "a") as f:
+        f.write("\n-- changed")
+    check("a change of a shared Lua file makes kept answers old", same == one and key() != one)
+pob_engine.LUA = kept_lua
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

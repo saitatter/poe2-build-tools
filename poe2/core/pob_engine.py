@@ -5,7 +5,7 @@ affect each other. Nothing is written to the PoB or user folders (settings go to
 update check or network call is made (except by sync.lua and trade.lua,
 which downloads the character on request). The process changes its working directory to the PoB folder.
 """
-import base64, contextlib, ctypes, glob, hashlib, os, tempfile, time, zlib
+import base64, contextlib, ctypes, glob, hashlib, os, re, tempfile, time, zlib
 
 from poe2.core import config
 
@@ -292,6 +292,9 @@ function itemSlots()
   return names
 end
 
+-- a Lua file beside the script that several scripts use, as a function
+function shared(name) return assert(loadfile(SCRIPT:match("^(.*/)") .. name)) end
+
 -- texts written by text_file() in measure.py
 function readItems(path)
   local file, texts = assert(io.open(path, "rb")), {}
@@ -557,7 +560,11 @@ def answer_file(script, xml, args, install=INSTALL, folder=ANSWERS):
     add(install)
     add(BOOTSTRAP)
     with open(os.path.join(LUA, script), "rb") as f:
-        add(f.read())
+        code = f.read()
+    add(code)
+    for name in re.findall(rb'shared\("(\w+\.lua)"\)', code):
+        with open(os.path.join(LUA, name.decode()), "rb") as f:
+            add(f.read())
     add(xml)
     for name, value in sorted(args.items()):
         add(name)

@@ -75,7 +75,8 @@ class Calls:
         return not self.running
 
     def start(self, message):
-        name = (message.get("params") or {}).get("name")
+        params = message.get("params") or {}
+        name = params.get("name")
         self.changing = [one for one in self.changing if one.is_alive()]
         before = [] if name in CODE.tools.NO_BUILD else list(self.changing)
 
@@ -85,7 +86,7 @@ class Calls:
             self.answer(message)
         call = threading.Thread(target=work)
         self.running.append(call)
-        if name in CODE.tools.CHANGES:
+        if CODE.tools.changes_build(name, params.get("arguments") or {}):
             self.changing.append(call)
         call.start()
 

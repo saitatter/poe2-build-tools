@@ -396,14 +396,44 @@ def what_next(arguments):
                          arguments.get("sometimes") or "", uptime(arguments), bool(arguments.get("damage_first")))
 
 
-def import_character(arguments):
-    name = arguments.get("build") or DEFAULT_BUILD
+def try_changes(arguments):
+    from poe2.character import changes as trying
+    from poe2.trade.market import Market
+    return trying.value(engine(), builds.load(arguments.get("build")), Market(), arguments.get("changes") or [], arguments.get("conditions") or "",
+                        arguments.get("sometimes") or "", uptime(arguments), bool(arguments.get("save")))
+
+
+def update_build(name, character=None):
+    """What the import of the live character into this saved build says."""
     done = subprocess.run(program.command("poe2.character.pob_sync", "--build", name, "--character",
-                                          arguments.get("character") or config.CHARACTER), capture_output=True,
+                                          character or config.CHARACTER), capture_output=True,
                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=180, cwd=ROOT)
     if done.returncode:
         raise ValueError(done.stderr or done.stdout)
-    return done.stdout + "\n" + stats({"build": name})
+    return done.stdout
+
+
+def import_character(arguments):
+    name = arguments.get("build") or DEFAULT_BUILD
+    return update_build(name, arguments.get("character")) + "\n" + stats({"build": name})
+
+
+def check_in(arguments):
+    from poe2.character import pob_sync
+    name = arguments.get("build") or DEFAULT_BUILD
+    path, last = build_path(name), os.path.join(ROOT, "data", "last_check", os.path.basename(name) + ".xml")
+    with open(path, "rb") as f:
+        before = f.read()
+    text = update_build(name, arguments.get("character"))
+    if os.path.exists(last):  # changes that an import in between has already told
+        with open(last, "rb") as f:
+            told = f.read() == before
+        if not told:
+            text += "\nSINCE THE LAST CHECK, %s:\n%s%s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(last))), pob_sync.diff(last, path),
+                                                         pob_sync.effect(engine(), last, path))
+    os.makedirs(os.path.dirname(last), exist_ok=True)
+    shutil.copyfile(path, last)
+    return "%s\n\nWHAT TO DO NEXT\n%s" % (text, what_next(dict(arguments, build=name)))
 
 
 def schema(properties, required=()):
@@ -559,6 +589,19 @@ TOOLS = {
                          schema({"item": text_property("Item text, or the name of a listing found by find_upgrades; default: what is worn"),
                                  "slot": text_property("Slot for the item, e.g. Ring 1"), "conditions": CONDITIONS,
                                  "build": COMMON["build"]})),
+    "try_changes": (try_changes, "Measure any combination of changes TOGETHER, in one call: items, runes, passives to take or refund, an instilled notable, supports, "
+                    "skills on or off, gem levels, quality, catalysts. Says the total and what each step adds, the price, and what breaks. Use it instead of a script.",
+                    schema({"changes": {"type": "array", "items": {"type": "string"}, "description": "Each one 'kind: what'. item: Dusk Joy @ Ring 2 (as for check_set, or item text) | "
+                                        "rune: Greater Storm Rune @ Weapon 1 2 | take: Acceleration | refund: Flow State | instill: Stormkeeper | supports: Lightning Arrow = "
+                                        "Rapid Attacks II, Fork (all of them) | skill: Herald of Ice | off: Attrition | on: Attrition | gem level: Lightning Arrow = 21 | "
+                                        "gem quality: Lightning Arrow | quality: Helmet | catalyst: Esh's @ Ring 1"},
+                            "conditions": CONDITIONS, "sometimes": SOMETIMES, "uptime": UPTIME, "build": COMMON["build"],
+                            "save": {"type": "boolean", "description": "true = keep the result as build=working for the other tools"}}, ["changes"])),
+    "check_in": (check_in, "START HERE when the user changed something or asks what to improve now: imports the live character, says what changed since the last check and "
+                 "what it did, and lists the next improvements (what_next). Takes 1-2 minutes.",
+                 schema({"build": COMMON["build"], "character": text_property("Default: " + str(config.CHARACTER)), "conditions": CONDITIONS, "sometimes": SOMETIMES,
+                         "uptime": UPTIME, "budget": {"type": "number", "description": "Exalted, default the highest budget in config.json"},
+                         "damage_first": {"type": "boolean", "description": "true = order by damage, EHP hardly counts"}})),
     "wear_items": (wear_items, "Make a working copy of the build with items and runes put on (bought but not imported yet, or planned). "
                    "Other tools then take build=working. The saved build is not changed.",
                    schema({"items": {"type": "array", "items": {"type": "string"}, "description": "As for check_set"},
@@ -647,5 +690,9 @@ TOOLS = {
 }
 
 # calls that change a build or the working copy: those that come later wait for them, unless they read no build
-CHANGES = {"import_character", "rebuild_guide", "wear_items", "augment_value"}
+CHANGES = {"import_character": None, "check_in": None, "rebuild_guide": None, "wear_items": None, "augment_value": "item", "try_changes": "save"}  # only with this argument
 NO_BUILD = {"prices", "search_item", "price_item", "sales", "combos", "stash", "stash_map"}
+
+
+def changes_build(name, arguments):
+    return name in CHANGES and (CHANGES[name] is None or bool(arguments.get(CHANGES[name])))

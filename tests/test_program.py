@@ -165,7 +165,7 @@ def slow(name):
     return run
 
 
-fake = types.SimpleNamespace(TOOLS={n: (slow(n), "", {}) for n in ("search", "prices", "change", "stats")}, CHANGES={"change"}, NO_BUILD={"prices"}, give_back=lambda: None)
+fake = types.SimpleNamespace(TOOLS={n: (slow(n), "", {}) for n in ("search", "prices", "change", "stats")}, changes_build=lambda name, arguments: name == "change", NO_BUILD={"prices"}, give_back=lambda: None)
 with mock.patch.object(pob_mcp.CODE, "tools", fake):
     replies = []
     calls = pob_mcp.Calls(lambda message: replies.append((message["id"], pob_mcp.handle("tools/call", message["params"])["content"][0]["text"])))
@@ -176,6 +176,26 @@ with mock.patch.object(pob_mcp.CODE, "tools", fake):
     gate.set()
     calls.finish()
     check("what reads the build waits for the change before it", order.index("change") < order.index("stats") and calls.idle() and sorted(replies)[3] == (3, "stats"))
+
+with tempfile.TemporaryDirectory() as folder:
+    build, says = os.path.join(folder, "Mine.xml"), []
+
+    def update(name, character=None):
+        with open(build, "w") as f:
+            f.write(says.pop(0))
+        return "imported"
+    from poe2.character import pob_sync
+    with mock.patch.object(tools, "ROOT", folder), mock.patch.object(tools, "build_path", lambda name: build), mock.patch.object(tools, "update_build", update), \
+            mock.patch.object(tools, "engine", lambda: None), mock.patch.object(tools, "what_next", lambda arguments: "ranked"), \
+            mock.patch.object(pob_sync, "diff", lambda old, new: "from %s to %s" % (open(old).read(), open(new).read())), mock.patch.object(pob_sync, "effect", lambda *a: ""):
+        with open(build, "w") as f:
+            f.write("one")
+        says += ["two", "two", "four"]
+        texts = [tools.check_in({}), tools.check_in({})]
+        with open(build, "w") as f:
+            f.write("three")  # an import in between
+        texts.append(tools.check_in({}))
+    check("a check says what other imports changed since the last one", all("ranked" in t for t in texts) and "SINCE" not in texts[0] + texts[1] and "from two to four" in texts[2])
 
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

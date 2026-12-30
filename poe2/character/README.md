@@ -19,6 +19,7 @@
 | `sockets.py` | (used by `what_next`) | jewel sockets nearby and the modifiers worth having on a jewel there |
 | `timeless.py` | `timeless_value` | average, best and exact value of a Timeless jewel in a socket |
 | `extras.py` | `condition_value`, `affinity_value` | what fight conditions and affinities add |
+| `changes.py` | `try_changes` | any changes of the build measured together, and saved as the working copy on request (`steps.lua` applies them) |
 | `what_next.py` | `what_next` | the improvements in one list; the best steps are measured together and those that hurt the total are dropped |
 | `simulate.py` | `simulate_set` | a later guide stage with your own gear |
 | `build_to_pob.py` | `rebuild_guide` | makes a PoB build from Maxroll's `.build` files |

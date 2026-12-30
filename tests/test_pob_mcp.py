@@ -199,6 +199,10 @@ def craft(first):
 
 
 def everything(first):
+    text, error = tool("try_changes", {"changes": ["item: Rarity: Normal\nRuby Ring @ Ring 2", "quality: Helmet", "off: " + config.SKILLS[-1]]})
+    check("changes of different kinds are measured together", not error and "Ring 2, instead of" in text and "All of it" in text)
+    text, error = tool("try_changes", {"changes": ["rune: Nope @ Weapon 1"]})
+    check("a wrong name is reported in plain words", error and "PoB knows no augment called Nope" in text and ".lua" not in text)
     text, error = tool("what_next", {"budget": 100})
     check("everything is ranked in one list", not error and "best first" in text and "PoB counts nothing for" in text)
     check("bones and reforging of the worn items are in it", "Bones and reforging on the worn items" in text and "not judged" not in text)
@@ -220,7 +224,7 @@ if unknown:
 
 check("initialize", call("initialize", {"protocolVersion": "2025-06-18"})["result"]["serverInfo"]["name"] == "pob")
 server.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 38)
+check("every tool is listed", len(call("tools/list")["result"]["tools"]) == 40)
 check("unknown method", call("nope")["error"]["code"] == -32601)
 
 text, error = tool("list_builds", {})
