@@ -1,5 +1,5 @@
 """What the stash page runs: collecting, importing, pricing a tab, all of them or one item, and how far it is."""
-import html, json, os, tempfile, time, webbrowser
+import contextlib, html, json, os, tempfile, time, webbrowser
 
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QInputDialog
@@ -16,6 +16,8 @@ from poe2.trade.market import SEARCHED, Market, MarketError
 
 NOTHING = 0.5   # seconds after asking the game for the item until it is clear that none is under the mouse
 HELD = 2        # seconds Alt+E may be held; after that it was meant for something else
+TICK = 25       # milliseconds between two looks for Alt+E and for what the game answered
+SOON = 0.1      # seconds after which, without an item from the game, the panel of the choices opens before anything is read
 KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
 
@@ -35,7 +37,10 @@ class Work:
         self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), ChoicesPanel(orbs)
         self.held_down, self.wanted = False, None  # Alt+E: the keys are down; when they were pressed, until they are let go
         self.sight = None  # (when, picture) of the screen when the game was asked for the item
-        self.reading, self.picture = None, None  # the program that reads a picture of a remnant's list, and that picture
+        self.reader = None  # the program that reads pictures of a remnant's list; it stays, so that no Alt+E waits for its start
+        self.reading, self.listed = None, False  # the picture whose answer is wanted, and whether the last one had a list
+        self.pictures = set()  # those the reader has not answered yet
+        self.waiting = False  # whether the panel of the choices is open with nothing in it yet
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
@@ -87,9 +92,11 @@ class Work:
             self.look()
         change = stash_hand.clipboard_change()
         if change == self.copied:
-            if self.sight and time.time() - self.sight[0] > NOTHING:  # no item under the mouse
-                self.read_choices(self.sight[1])
+            if self.sight and time.time() - self.sight > NOTHING:  # no item under the mouse
                 self.sight = None
+            elif self.sight and self.reading and not (self.listed or self.waiting) and time.time() - self.sight > SOON:
+                self.waiting = True
+                self.choices.show_reading()
             return
         if not (self.hand or self.sight):  # copied by the user for something else: not read
             self.copied = change
@@ -103,12 +110,18 @@ class Work:
             if said:
                 self.say(said)
             return
-        seen, self.sight = self.sight, None
+        self.sight = None
         text = content.replace("\r\n", "\n").strip() if isinstance(content, str) else ""
-        if is_item(text):
+        if not is_item(text):
+            return
+        if self.waiting and not self.listed:
+            self.waiting = False
+            self.choices.hide()
+        if parse(text)["class"] in SEARCHED:
+            self.reading = None  # it is the item that was asked about, whatever else is on the screen
             self.price_copied(text)
-        if not is_item(text) or parse(text)["class"] not in SEARCHED:  # an orb may be one of the choices, under the mouse
-            self.read_choices(seen[1])
+        elif not self.listed:  # an orb may be one of the choices, under the mouse: the list, once read, takes the place of its price
+            self.price_copied(text)
 
     def look(self):
         """Alt+E in the game: once the keys are let go, keeps how the side of the screen with the list of a remnant looks and asks the game
@@ -118,6 +131,7 @@ class Work:
             self.wanted = time.time()
             self.panel.hide()  # they may cover the list, and are gone from the screen at the next look
             self.choices.hide()
+            self.warm()  # while the keys are still down
             return
         if not self.wanted or overlay.key_held():  # with Alt still down it would be another key
             return
@@ -128,32 +142,66 @@ class Work:
         picture = overlay.picture((box[0], box[1], min(box[2], round(box[3] * remnants.LEFT)), box[3]))
         self.copied = stash_hand.clipboard_change()  # only what the game answers now
         if picture and overlay.copy():
-            self.sight = time.time(), picture
+            self.sight = time.time()
+            self.read_choices(picture)  # at once, beside the answer of the game, which drops it for an item with a price
+
+    def warm(self):
+        """Starts the reader of pictures, when none is there."""
+        if self.reader is None or self.reader.over:
+            self.reader = stash_jobs.Job("choices", stash_jobs.remnants_command(), listens=True)
+            self.reader.tell("")
 
     def read_choices(self, picture):
         """When the list of a remnant is on it, what each choice is worth is shown beside it."""
-        if self.reading:
-            return
-        handle, self.picture = tempfile.mkstemp(suffix=".png")
+        self.warm()
+        handle, path = tempfile.mkstemp(suffix=".png")
         with os.fdopen(handle, "wb") as f:
             remnants.part_of(picture).save(f, "PNG", compress_level=1)
-        self.reading = stash_jobs.Job("choices", stash_jobs.remnants_command(self.picture))
+        self.pictures.add(path)
+        self.reading, self.listed, self.waiting = path, False, False
+        self.reader.tell(path)
+
+    def forget(self, path):
+        self.pictures.discard(path)
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
     def follow_reading(self):
-        job = self.reading
+        job = self.reader
         if not job:
             return
         for event in job.events():
-            if event["phase"] == "choices" and event["rows"]:
+            if event["phase"] != "choices":
+                continue
+            wanted = event["picture"] == self.reading  # not the answer about an older press, or one about an item
+            if not event.get("more"):
+                self.forget(event["picture"])
+            if not wanted:
+                continue
+            closed = (self.listed or self.waiting) and not self.choices.isVisible()  # by the user, before the rest came
+            if not event.get("more"):
+                self.reading = None
+            empty, self.waiting = self.waiting, False
+            if closed:
+                continue
+            if event.get("failed"):
+                self.say("the picture was not read: " + event["failed"])
+            elif event["rows"]:
+                self.listed = True
                 self.panel.hide()
-                self.choices.show_choices(event["rows"], event["rates"])
+                self.choices.show_choices(event["rows"], event["rates"], bool(event.get("more")))
                 self.say("%d choices of a remnant priced" % len(event["rows"]))
-            elif event["phase"] == "choices":
+                continue
+            else:
                 self.say("no list of a remnant on the screen")
+            if empty:
+                self.choices.hide()
         if job.over:
-            self.reading = None
-            os.remove(self.picture)
-            if job.failed:
+            self.reader = None
+            for path in list(self.pictures):
+                self.forget(path)
+            if self.reading:
+                self.reading = None
                 self.say("the picture was not read: " + job.last_line())
 
     def collected(self):
@@ -481,7 +529,7 @@ class Work:
         self.checking, self.wanted, self.sight = not self.checking, None, None
         if self.checking:
             self.copied = stash_hand.clipboard_change()  # not what was copied before
-            self.ears.start(100)
+            self.ears.start(TICK)
         if not self.checking:
             self.watched = None
             self.panel.hide()
@@ -493,8 +541,10 @@ class Work:
         self.upkeep.close()
         self.panel.hide()
         self.choices.hide()
-        if self.reading:
-            self.reading.stop()
+        if self.reader:
+            self.reader.stop()
+        for path in list(self.pictures):
+            self.forget(path)
         if self.hand:
             self.hand.finish()
         if self.single:

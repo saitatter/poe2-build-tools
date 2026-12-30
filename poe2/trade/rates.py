@@ -42,6 +42,11 @@ class Rates(Site):
             self._ninja = self.cached("ninja " + self.league, 1, self._load_ninja, stale=STALE_HOURS)
         return self._ninja
 
+    def kept(self):
+        """(the prices of poe.ninja as they were last read, {} when never; whether ninja() answers from them without a download)"""
+        found = store.entry(site.SITE, "ninja " + self.league)
+        return (found["value"], time.time() - found["time"] < 3600) if found else ({}, False)
+
     def renew(self, hours=0.75):
         """Reads the prices of poe.ninja again before they are too old, so that no price check has to wait for that."""
         self.cached("ninja " + self.league, hours, self._load_ninja)

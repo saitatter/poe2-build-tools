@@ -322,6 +322,7 @@ def run(page=None, file=None, image=None, plan=None):
     if scan == OPEN:
         window.restore()
     window.stash.work.price_check(quiet=True)
+    window.stash.work.warm()  # so that the first list of a remnant is read as fast as the others
     window.show()
     window.pages["sales"].session.begin()
     window.stash.work.upkeep.begin()

@@ -362,7 +362,11 @@ with tempfile.TemporaryDirectory() as folder:
     row = lambda name, count, low, high: {"name": name, "count": count, "low": low, "high": high}
     event = {"phase": "choices", "rows": [row("Orb of <b>", 2, 0.6, 0.6), row("Uncut Spirit Gem (Level 17-19)", 1, 11.0, 70.0), row("Bauble", None, 0.046, 0.046), row("New", 1, None, None)],
              "rates": {"divine": 300.0, "chaos": 15.0}}
-    acting('import json; print("PROGRESS " + json.dumps(json.loads(%r)), flush=True)' % json.dumps(event))
+    acting('''import json, sys
+for line in sys.stdin:
+    if line.strip():
+        print("PROGRESS " + json.dumps(dict(json.loads(%r), picture=line.strip())), flush=True)
+''' % json.dumps(event))
     work, list_panel = page.work, page.work.choices
     list_panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     overlay.front, overlay.pressed, looks = lambda: (7, False), lambda: False, []
@@ -400,14 +404,18 @@ with tempfile.TemporaryDirectory() as folder:
     work.look()
     overlay.key_pressed = lambda: False
     work.listen()
-    work.sight = work.sight[0] - 1, work.sight[1]
-    work.listen()
-    picture = work.picture
+    picture = work.reading
     with Image.open(picture) as part:
-        check("without an item under the mouse the list is looked for", len(sends) == 2 and part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
+        check("the list is looked for at once, not only after the game had time to answer", len(sends) == 2 and part.size == (495, 900)
+              and work.sight is not None and "--serve" in commands[-1])
+    started = len(commands)
+    work.sight -= 1
+    work.listen()
     work.ears.start(100)
     check("the reading ends", until(lambda: not work.reading))
     check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
+    work.read_choices(Image.new("RGB", (495, 900)))
+    check("the next list is read by the same program", until(lambda: not work.reading) and len(commands) == started and not work.pictures)
     shown = list_panel.table.text()
     check("with their prices", "2\u00d7 Orb of &lt;b&gt;" in shown and "11 to 70" in shown and "0.05" in shown and "each" in shown and "no price" in shown)
     check("the picture is not kept", not os.path.exists(picture))
@@ -417,6 +425,10 @@ with tempfile.TemporaryDirectory() as folder:
     first = order_of()
     check("a click on the heading puts the dearest first, and it is kept", first[1] < first[0] < first[2] < first[3] and jobs.options()["choices_by_price"] is True)
     check("it can be drawn", not list_panel.grab().isNull() and not problems)
+    list_panel.show_reading()
+    check("the panel opens before anything is read", list_panel.isVisible() and "loading" in list_panel.table.text())
+    list_panel.show_choices([row("New", 1, None, None), row("Bauble", 1, 2.0, 2.0)], {}, loading=True)
+    check("a row whose price is still read says so", "loading" in list_panel.table.text() and "no price" not in list_panel.table.text())
     list_panel.hide()
     acting(answers)
     panel.show_item("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20\n--------\nUpgrades a Magic item to a Rare item", [])

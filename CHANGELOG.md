@@ -12,6 +12,7 @@
 - Price checks are much faster: orbs and items whose price is still kept show it at once, others show an older price or that of similar items while the search runs. Prices are kept for a day, those under 2 exalted for a week; Search asks again.
 - Alt+E works for everything: the app presses Ctrl+C once for you, so an item needs no other key, and what you copy yourself is left alone.
 - Alt+E with the list of a remnant open shows the price of every choice beside it, the best one lit. A click on a heading sorts them.
+- Alt+E answers much sooner, most of all with the list of a remnant: the program that reads the screen stays running and reads at once, instead of starting again for every press. The panel of the choices opens at once, and a price that is still being downloaded says loading in its row.
 - An import or pricing that was cut off, because the app was closed or the computer went off, goes on when you open the app again. What you stopped yourself stays stopped.
 - While the app is open the public tabs are imported every two hours and new items are priced. It waits until nothing was searched for ten minutes, stops for a price check and can be switched off in the settings.
 - Pricing a tab goes from the most promising item to the least by its value score, and says when only cheap looking ones are left. Items with more than 5000 matches take one request instead of two.

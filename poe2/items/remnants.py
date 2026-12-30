@@ -1,10 +1,11 @@
 """What each choice in the list of a remnant is worth, read from a picture of the screen, taken when the user presses Alt+E in the game.
 
 Usage: python -m poe2.items.remnants picture.png
+       python -m poe2.items.remnants --serve      a picture for each path on stdin; what the app keeps running
 The words are read by the text recognition of Windows, on this computer. The prices are those of poe.ninja, which are kept for an
 hour, so the trade site is not asked. Nothing is sent to the game.
 """
-import argparse, base64, difflib, json, os, re, subprocess, sys, tempfile
+import argparse, base64, difflib, json, os, re, subprocess, sys, tempfile, threading
 
 from PIL import Image
 
@@ -15,6 +16,7 @@ from poe2.trade.rates import Rates
 LEFT = 0.55       # the list lies in this part of the screen, as a share of its height
 SAME_EDGE = 0.012  # the choices end at the same place on the right, give or take this share of the height
 LARGER = 1.5      # small letters are read better in a larger picture
+PATIENCE = 30     # seconds for one picture
 ALIKE = 0.84      # how much of a name has to be read right
 GEMS = {"skill": (17, 19), "spirit": (17, 19), "support": (1, 5)}  # poe2wiki: what drops from area level 78 on; the list does not say the level
 READ = r"""
@@ -27,21 +29,28 @@ $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=W
 $null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime]
 $task = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Get-Answer($asked, $kind) { $run = $task.MakeGenericMethod($kind).Invoke($null, @($asked)); $run.Wait(); $run.Result }
-$file = Get-Answer ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:POE2_PICTURE)) ([Windows.Storage.StorageFile])
-$stream = Get-Answer ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$decoder = Get-Answer ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$picture = Get-Answer ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US'))
 if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-if (-not $engine) { throw 'Windows has no language with text recognition installed' }
-$found = Get-Answer ($engine.RecognizeAsync($picture)) ([Windows.Media.Ocr.OcrResult])
-$lines = @(foreach ($line in $found.Lines) {
-  $words = @(foreach ($word in $line.Words) { $word })
-  $last = $words[-1].BoundingRect
-  ,@([double]$words[0].BoundingRect.Y, [double]($last.X + $last.Width), $line.Text)
-})
-$stream.Dispose()
-ConvertTo-Json -InputObject $lines -Compress -Depth 3
+if (-not $engine) { exit 1 }
+while ($asked = [Console]::In.ReadLine()) {
+  try {
+    $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($asked))
+    $file = Get-Answer ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $stream = Get-Answer ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $decoder = Get-Answer ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $picture = Get-Answer ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+    $found = Get-Answer ($engine.RecognizeAsync($picture)) ([Windows.Media.Ocr.OcrResult])
+    $lines = @(foreach ($line in $found.Lines) {
+      $words = @(foreach ($word in $line.Words) { $word })
+      $last = $words[-1].BoundingRect
+      ,@([double]$words[0].BoundingRect.Y, [double]($last.X + $last.Width), $line.Text)
+    })
+    $stream.Dispose()
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $lines -Compress -Depth 3))
+  } catch {
+    [Console]::Out.WriteLine('null')
+  }
+}
 """
 
 
@@ -51,22 +60,48 @@ def part_of(image):
     return image.crop((0, 0, round(high * LEFT), high)) if wide > high * 1.3 else image
 
 
+class Reader:
+    """The text recognition of Windows, started once and asked for one picture after another: starting it takes longer than reading."""
+
+    def __init__(self):
+        if os.name != "nt":
+            raise ValueError("pictures can be read on Windows only")
+        self.process = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(READ.encode("utf-16-le")).decode()],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def lines(self, image):
+        """[(top, right end, text)] of the lines in a picture."""
+        handle, path = tempfile.mkstemp(suffix=".png")
+        os.close(handle)
+        late = threading.Timer(PATIENCE, self.process.kill)
+        try:
+            image.resize((round(image.width * LARGER), round(image.height * LARGER)), Image.LANCZOS).save(path, compress_level=1)
+            late.start()
+            self.process.stdin.write(base64.b64encode(path.encode("utf-8")).decode() + "\n")
+            self.process.stdin.flush()
+            found = json.loads(self.process.stdout.readline() or "null")
+        except (OSError, ValueError):
+            found = None
+        finally:
+            late.cancel()
+            os.remove(path)
+        if found is None:
+            raise ValueError("Windows could not read the picture; is a language with text recognition installed?")
+        return [(top / LARGER, right / LARGER, text) for top, right, text in found]
+
+    def close(self):
+        self.process.kill()
+        self.process.wait()
+
+
 def read_lines(image):
-    """[(top, right end, text)] of the lines in a picture. Windows only."""
-    if os.name != "nt":
-        raise ValueError("pictures can be read on Windows only")
-    handle, path = tempfile.mkstemp(suffix=".png")
-    os.close(handle)
+    """[(top, right end, text)] of the lines in one picture. Windows only."""
+    reader = Reader()
     try:
-        image.resize((round(image.width * LARGER), round(image.height * LARGER)), Image.LANCZOS).save(path, compress_level=1)
-        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(READ.encode("utf-16-le")).decode()],
-                              env=dict(os.environ, POE2_PICTURE=path), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return reader.lines(image)
     finally:
-        os.remove(path)
-    if done.returncode:
-        raise ValueError("Windows could not read the picture; is a language with text recognition installed?")
-    return [(top / LARGER, right / LARGER, text) for top, right, text in json.loads(done.stdout.decode("utf-8") or "[]")]
+        reader.close()
 
 
 def letters(text):
@@ -124,18 +159,58 @@ def choices(lines, values, high):
     return found
 
 
+def answers(path, read):
+    """What the app is told about a picture, at once. read: gives the lines of an image. When the prices have to be downloaded first,
+    the list is told with the old ones and "more" before it is told again with the new."""
+    with Image.open(path) as whole:
+        image = part_of(whole.convert("RGB"))
+    rates = Rates()  # new for each picture: the prices may have been read again since the last
+    lines = read(image)
+
+    def told(values, **more):
+        rows = choices(lines, values, image.height)
+        return dict({"phase": "choices", "picture": path, "rows": rows, "rates": {"divine": values.get("divine"), "chaos": values.get("chaos")}}, **more)
+    old, fresh = rates.kept()
+    if not fresh and old:
+        early = told(old, more=True)
+        if early["rows"]:
+            yield early
+    yield told(rates.ninja())
+
+
+def serve():
+    """Answers each path on stdin, until that closes."""
+    for stream in (sys.stdin, sys.stdout):
+        stream.reconfigure(encoding="utf-8")
+    reader = None
+    for line in sys.stdin:
+        path = line.strip()
+        try:
+            if reader is None or reader.process.poll() is not None:
+                reader = Reader()
+            if not path:  # only to be ready before the first picture
+                continue
+            for said in answers(path, reader.lines):
+                print(PROGRESS + json.dumps(said), flush=True)
+        except Exception as error:  # this picture failed; the next one is still read
+            print(PROGRESS + json.dumps({"phase": "choices", "picture": path, "failed": str(error)}), flush=True)
+    if reader:
+        reader.close()
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    options.add_argument("picture")
+    options.add_argument("picture", nargs="?")
+    options.add_argument("--serve", action="store_true")
     args = options.parse_args()
+    if args.serve:
+        return serve()
+    if not args.picture:
+        options.error("a picture is needed")
 
     def run():
-        with Image.open(args.picture) as whole:
-            image = part_of(whole.convert("RGB"))
-        rates = Rates()
-        values = rates.ninja()
-        rows = choices(read_lines(image), values, image.height)
-        print(PROGRESS + json.dumps({"phase": "choices", "rows": rows, "rates": {"divine": values.get("divine"), "chaos": values.get("chaos")}}), flush=True)
+        for said in answers(args.picture, read_lines):
+            print(PROGRESS + json.dumps(said), flush=True)
         return ""
     cli.run(run)
 

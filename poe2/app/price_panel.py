@@ -492,7 +492,7 @@ class ChoicesPanel(OverGame):
         super().__init__("Remnant choices")
         self.setFixedWidth(NARROW)
         self.orbs = orbs or (lambda text, size: html.escape(text))
-        self.rows, self.rates = [], {}
+        self.rows, self.rates, self.loading = [], {}, False  # loading: newer prices are still to come
         self.sorted = bool(stash_jobs.options().get("choices_by_price"))
         self.table = self.boxed()
         self.table.setToolTip("Prices of poe.ninja, for the whole stack. Click a heading to sort.\n"
@@ -504,9 +504,15 @@ class ChoicesPanel(OverGame):
         screen = QGuiApplication.primaryScreen().geometry()
         return screen.topLeft() + QPoint(round(screen.height() * 0.55), 40)
 
-    def show_choices(self, rows, rates):
-        """rows: what poe2.items.remnants.choices() gives."""
-        self.rows, self.rates = rows, rates
+    def show_reading(self):
+        """Before anything is known."""
+        self.rows, self.loading = [], True
+        self.table.setText("<span style='color:%s'>loading\u2026</span>" % DIM)
+        self.open()
+
+    def show_choices(self, rows, rates, loading=False):
+        """rows: what poe2.items.remnants.choices() gives. loading: their prices are being read again."""
+        self.rows, self.rates, self.loading = rows, rates, loading
         self.fill()
         self.open()
 
@@ -518,9 +524,9 @@ class ChoicesPanel(OverGame):
 
     def price(self, row):
         if row["low"] is None:
-            return "<span style='color:%s'>no price</span>" % DIM
+            return "<span style='color:%s'>%s</span>" % (DIM, "loading\u2026" if self.loading else "no price")
         said = "%.2f ex" % row["low"] if row["high"] < 0.1 else money(row["low"], self.rates, True) if row["low"] == row["high"] else between(row["low"], row["high"], row["low"], self.rates)
-        return self.orbs(said, 15) + (" each" if row["count"] is None else "")
+        return self.orbs(said, 15) + (" each" if row["count"] is None else "") + (" <span style='color:%s'>\u2026</span>" % DIM if self.loading else "")
 
     def fill(self):
         numbered = list(enumerate(self.rows, 1))

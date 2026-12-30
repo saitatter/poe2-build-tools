@@ -114,8 +114,9 @@ def price_command(path, chosen, details=None, new=False):
             + (["--details", details] if details else []) + (["--new"] if new else []))
 
 
-def remnants_command(picture):
-    return ["poe2.items.remnants", picture]
+def remnants_command():
+    """It stays and reads each picture whose path it is told."""
+    return ["poe2.items.remnants", "--serve"]
 
 
 def estimates_command():
@@ -129,10 +130,12 @@ def import_command():
 class Job:
     """One program. events(): what it has reported since the last call; over: it has ended."""
 
-    def __init__(self, kind, command):
+    def __init__(self, kind, command, listens=False):
+        """listens: it can be told lines with tell()."""
         self.kind, self.over, self.failed, self.text = kind, False, False, ""
         self.waiting = queue.Queue()
-        self.process = subprocess.Popen(program.command(*command, live=True), cwd=config.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen(program.command(*command, live=True), cwd=config.ROOT,
+                                        stdin=subprocess.PIPE if listens else subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -146,6 +149,11 @@ class Job:
         self.process.wait()
         self.text = "".join(said).strip()
         self.waiting.put(None)
+
+    def tell(self, line):
+        with contextlib.suppress(OSError):  # it ended: events() says so
+            self.process.stdin.write(line + "\n")
+            self.process.stdin.flush()
 
     def events(self):
         found = []
