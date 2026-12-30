@@ -12,5 +12,7 @@ the network are not needed.
 | `test_waystone` | `tests/waystone.rs` | nothing |
 | `test_expedition` | `tests/expedition.rs` | everything that reads or draws a picture: icons, walls, the counter, following the map |
 | `test_program` | `tests/version.rs`, `tests/config.rs` | asking GitHub, the programs and the MCP server |
-| `test_tools`, `test_stash_scan` | `tests/items.rs` | everything but reading items |
-| `test_market`, `test_worth`, `test_stash`, `test_upgrades`, `test_convert`, `test_app`, `test_engine`, `test_pob_mcp` | | everything |
+| `test_market` | `tests/site.rs`, `tests/market.rs`, `tests/remnants.rs` | reading the picture of a remnant, the pictures of its choices |
+| `test_worth` | `tests/worth.rs` | nothing |
+| `test_tools`, `test_stash_scan` | `tests/items.rs`, `tests/market.rs`, `tests/history.rs` | everything but reading items, similar items, prices learned before and the rules from the sales |
+| `test_stash`, `test_upgrades`, `test_convert`, `test_app`, `test_engine`, `test_pob_mcp` | | everything |

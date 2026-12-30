@@ -1,0 +1,52 @@
+//! The official trade site and poe.ninja: what may be asked, what things cost, and what is learned from it. Searching never buys or messages anyone.
+pub mod history;
+mod kinds;
+mod listings;
+mod market;
+mod rates;
+pub mod rolls;
+pub mod rules;
+pub mod sales;
+pub mod search_item;
+mod site;
+pub mod worth;
+
+pub use kinds::{KINDS, Kind};
+pub use listings::{clean, item_link, link, modifiers, mods, quality, query_link};
+pub use market::{Listed, Market, Offer, Price, asking, base_query, by_text, category, searched, unused, uses_left};
+pub use rates::Stack;
+pub use site::{Clock, Limits, Reply, Site, State, TRADE, Web, Wire, World};
+
+use crate::store;
+use std::fmt;
+
+#[derive(Debug, Clone)]
+pub enum Error {
+    /// The site did not give an answer that can be used.
+    Site(String),
+    /// Nothing may be sent for so many more seconds.
+    Limited {
+        said: String,
+        wait: f64,
+    },
+    /// What was asked for cannot be.
+    Wrong(String),
+    Store(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let (Error::Site(said) | Error::Limited { said, .. } | Error::Wrong(said) | Error::Store(said)) = self;
+        f.write_str(said)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<store::Error> for Error {
+    fn from(error: store::Error) -> Self {
+        Error::Store(error.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
