@@ -321,6 +321,12 @@ with tempfile.TemporaryDirectory() as folder:
         panel.hide()
         check("a closed panel does not look at the mouse", not panel.eyes.isActive())
     overlay.front, asked = lambda: (9, True), []
+    panel.show_item("Item Class: Stackable Currency\nRarity: Currency\nRegal Orb\n--------\nStack Size: 11/20\n--------\nUpgrades a Magic item to a Rare item", [])
+    panel.show_price({"worth": 11.0, "price": None}, {})
+    check("an orb has only its price: no choices, and the item over the whole width", panel.choice.isHidden() and panel.go.isHidden() and panel.plate.width() == panel.width() - 24
+          and "11 \u00d7 " in panel.value.text())
+    page.work.show_over(result)
+    panel.hide()
     page.work.price_one = lambda item, chosen=None, fresh=True: asked.append(item["text"])
     page.work.price_copied(RING.replace("Dire", "Other"))
     del page.work.price_one

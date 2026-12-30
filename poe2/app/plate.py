@@ -106,7 +106,7 @@ class Plate(QWidget):
         super().__init__()
         self.marked, self.clicked = set(), None  # numbers of lines in "placed" that are lit up; clicked(number) when a line is clicked
         self.names, self.parts, self.rarity, self.scale, self.placed, self.head, self.rules = [], [], "", 1.0, [], 0, []
-        self.runic, self.sign = False, ""
+        self.runic, self.sign, self.aside = False, "", 0
 
     def text(self):
         return "\n".join(self.names + [" ".join(filter(None, (side, plain(line), plain(tier)))) for part in self.parts for side, line, tier, _ in part])
@@ -127,17 +127,20 @@ class Plate(QWidget):
         font.setPixelSize(max(7, round(size * self.scale)))
         return font
 
-    def show_item(self, item, rows, look, scale, widest):
-        """Lays the item out; the widget then has the size it needs, at most this wide."""
+    def show_item(self, item, rows, look, scale, widest, aside=None):
+        """Lays the item out; the widget then has the size it needs, at most this wide. aside: it is exactly this wide, with so much
+        room kept free beside the lines, on both sides so that they stay in the middle."""
+        self.aside = aside or 0
         self.scale, (self.rarity, self.runic, self.sign) = scale, look
         self.names, self.parts = item["title"].split(", "), sections(item, rows)
         name, body, small = (QFontMetricsF(self.letters(size)) for size in (19, 16, 11))
         fit = lambda metrics, pieces: metrics.horizontalAdvance(whole(plain(pieces)))
         lines = [row for part in self.parts for row in part]
-        edge = max([fit(small, [(side, "", False)]) for side, *_ in lines] + [fit(small, tier) for _, _, tier, _ in lines] + [0]) + 12 * scale
+        edge = max([fit(small, [(side, "", False)]) for side, *_ in lines] + [fit(small, tier) for _, _, tier, _ in lines] + [0]) + 12 * scale + self.aside
         inside = widest - 2 * edge
         wide = max([min(inside, fit(body, line)) for _, line, _, _ in lines] + [0]) + 2 * edge
         wide = min(widest, max(wide, max(name.horizontalAdvance(whole(n)) for n in self.names) + 110 * scale, 330 * scale))
+        wide = wide if aside is None else widest
         double = len(self.names) > 1 or self.rarity in ("Rare", "Unique", "Foil")  # as high as the pictures of these
         self.head, self.placed, self.rules = round((54 if double else 34) * scale), [], []
         y = self.head + 8 * scale
@@ -199,7 +202,7 @@ class Plate(QWidget):
             pen.setPen(QColor("#b4b4b4"))
             row = QRectF(6 * s, y, wide - 12 * s, high)
             pen.drawText(row, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), whole(side))
-            self.write(pen, small, tier, y, high, right=wide - 6 * s)
+            self.write(pen, small, tier, y, high, right=wide - 6 * s - self.aside)
         pen.end()
 
     def write(self, pen, font, line, y, high, right=None):

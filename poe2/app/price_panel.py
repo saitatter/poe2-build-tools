@@ -19,7 +19,7 @@ from poe2.items import affixes, stash_jobs
 from poe2.items.items import parse
 from poe2.items.stash_tab import age, money
 
-WIDE, FIELD = 520, 62  # of the panel, and of the fields beside the item
+WIDE, NARROW, FIELD = 560, 440, 62  # of the panel, also without fields, and of the fields on the item
 LOOK = 50  # milliseconds between two looks at the mouse, while the panel is open
 NIGHT, BOX, LINE, BRONZE, WORDS, DIM = "#0b0a09", "#14120f", "#3b3226", "#8d7446", "#e6dcc6", "#938a7a"
 STYLE = """
@@ -212,23 +212,19 @@ class PricePanel(QFrame):
         head.addWidget(self.title, 1)
         head.addWidget(Drawn("", "Closes this panel. A click beside it does the same.", self.hide, "withdrawn"))
         outer.addLayout(head)
-        across = QHBoxLayout()
-        across.setSpacing(6)
         self.plate = Plate()
         self.plate.clicked = self.toggle
-        across.addWidget(self.plate, 0, Qt.AlignmentFlag.AlignTop)
-        self.fields = QWidget()
-        self.fields.setFixedWidth(FIELD)
-        across.addWidget(self.fields)
-        outer.addLayout(across)
-        modes = QHBoxLayout()
+        outer.addWidget(self.plate)
+        self.choice = QWidget()
+        modes = QHBoxLayout(self.choice)
+        modes.setContentsMargins(0, 0, 0, 0)
         modes.addStretch(1)
         self.modes = {}
         for name, share, help in MODES:
             self.modes[share] = made = Drawn(name, help, lambda share=share: self.lower(share), choice=True)
             modes.addWidget(made)
         modes.addStretch(1)
-        outer.addLayout(modes)
+        outer.addWidget(self.choice)
         self.value, self.listings = QLabel(), QLabel()
         for made in (self.value, self.listings):
             made.setTextFormat(Qt.TextFormat.RichText)
@@ -242,7 +238,8 @@ class PricePanel(QFrame):
         foot.addStretch(1)
         self.copy = Drawn("Copy price", "Copies the price to ask as a note, to paste in the game.", lambda: QApplication.clipboard().setText(self.note), "copy")
         foot.addWidget(self.copy)
-        foot.addWidget(Drawn("Open on trade site", "Shows this search in your browser.", lambda: self.run(self.page), "web"))
+        self.site = Drawn("Open on trade site", "Shows this search in your browser.", lambda: self.run(self.page), "web")
+        foot.addWidget(self.site)
         foot.addStretch(1)
         outer.addLayout(foot)
 
@@ -267,8 +264,14 @@ class PricePanel(QFrame):
         rows = affixes.rows(text)
         self.item_text = text
         self.plate.marked = set()
-        self.plate.show_item(item, rows, affixes.look(item, rows), 1.0, WIDE - FIELD - 30)
-        for old in self.fields.findChildren(QLineEdit):
+        numbered, orb = any(value is not None for _, value, _ in choices), item["rarity"] == "Currency"
+        wide = WIDE if numbered else NARROW
+        self.setFixedWidth(wide)
+        self.plate.show_item(item, rows, affixes.look(item, rows), 1.0, wide - 24, FIELD + 4 if numbered else 0)
+        self.choice.setVisible(numbered)
+        for made in (self.go, self.site):  # an orb is sold on the currency exchange, not by a search
+            made.setVisible(not orb)
+        for old in self.plate.findChildren(QLineEdit):
             old.hide()
             old.deleteLater()
         lines = self.plate.lines()
@@ -280,8 +283,8 @@ class PricePanel(QFrame):
                 continue
             least = None
             if value is not None:
-                least = QLineEdit(self.fields)
-                least.setGeometry(0, round(lines[number][1]) - 1, FIELD, 22)
+                least = QLineEdit(self.plate)
+                least.setGeometry(wide - 24 - FIELD, round(lines[number][1]) - 1, FIELD, 22)
                 least.setPlaceholderText("min")
                 least.show()
             rolled = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", mod)][:2]
@@ -289,7 +292,6 @@ class PricePanel(QFrame):
             self.rows.append((mod, number, least, sign * sum(rolled) / len(rolled) if rolled else None))
             if ticked and item["rarity"] != "Unique":  # a unique is first searched by its name alone
                 self.plate.marked.add(number)
-        self.fields.setFixedHeight(self.plate.height())
         self.lower(0.8)
         self.listings.clear()
         self.listings.hide()
@@ -346,6 +348,8 @@ class PricePanel(QFrame):
         self.note = stash_jobs.price_note(worth, rates)
         self.copy.show_rich("Copy " + self.orbs("%d %s" % self.asked(worth, rates), 16))
         parts, matches = [], price.get("matches")
+        if self.stack > 1:
+            parts.append("%d \u00d7 %s" % (self.stack, self.orbs(money(worth / self.stack, rates, True), 14)))
         if price.get("low"):
             parts.append(self.orbs(between(price["low"], price.get("high"), worth, rates), 14))
         if matches:
@@ -360,7 +364,7 @@ class PricePanel(QFrame):
             "Compared by: " + price["how"] if price.get("how") else "", "Searched " + age(time.time() - price["at"]) if price.get("at") else "",
             "The colour of the listings says how sure the price is: green from 20 on, red under 4." if matches else "",
             "The score is what its modifiers were worth so far, 0 to 100." if entry.get("grade") else "",
-            "" if offers else "Press Search for the listings."])))
+            "" if offers or self.go.isHidden() else "Press Search for the listings."])))
 
     @staticmethod
     def asked(worth, rates):

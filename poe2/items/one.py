@@ -12,7 +12,7 @@ from poe2.items.items import bare, parse
 from poe2.trade import rolls, worth as learned
 from poe2.trade.history import History
 from poe2.trade.listings import query_link
-from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited, asking
+from poe2.trade.market import SEARCHED, Market, MarketError, RateLimited, base_query
 
 SHARE = 0.8  # a similar item may roll this much lower
 
@@ -39,13 +39,8 @@ def query(market, item, chosen=None):
         for stat, rolled in market.filters(dict(item, mods=[mod]))[0]:
             bound = {} if value is None else {"min": value} if (rolled or 0) >= 0 else {"max": value}
             filters.append({"id": stat, "value": bound})
-    found = {"status": {"option": "securable"}, "stats": [{"type": "and", "filters": filters}]}
-    if item["rarity"] == "Unique":
-        found.update(name=item["name"], type=item["base"])
-    elif item["class"] in CATEGORIES:
-        found["filters"] = {"type_filters": {"filters": {"category": {"option": CATEGORIES[item["class"]]}, "rarity": {"option": "nonunique"}}}}
-    else:
-        found["type"] = item["base"]
+    found = base_query(item) or {"status": {"option": "securable"}, "type": item["base"]}
+    found["stats"] = [{"type": "and", "filters": filters}]
     return found, "%d chosen modifiers" % len(filters)
 
 
@@ -57,14 +52,7 @@ def link(market, item, chosen=None):
 def search(market, item, chosen):
     """What the cheapest listings with the chosen modifiers ask."""
     wanted, how = query(market, item, chosen)
-    result = market.search(wanted)
-    offers = []
-    values = market.prices(result, offers, item)
-    if not values:
-        return {"matches": 0, "how": how, "at": time.time()}
-    total = result.get("total", len(values))
-    return {"matches": total, "how": how, "offers": offers, "low": values[min(1, len(values) - 1)],
-            "typical": asking(values, total), "at": time.time()}
+    return dict(market.summed(market.search(wanted), how, item), at=time.time())
 
 
 def price(market, text, min_sell, chosen=None, fresh=True):
@@ -75,7 +63,7 @@ def price(market, text, min_sell, chosen=None, fresh=True):
             market.forget(market.gear_key(item))
         verdict, why, value = triage.judge(market, item, None, min_sell, True)
         # asked for by hand: a price also for what a whole tab would not be searched for
-        if item.get("price") is None and value is None and item["class"] in CATEGORIES and not item["unidentified"]:
+        if item.get("price") is None and value is None and item["class"] in SEARCHED and not item["unidentified"]:
             item["price"] = market.gear(item)
             value = item["worth"] = (item["price"] or {}).get("typical")
         history = History(market)

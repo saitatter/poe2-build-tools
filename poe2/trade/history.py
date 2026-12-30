@@ -30,6 +30,11 @@ def shape(mods):
     return sorted(found)
 
 
+def sound(row):
+    """Whether the price can be used. Until 2026-12-29 the price of few listings was the middle of those read, far too much."""
+    return "by" in row or row["price"].get("matches") is None or row["price"]["matches"] >= 20
+
+
 def alike(one, other):
     return [t for t, _ in one] == [t for t, _ in other] and all(abs(a - b) <= CLOSE * max(abs(a), abs(b), 1) for (_, a), (_, b) in zip(one, other))
 
@@ -37,7 +42,7 @@ def alike(one, other):
 class History:
     def __init__(self, market, now=None):
         self.market, self.now = market, now or time.time()
-        self.rows = sorted(store.entries(FILE, market.league + "|").values(), key=lambda r: r["time"])
+        self.rows = sorted(filter(sound, store.entries(FILE, market.league + "|").values()), key=lambda r: r["time"])
         self.sold = [r for r in sales.rows_of(market.league).values() if r["state"] == "sold" and self.now - r["ended"] < SOLD_FOR]
         self.added = []
 
@@ -45,7 +50,7 @@ class History:
         """price: what a search or poe.ninja answered for this item; predictions are not learned from."""
         if item["rarity"] not in ("Rare", "Magic") or not price or price.get("history") or price.get("typical") is None:
             return
-        row = {"id": sales.identity(item), "class": item["class"], "shape": shape(item["mods"]), "time": self.now,
+        row = {"id": sales.identity(item), "class": item["class"], "shape": shape(item["mods"]), "time": self.now, "by": "cheap quarter",
                "price": {k: price.get(k) for k in ("typical", "low", "matches", "how")}}
         self.added.append(row)
 

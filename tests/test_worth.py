@@ -7,7 +7,8 @@ from poe2.trade import combos, history, worth
 
 kept_data = tempfile.TemporaryDirectory()
 history.FILE, combos.PRICES, worth.LISTINGS, worth.MODEL = (os.path.join(kept_data.name, name) for name in ("history", "combos", "listings", "model"))
-worth.look_back = lambda market: None
+backs = []
+worth.look_back = backs.append
 failures = []
 
 
@@ -62,6 +63,8 @@ filled(count=200)
 check("it is not learned again on the same day", store.load(worth.MODEL)["Test"]["time"] == before and worth.model(Market()).marks == made.marks)
 worth.model(Market(), time.time() + 2 * 86400)
 check("but it is when there is more to learn from", store.load(worth.MODEL)["Test"]["time"] > before)
+
+check("the listings from before are taken over once, before the first model", len(backs) == 1)
 
 # noise teaches nothing, and the listings of an item's own search do not help it in the test
 noise = [("Rings", "searched", {"m%d" % chance.randrange(9): 1.0, "n%d" % chance.randrange(9): 1.0}, chance.uniform(0, 8), str(n)) for n in range(150)]

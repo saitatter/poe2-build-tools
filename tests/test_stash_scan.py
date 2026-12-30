@@ -490,6 +490,12 @@ class Found(Stored):
 
 one = lambda value, matches=2966, **more: dict({"typical": value, "low": value, "matches": matches, "how": "x"}, **more)
 plain = band("Plain", 10)
+bare_base = dict(plain, rarity="Normal", mods=[], note="", ilvl=60, text="Rarity: Normal\nUtility Belt", **{"class": "Belts"})
+check("a plain base is not left to look at by hand, one with an enchantment is", triage.judge(Found(None), bare_base, None, 2.0, True)[0] != "CHECK"
+      and triage.judge(Found(None), dict(bare_base, text="Allocates Warding Potions (enchant)", **{"class": "Amulets"}), None, 2.0, True)[0] == "CHECK")
+check("tablets of a tab are priced, flasks only when asked for", triage.worth_pricing(dict(plain, **{"class": "Tablet"})) and not triage.worth_pricing(dict(plain, **{"class": "Life Flasks"})))
+check("prices of few listings from before the cheap quarter are not used again", [history.sound(row) for row in (
+    {"price": {"matches": 12}}, {"price": {"matches": 12}, "by": "x"}, {"price": {"matches": 200}}, {"price": {"matches": None}})] == [False, True, True, True])
 says = lambda price, note="": triage.judge(Found(price), dict(plain, note=note, ilvl=60), None, 2.0, True)[0]
 check("a cheap item is destroyed on its own price", says(one(1.0)) == "DISENCHANT")
 borrowed = triage.judge(Found(None), dict(plain, note="", ilvl=60), None, 2.0, True, one(1.0, history="same"))

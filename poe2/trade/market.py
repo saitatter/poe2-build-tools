@@ -47,6 +47,27 @@ def asking(values, total):
     return values[min(len(values) // 2, max(1, total // 4), len(values) - 1)]
 
 
+# priced by their base and modifiers like gear, but nothing to craft on or to wear a set of
+MORE = {"Tablet": "map.tablet", "Tablets": "map.tablet", "Waystones": "map.waystone", "Charms": "flask.charm", "Life Flasks": "flask.life", "Mana Flasks": "flask.mana",
+        "Relics": "sanctum.relic"}
+SEARCHED = dict(CATEGORIES, **MORE)
+BASE = re.compile(r"[\w']+ (?:Tablet|Charm|Life Flask|Mana Flask|Relic)\b|Waystone \(Tier \d+\)")  # in the name of a magic one
+
+
+def base_query(item):
+    """The search for items of this kind, without modifiers; None for what the trade site has no kind for."""
+    query = {"status": {"option": "securable"}, "stats": [{"type": "and", "filters": []}]}
+    if item["rarity"] == "Unique":
+        return dict(query, name=item["name"], type=item["base"])
+    if item["class"] not in SEARCHED:
+        return None
+    query["filters"] = {"type_filters": {"filters": {"category": {"option": SEARCHED[item["class"]]}, "rarity": {"option": "nonunique"}}}}
+    if item["class"] in MORE:  # a Breach Tablet is not compared with an Abyss Tablet
+        base = BASE.search(item["base"])
+        query["type"] = base.group(0) if base else item["base"]
+    return query
+
+
 class Market(Rates):
     def __init__(self, league=config.LEAGUE):
         super().__init__(league)
@@ -162,19 +183,18 @@ class Market(Rates):
         return price
 
     def _estimate(self, item):
-        query = {"status": {"option": "securable"}, "stats": [{"type": "and", "filters": []}]}
+        query = base_query(item)
+        if query is None:
+            return None
         if item["rarity"] == "Unique":
-            query.update(name=item["name"], type=item["base"])
             attempts = [(query, "same unique, any rolls")]
         else:
-            if item["class"] not in CATEGORIES:
-                return None
-            query["filters"] = {"type_filters": {"filters": {
-                "category": {"option": CATEGORIES[item["class"]]}, "rarity": {"option": "nonunique"}}}}
             from poe2.trade import rolls
             steps, unknown = rolls.similar(self, item)
             if not steps[0][1][0]["filters"]:
-                return None
+                if item["class"] not in MORE:
+                    return None
+                steps = [("the same base, any modifiers", steps[0][1])]
             # with many mods an exact match is rare, so start with the next step: fewer searches against the limit
             if len(steps[0][1][0]["filters"]) >= 5 and len(steps) > 1:
                 steps = steps[1:]
@@ -185,6 +205,10 @@ class Market(Rates):
             result = self.search(query)
             if result.get("total", 0) >= 4 or (query, how) == attempts[-1]:
                 break
+        return self.summed(result, how, item)
+
+    def summed(self, result, how, item):
+        """What the cheapest listings of a search ask: {"matches", "how"} and, if there are any, "offers", "low", "typical", "high"."""
         offers = []
         values = self.prices(result, offers, item)
         if not values:

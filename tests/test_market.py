@@ -200,5 +200,19 @@ one, other = Market(), Market()
 one.remember("a", lambda: {"typical": 5.0})
 other.remember("b", lambda: {"typical": 6.0})
 check("two programs keep the prices of each other", all(Market().remembers(name) for name in "ab"))
+# what is no gear
+from poe2.items.items import parse
+tablet = parse("Item Class: Tablet\nRarity: Magic\nTeeming Breach Tablet of the Form\n--------\nItem Level: 80\n--------\n18% increased Quantity of Items found in Map")
+asked = market.base_query(tablet)
+check("a tablet is compared with tablets of its own kind", asked["type"] == "Breach Tablet" and asked["filters"]["type_filters"]["filters"]["category"]["option"] == "map.tablet")
+names = {"Waystones": "Waystone (Tier 15)", "Charms": "Vibrant Antidote Charm of the Sylvan", "Life Flasks": "Seething Ultimate Life Flask of the Sky"}
+check("so are waystones, charms and flasks", [market.base_query(dict(tablet, base=base, **{"class": kind}))["type"] for kind, base in names.items()]
+      == ["Waystone (Tier 15)", "Antidote Charm", "Ultimate Life Flask"])
+check("gear is compared over all bases, and what has no kind is not searched", "type" not in market.base_query(dict(tablet, **{"class": "Rings"})) and market.base_query(dict(tablet, **{"class": "Omens"})) is None)
+other = Market()
+other.search, other.prices, other.filters = lambda query: asked.update(sent=query) or {"total": 50}, lambda result, offers=None, item=None: [3.0, 4.0, 5.0], lambda item: ([], item["mods"])
+check("without a modifier that can be searched the base alone gives a price", other._estimate(tablet)["typical"] == 4.0 and "same base" in other._estimate(tablet)["how"]
+      and other._estimate(dict(tablet, **{"class": "Rings"})) is None)
+
 print("%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

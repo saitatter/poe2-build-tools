@@ -75,7 +75,7 @@ def examples(league, now=None):
     def add(item_class, source, shape, price, of=None):
         found.append((item_class, source, rolls_of(shape), math.log2(max(FLOOR, price)), of))
     for row in store.entries(history.FILE, league + "|").values():
-        if row["time"] > since:
+        if row["time"] > since and history.sound(row):
             add(row["class"], "searched", row["shape"], row["price"]["typical"], row["id"])
     recent = sorted((r for r in store.entries(LISTINGS, league + "|").values() if r["time"] > since), key=lambda r: r["time"])
     for row in recent[-MOST:]:
@@ -224,18 +224,22 @@ def model(market, now=None):
     """The model of the league of this market: the kept one, or a new one when there is much more to learn from. None without enough prices or numpy."""
     now, league = now or time.time(), market.league
     kept = store.load(MODEL).get(league) or {}
-    if not kept and not store.entries(LISTINGS, league + "|"):
+    if not kept.get("back"):  # once: the listings from before, and nothing that was learned without them
         look_back(market)
+        kept = {}
     size = len(store.entries(history.FILE, league + "|")) + len(store.entries(LISTINGS, league + "|"))
-    if kept and (now - kept["time"] < AGAIN or size < kept["size"] * GROWN and now - kept["time"] < SEEN_FOR):
+    if "weights" in kept and (now - kept["time"] < AGAIN or size < kept["size"] * GROWN and now - kept["time"] < SEEN_FOR):
         return Model(kept["weights"], kept["tops"], kept["pairs"], kept["test"], kept["marks"])
     try:
         made = learn(league, now)
     except ImportError:
         return None
+    keep = {"back": True, "time": now, "size": size}
     if made:
+        keep.update(weights=made.weights, tops=made.tops, pairs=made.pairs, test=made.test, marks=made.marks)
+    if made or not kept:
         with store.transaction(MODEL):
-            store.save(MODEL, dict(store.load(MODEL), **{league: {"time": now, "size": size, "weights": made.weights, "tops": made.tops, "pairs": made.pairs, "test": made.test, "marks": made.marks}}))
+            store.save(MODEL, dict(store.load(MODEL), **{league: keep}))
     return made
 
 

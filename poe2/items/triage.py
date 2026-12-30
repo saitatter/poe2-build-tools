@@ -14,7 +14,7 @@ from poe2.crafting import sell_plan
 from poe2.trade import combos, price_item, rolls, sales, worth as learned
 from poe2.trade.history import CHEAP, History
 from poe2.trade.uses import Uses
-from poe2.trade.market import CATEGORIES, Market, MarketError, RateLimited
+from poe2.trade.market import CATEGORIES, MORE, Market, MarketError, RateLimited
 from poe2.core.measure import text_file
 from poe2.core.pob_engine import installed
 from poe2.core.pob_worker import Worker
@@ -124,6 +124,8 @@ def worth_pricing(item):
     # a jewel is worth what its modifiers are: one is enough, and the item level says nothing
     if item["rarity"] == "Unique":  # searched by name: also flasks, charms and what else has no category
         return True
+    if item["class"] in ("Tablet", "Tablets", "Charms"):  # flasks, waystones and relics only when asked for by hand: most are worth nothing
+        return bool(item["mods"]) and item["rarity"] in ("Magic", "Rare")
     return item["class"] in CATEGORIES and (item["rarity"] == "Rare" or item["rarity"] == "Magic" and (
         bool(item["mods"]) if item["class"] == "Jewels" else len(item["mods"]) >= 2 and item["ilvl"] >= MIN_BASE_ILVL))
 
@@ -164,7 +166,7 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
     if item["unidentified"]:
         return "CHECK", "unidentified: identify it first", None
 
-    stack = market.stackable(item) if price_it is not False and item["class"] not in CATEGORIES and item["rarity"] != "Unique" else None
+    stack = market.stackable(item) if price_it is not False and item["class"] not in CATEGORIES and item["class"] not in MORE and item["rarity"] != "Unique" else None
     if stack:
         text = "%s%s" % (amount(market, stack["total"]),
                          " (%d x %s)" % (item["stack"], amount(market, stack["each"])) if item["stack"] > 1 else "")
@@ -212,6 +214,8 @@ def judge(market, item, upgrade, min_sell, price_it, known=None):
         return "KEEP", "; ".join(["worth little if it is like that other item; search it before destroying it"] + notes), price["typical"]
     if destroy:
         return destroy[0], "; ".join([destroy[1]] + notes), None
+    if price is None and item["rarity"] == "Normal" and item["class"] in dict(CATEGORIES, **MORE) and "(enchant)" not in item["text"]:
+        return "KEEP", "; ".join(["a plain base without modifiers: worth no more than its base"] + notes), None
     if price is None:  # nothing is known about it: not the same as worth little
         return "CHECK", "; ".join(notes) or "no price or rule for %s: look at it yourself" % (item["class"] or "this item"), None
     return "KEEP", "; ".join(notes), None
