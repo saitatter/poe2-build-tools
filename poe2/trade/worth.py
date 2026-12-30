@@ -16,6 +16,7 @@ from poe2.trade import history, rules
 LISTINGS = os.path.join(config.ROOT, "data", "learned_listings")
 MODEL = os.path.join(config.ROOT, "data", "worth_model")
 KEPT, MOST = 20000, 4000     # listings on disk; the newest of them that are learned from
+NEAR, MOST_WHOLE = 2.0, 5000  # a listing this many times above or below the price is not kept whole; how many are
 SEEN_FOR = 30 * 86400        # older prices are of another economy
 FOLDS, LEAST = 5, 60         # parts of the test, and searched items without which there is no model
 ROUNDS = 40
@@ -55,6 +56,21 @@ def note(market, item_class, entries, of=None, when=None):
     if rows:
         with contextlib.suppress(OSError):  # a price is worth more than what is learned from it
             store.put(LISTINGS, rows, keep=KEPT)
+
+
+def whole_file():
+    return os.path.join(os.path.dirname(LISTINGS), "market_items")
+
+
+def keep_whole(market, item_class, listings, typical):
+    """The listings that a price rests on, whole, to learn rules and weights from later. listings: [(entry, its value in exalted)].
+    Those far from the price say little about what such an item brings."""
+    rows = {"%s|%s" % (market.league, entry["id"]): {"class": item_class, "item": entry["item"], "listing": entry.get("listing"), "worth": value,
+                                                      "typical": typical, "time": time.time()}
+            for entry, value in listings if entry.get("id") and entry.get("item") and typical and typical / NEAR <= value <= typical * NEAR}
+    if rows:
+        with contextlib.suppress(OSError):
+            store.put(whole_file(), rows, keep=MOST_WHOLE)
 
 
 def look_back(market):

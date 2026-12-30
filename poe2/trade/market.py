@@ -133,9 +133,10 @@ class Market(Rates):
         url = "%s/search/poe2/%s" % (TRADE, urllib.parse.quote(self.league))
         return self.get(url, {"query": query, "sort": {"price": "asc"}}, policy="search")
 
-    def prices(self, result, offers=None, item=None):
+    def prices(self, result, offers=None, item=None, listings=None):
         """What the first listings ask, in exalted. offers: a list that gets one line about each of them, the cheapest first.
-        item: what the search was for; the listings are then kept to learn what modifiers are worth."""
+        item: what the search was for; the listings are then kept to learn what modifiers are worth.
+        listings: a list that gets (entry, its value in exalted) of each."""
         ids = result["result"][:10]
         if not ids:
             return []
@@ -146,6 +147,8 @@ class Market(Rates):
             rate = price and self.rate(price.get("currency", ""))
             if rate:
                 values.append(price["amount"] * rate)
+                if listings is not None:
+                    listings.append((entry, price["amount"] * rate))
                 if offers is not None:
                     listing = entry["listing"]
                     offers.append({"worth": price["amount"] * rate, "amount": price["amount"], "currency": price["currency"], "ilvl": (entry.get("item") or {}).get("ilvl"),
@@ -229,12 +232,15 @@ class Market(Rates):
 
     def summed(self, result, how, item):
         """What the cheapest listings of a search ask: {"matches", "how"} and, if there are any, "offers", "low", "typical", "high"."""
-        offers = []
-        values = self.prices(result, offers, item)
+        offers, listings = [], []
+        values = self.prices(result, offers, item, listings)
         if not values:
             return {"matches": 0, "how": how}
         total, part = result.get("total", len(values)), uses_left(item)
         if part is not None and part < 1:
             values, how = [value * part for value in values], "%s; unused ones, of which it has %.0f%% of the uses left" % (how, part * 100)
-        return {"matches": total, "how": how, "offers": offers,
-                "low": values[min(1, len(values) - 1)], "typical": asking(values, total), "high": values[-1]}
+        typical = asking(values, total)
+        if item and item["rarity"] != "Unique":
+            from poe2.trade import worth
+            worth.keep_whole(self, item["class"], listings, typical)
+        return {"matches": total, "how": how, "offers": offers, "low": values[min(1, len(values) - 1)], "typical": typical, "high": values[-1]}

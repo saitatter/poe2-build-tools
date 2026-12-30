@@ -11,6 +11,7 @@ from poe2.core.pob_engine import INSTALL
 from poe2.items import affixes, stash_icons, stash_jobs, stash_tab, triage
 from poe2.items.items import bare, parse
 from poe2.trade.kinds import KINDS
+from poe2.trade import sales
 from poe2.trade.listings import mods, quality
 from poe2.trade.market import TRADE, Market, MarketError, RateLimited
 
@@ -185,7 +186,9 @@ def save(market, open_path, entries, known, get=stash_icons.download, say=lambda
         if picture:
             pictures.setdefault(name, {})["%d,%d" % (stash.get("y", 0), stash.get("x", 0))] = os.path.relpath(picture, folder).replace(os.sep, "/")
     os.makedirs(folder, exist_ok=True)
-    affixes.keep(open_path, {text_of(entry, known): entry["item"] for entry in entries}, partial)
+    sent = {text_of(entry, known): entry["item"] for entry in entries}
+    affixes.keep(open_path, sent, partial)
+    sales.keep_items(market.league, open_path, sent)
     try:
         rates = {"divine": market.divine(), "chaos": market.rate("chaos")}
     except MarketError:

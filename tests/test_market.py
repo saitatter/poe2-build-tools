@@ -166,7 +166,7 @@ check("prices knows orbs and uniques, and says where else to look", said[0] == "
       and "search_item" in said[2])
 first._ninja = None
 check("uniques are priced without the trade site", first.gear(item)["typical"] == 70.0)
-first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None, item=None: [3.0, 4.0, 5.0, 5.0, 5.0]
+first.search, first.prices = lambda query: {"total": 50}, lambda result, offers=None, item=None, listings=None: [3.0, 4.0, 5.0, 5.0, 5.0]
 few = [5.0, 6.0, 8.0, 10.0, 12.0, 12.8, 15.2, 17.0, 17.0, 17.0]
 check("with few listings the price comes from the cheap end, not from the middle of nearly all of them",
       (market.asking(few, 12), market.asking(few, 9000), market.asking([3.0], 1)) == (10.0, 12.8, 3.0))
@@ -233,7 +233,7 @@ check("so are waystones, charms and flasks", [market.base_query(dict(tablet, bas
       == ["Waystone (Tier 15)", "Antidote Charm", "Ultimate Life Flask"])
 check("gear is compared over all bases, and what has no kind is not searched", "type" not in market.base_query(dict(tablet, **{"class": "Rings"})) and market.base_query(dict(tablet, **{"class": "Omens"})) is None)
 other = Market()
-other.search, other.prices, other.filters = lambda query: asked.update(sent=query) or {"total": 50}, lambda result, offers=None, item=None: [3.0, 4.0, 5.0], lambda item: ([], item["mods"])
+other.search, other.prices, other.filters = lambda query: asked.update(sent=query) or {"total": 50}, lambda result, offers=None, item=None, listings=None: [3.0, 4.0, 5.0], lambda item: ([], item["mods"])
 check("without a modifier that can be searched the base alone gives a price", other._estimate(tablet)["typical"] == 4.0 and "same base" in other._estimate(tablet)["how"]
       and other._estimate(dict(tablet, **{"class": "Rings"})) is None)
 
@@ -246,7 +246,7 @@ check("an unused one gets the whole price, and other items know no uses", other.
       and market.unused(dict(used, **{"class": "Rings"})) == [] and market.unused(tablet) == [])
 read, ring = [], dict(tablet, mods=["+30 to maximum Life"], text="many", **{"class": "Rings"})
 other.filters = lambda item: ([("explicit.life", 30.0)] if item["mods"] else [], [])
-other.search, other.prices = lambda query: {"total": 9000}, lambda result, offers=None, item=None: read.append(1) or [1.0, 1.0]
+other.search, other.prices = lambda query: {"total": 9000}, lambda result, offers=None, item=None, listings=None: read.append(1) or [1.0, 1.0]
 other.skim = True
 skimmed = other.gear(ring)
 check("of very many matches the listings are not downloaded for a tab", skimmed["typical"] == 1.0 and skimmed["matches"] == 9000 and not read and other.gear(ring) == skimmed)
@@ -277,6 +277,13 @@ check("an older one is shown while the site is asked", not sure and entry["worth
 
 # the choices of a remnant, as Windows reads them
 from poe2.items import remnants
+from poe2.trade import worth
+with tempfile.TemporaryDirectory() as folder:
+    kept_whole, worth.LISTINGS = worth.LISTINGS, os.path.join(folder, "listings")
+    listed = [({"id": str(n), "item": {"n": n}, "listing": {}}, value) for n, value in enumerate((1.0, 9.0, 11.0, 90.0))]
+    worth.keep_whole(type("M", (), {"league": "test"}), "Rings", listed, 10.0)
+    check("the listings near a price are kept whole, the others not", [r["worth"] for r in store.entries(worth.whole_file(), "test|").values()] == [9.0, 11.0])
+    worth.LISTINGS = kept_whole
 from poe2.trade import rates
 check("the alloys a remnant offers are among the prices read", "Verisium" in rates.NINJA_TYPES)
 have = {"gemcutter's prism": 5.0, "gemcutters-prism": 5.0, "glassblower's bauble": 3.0, "lesser jeweller's orb": 0.05, "greater jeweller's orb": 9.0, "orb of transmutation": 0.3,

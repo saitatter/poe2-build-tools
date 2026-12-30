@@ -6,11 +6,14 @@ Usage: python -m poe2.trade.sales                          open listings, sales 
        python -m poe2.trade.sales rules                              what the sales say about prices, and the sales themselves
 The triage adds every item whose copied text has a price note ("Note: ~price 2 chaos"). Everything stays in the database (core/store.py);
 the sales are what the user reports, nothing is read from the account.
+A row keeps the whole item: its text, what the trade site sent for it ("item") and every modifier with its side, tier and
+range ("affixes"; "guess" marks a tier worked out from the value). public_tabs.py keeps every own item it reads, since only
+the listings have the tiers and they are gone once the item is sold.
 """
 import argparse, hashlib, json, os, re, statistics, time
 
 from poe2.core import cli, config, store
-from poe2.items.items import parse
+from poe2.items.items import bare, parse
 from poe2.trade import rules
 from poe2.trade.market import Market
 
@@ -38,7 +41,36 @@ def identity(item):
 def row_of(item, now):
     """A new ledger row. It keeps what rules.py learns from."""
     return {"id": identity(item), "title": item["title"], "class": item["class"], "rarity": item["rarity"], "ilvl": item["ilvl"],
-            "corrupted": item["corrupted"], "mods": item["mods"], "since": now, "state": "listed", "guess": None, "asked": None}
+            "corrupted": item["corrupted"], "mods": item["mods"], "text": bare(item["text"]), "since": now, "state": "listed", "guess": None, "asked": None}
+
+
+def items_file(beside):
+    """Every own item as the trade site sent it, kept in the database of this file."""
+    return os.path.join(os.path.dirname(beside), "own_items")
+
+
+def keep_items(league, beside, found):
+    """found: {text of an item: the item as the site sent it}."""
+    store.put(items_file(beside), {"%s|%s" % (league, identity(parse(text))): item for text, item in found.items()})
+
+
+def tiered(item):
+    """Whether what the site sent for an item names the tiers: a listing does, the history of the sales does not."""
+    return any(isinstance(mod, dict) and mod.get("mods") for field in ("implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods")
+               for mod in (item or {}).get(field) or [])
+
+
+def describe(row, items):
+    """Gives a row the whole item and its modifiers one by one. items: {identity: the item as the site sent it}, what keep_items() saved."""
+    from poe2.items import affixes  # it reads the trade listings, which read this module
+    kept = items.get(identity(parse(row["text"])) if row.get("text") else row.get("id"))  # an old row has another id
+    if kept and not tiered(row.get("item")):
+        row["item"] = kept
+    text = row.get("text")
+    if not text:  # a row of an older version: what its parts say
+        text = "\n--------\n".join(["\n".join(["Item Class: " + row.get("class", ""), "Rarity: " + row.get("rarity", "Rare")] + row.get("title", "?").split(", ")),
+                                     "Item Level: %d" % row.get("ilvl", 0), "\n".join(row.get("mods", []))])
+    row["affixes"] = affixes.structured(text, row.get("item"))
 
 
 def rows_of(league):
@@ -61,6 +93,12 @@ class Ledger:
     def save(self):
         """Writes the rows that are new or changed: another program may have changed others since."""
         there, known = {id(row) for row in self.rows}, {id(row) for _, row, _ in self._read}
+        before = {id(row): text for _, row, text in self._read}
+        touched = [row for row in self.rows if before.get(id(row)) != json.dumps(row)]
+        found = store.entries(items_file(FILE), self.market.league + "|") if touched else {}
+        items = {key.split("|", 1)[1]: item for key, item in found.items()}
+        for row in touched:
+            describe(row, items)
         changed = {key: row for key, row, before in self._read if id(row) in there and json.dumps(row) != before}
         gone = [key for key, row, _ in self._read if id(row) not in there]
         new = {"%s|%d-%d" % (self.market.league, time.time_ns(), n): row for n, row in enumerate(r for r in self.rows if id(r) not in known)}

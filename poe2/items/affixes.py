@@ -180,6 +180,19 @@ def rows(text, known=None, folder=INSTALL):
     return out
 
 
+def structured(text, sent=None, folder=INSTALL):
+    """The modifiers one by one, to learn from: [{"kind", "line" with its ranges, "parts": [{"side", "name", "tier", "of", "level"}]}].
+    sent: the item as the trade site sent it. A part with "guess" was worked out from the value."""
+    found, parts = [], []
+    for style, value in rows(text, of_listing(sent) if sent else None, folder):
+        if style == "affix":
+            parts.append(value)
+        elif style in ("implicit", "rune", "enchant", "mod", "fractured", "crafted", "desecrated"):
+            found.append({"kind": "explicit" if style == "mod" else style, "line": bare_words(value), "parts": parts})
+            parts = []
+    return found
+
+
 def look(item, rows, known=None):
     """(rarity of the frame, whether it is the one of runeforged items, the sign at its ends)"""
     above = (known or {}).get("") or {}

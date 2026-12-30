@@ -44,11 +44,16 @@ def record(base, rates, answer, known=None, now=None):
             there.setdefault(stash_tab.same_item(parse(row[4])), []).append((path, row[:2], row[4]))
         for item in store.load(prices or triage.DETAILS).get("items", []):
             worth[bare(item["text"])] = item.get("worth")
-    new, unknown = [], 0
+    new, unknown, changed = [], 0, 0
     for sale in answer.get("result") or []:
         try:
             key, when = "%s|%s" % (sale["item_id"], sale["time"]), moment(sale["time"])
-            if key in have or sale["item"].get("league", league) != league:
+            if sale["item"].get("league", league) != league:
+                continue
+            if key in have:  # recorded by a version that did not keep the item
+                for row in ledger.rows:
+                    if row.get("sale") == key and not row.get("item"):
+                        row["item"], changed = sale["item"], changed + 1
                 continue
             item, got = parse(public_tabs.text_of({"item": sale["item"]}, known)), value_of(sale["price"], rates, digest)
         except (KeyError, TypeError, ValueError, IndexError, AttributeError):
@@ -75,9 +80,11 @@ def record(base, rates, answer, known=None, now=None):
             row.setdefault(part, value)
         row["since"] = min(row["since"], when)
         row.pop("auto", None)
+        if not sales.tiered(row.get("item")):  # that of its listing says more
+            row["item"] = sale["item"]
         have.add(key)
         new.append(item["title"])
-    changed = tidy(base, ledger, there) or 0
+    changed += tidy(base, ledger, there) or 0
     changed += ledger.remember_estimates()
     entries = answer.get("result") or []
     # a sale that could not be read may be the very item

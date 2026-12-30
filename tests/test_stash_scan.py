@@ -541,6 +541,15 @@ with tempfile.TemporaryDirectory() as folder:
     store.put(sales.FILE, {here + "|1": {"id": "x", "title": "One, Ruby Ring", "class": "Rings", "state": "listed", "asked": 75.0, "guess": None, "since": 0, "seen": 0},
                              here + "|2": {"id": "y", "title": "Old, Bow", "class": "Bows", "state": "withdrawn", "asked": None, "since": 0, "seen": 0, "ended": 1}})
     first = sold.record(base, rates_, answer, {"Ruby Ring": "Rings"})
+    whole = next(r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r.get("sale"))
+    check("a sale keeps the whole item and its modifiers one by one", whole["item"] and whole["text"] and [a["line"].split("(")[0] for a in whole["affixes"]] == ["+30"])
+    listed = dict(whole["item"], explicitMods=[{"description": mod, "mods": [{"tier": "P3", "name": "Kept", "level": 30, "magnitudes": []}]} for mod in whole["mods"]])
+    sales.keep_items(jobs.LocalMarket(rates_).league, sales.FILE, {whole["text"]: listed})
+    ledger = sales.Ledger(jobs.LocalMarket(rates_))
+    next(r for r in ledger.rows if r.get("sale") == whole["sale"])["seen"] += 1
+    ledger.save()
+    tiers = next(r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r.get("sale") == whole["sale"])["affixes"][0]["parts"]
+    check("with the side and tier of its listing", tiers and (tiers[0]["side"], tiers[0]["tier"], tiers[0]["name"]) == ("Prefix", 3, "Kept"))
     check("a listing of an older version is closed, not doubled", len([r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows if r["title"] == "One, Ruby Ring"]) == 1)
     rows = {r["title"]: r for r in sales.Ledger(jobs.LocalMarket(rates_)).rows}
     check("sales are recorded once, others are counted as unknown", first["new"] == ["One, Ruby Ring", "Three, Ruby Ring", "Regal Orb"] and first["unknown"] == 2)
