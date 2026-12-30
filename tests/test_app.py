@@ -639,6 +639,19 @@ with tempfile.TemporaryDirectory() as folder:
     check("a wrong number is refused", "not a number" in settings.said.text() and jobs.options()["max_cost"] == 50 and not problems)
 
     # the Expedition page
+    made, window.expedition, started, was = window.expedition, None, w.STARTED, window.page
+    w.STARTED = 0
+    window.go("expedition")
+    check("after an update beside the open app a page of the new version is not mixed in", window.expedition is None and window.page == was and "open it again" in window.statusBar().currentMessage())
+    w.STARTED = time.time() + 5
+    check("without one it is opened", not w.updated())
+    window.expedition, w.STARTED = made, started
+    unknown = False
+    try:
+        w.icon("no such icon")
+    except KeyError:
+        unknown = True
+    check("an unknown icon is an error and does not end the program", unknown)
     window.go("expedition")
     app.processEvents()
     planner.show_map(Image.new("RGB", (600, 400)), None, os.path.join(folder, "marks.json"))

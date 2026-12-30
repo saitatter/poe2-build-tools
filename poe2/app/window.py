@@ -4,7 +4,7 @@ Usage: python -m poe2.app [stash | todo | expedition | wealth | sales | settings
 FILE: for stash a scan file instead of data/stash_open.txt, for expedition a screenshot. No AI agent is needed. The program
 reads what you copied and where your mouse is; all it sends to the game is one Ctrl+C when you press Alt+E for a price. A second start brings the open window to the front.
 """
-import argparse, contextlib, getpass, json, os, sys, threading, time, traceback, zlib
+import argparse, contextlib, getpass, glob, json, os, sys, threading, time, traceback, zlib
 
 from PyQt6.QtCore import QCoreApplication, QRect, QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPalette
@@ -28,6 +28,12 @@ PAGES = (("stash", "Stash", "Prices on the items of your stash tabs, and what to
          ("sales", "Sales", "Your listings and sales, and what they say about your prices."),
          ("settings", "Settings", "League, account, build and how items are priced."))
 WIDE, NARROW = 186, 54
+STARTED = time.time()
+
+
+def updated():
+    """Whether the files of the program are newer than what runs: a page read only now would not fit the rest."""
+    return any(os.path.getmtime(path) > STARTED for path in glob.glob(os.path.join(config.ROOT, "poe2", "**", "*.py"), recursive=True))
 
 
 class Window(QMainWindow):
@@ -161,6 +167,10 @@ class Window(QMainWindow):
 
     def go(self, name):
         if name == "expedition" and not self.expedition:
+            if updated():
+                self.menu["expedition"].setChecked(False)
+                self.menu[self.page].setChecked(True)
+                return self.statusBar().showMessage("PoE2 Tools was updated while it was open: close it and open it again, then the Expedition page works.", 15000)
             try:
                 from poe2.app.expedition import ExpeditionPage
             except ImportError as error:

@@ -21,6 +21,7 @@
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.
 
 ### Fixes
+- Opening the Expedition page after an update beside the open app no longer ends the app; it asks to be opened again.
 - Orbs no longer wait for the currency exchange of the trade site, which gave no usable price and used up requests. What has no price there is said to have none instead of failing.
 - Tablets, charms, flasks, waystones and relics get a price: they are compared with others of the same base. A tab is also searched for tablets and charms.
 - Prices of few listings that were kept from before 2026-12-29 were far too high and are not used again.

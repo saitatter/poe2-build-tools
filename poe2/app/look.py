@@ -100,6 +100,7 @@ _icons = {}
 def icon(name, colour=TEXT):
     """A drawn icon of one colour; an empty one where the font is missing."""
     if (name, colour) not in _icons:
+        letter = chr(GLYPHS[name])  # not found: before anything is painted, or Qt ends the program
         family = next((f for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets") if f in QFontDatabase.families()), None)
         made = QIcon()
         if family:
@@ -110,7 +111,7 @@ def icon(name, colour=TEXT):
                 letters.setPixelSize(52)
                 pen.setFont(letters)
                 pen.setPen(QColor(shade))
-                pen.drawText(picture.rect(), Qt.AlignmentFlag.AlignCenter, chr(GLYPHS[name]))
+                pen.drawText(picture.rect(), Qt.AlignmentFlag.AlignCenter, letter)
                 pen.end()
                 made.addPixmap(picture, mode)
         _icons[name, colour] = made
