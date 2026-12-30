@@ -72,7 +72,7 @@ class StashPage(QWidget):
                 ("collect", "Collect a tab", "collect", False, self.work.collect, "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item. Press the button again when done."),
                 ("price", "Price this tab", "price", True, self.work.price, "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop."),
                 ("all", "Price all tabs", "all", False, self.work.price_all, "Prices what has no price yet in every tab, the most promising items first. You can look through the tabs meanwhile."),
-                ("check", "Price on Ctrl+C", "copy", False, self.work.price_check, "While this is on, every item you copy in the game with Ctrl+C is priced and shown over the game; one copied here is shown here. PrintScreen with the list of a remnant open shows what each choice is worth. It is on when the app starts."),
+                ("check", "Price on Ctrl+C", "copy", False, self.work.price_check, "While this is on, every item you copy in the game with Ctrl+C is priced and shown over the game; one copied here is shown here. Ctrl+C with the list of a remnant open shows what each choice is worth. It is on when the app starts."),
                 ("stop", "Stop", "stop", False, self.work.stop, "Ends what runs now. Everything done so far is kept.")):
             self.actions[name] = button(text, glyph, help, command, main)
             row.addWidget(self.actions[name])

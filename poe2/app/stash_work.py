@@ -11,9 +11,10 @@ from poe2.app.upkeep import Upkeep
 from poe2.items import one, remnants, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
-from poe2.trade.market import Market, MarketError
+from poe2.trade.market import SEARCHED, Market, MarketError
 
 
+NOTHING = 0.3   # seconds after Ctrl+C until it is clear that the game copied no item
 KEPT = 30 * 60  # seconds the answer for a copied item is shown again without a search
 
 
@@ -31,6 +32,7 @@ class Work:
         self.watched = None  # the copied item whose price is waited for
         orbs = lambda words, size: with_orbs(words, page.icon_folder, page.orbs(), size)
         self.panel, self.choices = PricePanel(self.search_chosen, self.open_chosen, orbs), ChoicesPanel(orbs)
+        self.sight, self.uncover, self.held_down = None, False, False  # (when, picture) of the last Ctrl+C in the game; a panel had to go first; the keys are down
         self.reading, self.picture = None, None  # the program that reads a picture of a remnant's list, and that picture
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
@@ -79,8 +81,13 @@ class Work:
         self.follow_reading()
         if self.single:  # sooner than the page does it
             self.follow_single()
+        if self.checking and self.look():
+            return
         change = stash_hand.clipboard_change()
         if change == self.copied:
+            if self.sight and time.time() - self.sight[0] > NOTHING:  # no item was under the mouse
+                self.read_choices(self.sight[1])
+                self.sight = None
             return
         content = stash_hand.clipboard()
         if content is None:  # another program holds it: try again
@@ -91,12 +98,35 @@ class Work:
             if said:
                 self.say(said)
         elif isinstance(content, str) and is_item(content.replace("\r\n", "\n").strip()):
-            self.price_copied(content.replace("\r\n", "\n").strip())
-        elif not isinstance(content, str) and not self.reading and not overlay.front()[1]:
-            self.read_choices(content)
+            text, seen = content.replace("\r\n", "\n").strip(), self.sight
+            self.price_copied(text)
+            if seen and parse(text)["class"] not in SEARCHED:  # an orb may be one of the choices, under the mouse
+                self.read_choices(seen[1])
+        self.sight = None
+
+    def look(self):
+        """Keeps how the side of the screen with the list looks when the user presses Ctrl+C in the game. True: wait, a panel is in the way."""
+        before, self.held_down = self.held_down, overlay.copy_pressed()
+        if not self.uncover and (before or not self.held_down):
+            return False
+        box = overlay.game()
+        if not box:
+            self.uncover = False
+            return False
+        if self.panel.isVisible() or self.choices.isVisible():
+            self.panel.hide()
+            self.choices.hide()
+            self.uncover = True  # it is gone from the screen at the next look
+            return True
+        self.uncover = False
+        picture = overlay.picture((box[0], box[1], min(box[2], round(box[3] * remnants.LEFT)), box[3]))
+        self.sight = (time.time(), picture) if picture else None
+        return False
 
     def read_choices(self, picture):
-        """A PrintScreen in the game: when the list of a remnant is on it, what each choice is worth is shown beside it."""
+        """When the list of a remnant is on it, what each choice is worth is shown beside it."""
+        if self.reading:
+            return
         handle, self.picture = tempfile.mkstemp(suffix=".png")
         with os.fdopen(handle, "wb") as f:
             remnants.part_of(picture).save(f, "PNG", compress_level=1)
@@ -111,8 +141,6 @@ class Work:
                 self.panel.hide()
                 self.choices.show_choices(event["rows"], event["rates"])
                 self.say("%d choices of a remnant priced" % len(event["rows"]))
-            elif event["phase"] == "choices":
-                self.say("no choices of a remnant in that picture")
         if job.over:
             self.reading = None
             os.remove(self.picture)

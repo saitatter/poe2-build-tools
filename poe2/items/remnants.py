@@ -1,4 +1,4 @@
-"""What each choice in the list of a remnant is worth, read from a picture of the screen that the user took with PrintScreen.
+"""What each choice in the list of a remnant is worth, read from a picture of the screen, taken when the user presses Ctrl+C in the game.
 
 Usage: python -m poe2.items.remnants picture.png
 The words are read by the text recognition of Windows, on this computer. The prices are those of poe.ninja, which are kept for an

@@ -354,17 +354,39 @@ with tempfile.TemporaryDirectory() as folder:
     acting('import json; print("PROGRESS " + json.dumps(json.loads(%r)), flush=True)' % json.dumps(event))
     work, list_panel = page.work, page.work.choices
     list_panel.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-    stash_hand.clipboard = lambda: Image.new("RGB", (1600, 900))
-    overlay.front, overlay.pressed = lambda: (9, True), lambda: False
-    copies[0] += 1
+    overlay.front, overlay.pressed, looks = lambda: (7, False), lambda: False, []
+    overlay.picture = lambda box: looks.append(box) or Image.new("RGB", box[2:])
+    overlay.game, overlay.copy_pressed = lambda: None, lambda: True
+    panel.hide()
+    work.look()
+    check("Ctrl+C in another program takes no picture", not looks and work.sight is None)
+    overlay.game, overlay.copy_pressed = lambda: (0, 0, 1600, 900), lambda: False
+    work.look()
+    check("nor does the game without Ctrl+C", not looks)
+    work.price_copied(result["text"])
+    overlay.copy_pressed = lambda: True
+    work.ears.stop()
     work.listen()
-    check("a picture copied in the app is not read", work.reading is None)
-    overlay.front = lambda: (7, False)
+    check("a panel in the way is closed first", not panel.isVisible() and not looks)
+    work.listen()
+    work.listen()
+    check("one press is one picture, only of the side with the list", looks == [(0, 0, 495, 900)] and work.reading is None)
     copies[0] += 1
+    stash_hand.clipboard = lambda: RING
+    work.listen()
+    check("a copied ring is priced and the picture forgotten", work.sight is None and work.reading is None)
+    panel.hide()
+    overlay.copy_pressed = lambda: False
+    work.listen()
+    overlay.copy_pressed = lambda: True
+    work.listen()
+    work.sight = (work.sight[0] - 1, work.sight[1])
     work.listen()
     picture = work.picture
     with Image.open(picture) as part:
-        check("a PrintScreen in the game is read, only the side with the list", part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
+        check("without an item under the mouse the list is looked for", part.size == (495, 900) and "poe2.items.remnants" in commands[-1])
+    overlay.copy_pressed = lambda: False
+    work.ears.start(100)
     check("the reading ends", until(lambda: not work.reading))
     check("and the choices are shown beside the list, instead of a price", list_panel.isVisible() and not panel.isVisible())
     shown = list_panel.table.text()

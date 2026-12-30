@@ -10,7 +10,7 @@
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
 - The app learns what each modifier and pair of modifiers adds to a price, per kind of item, from every price and listing it sees. Items get a value score, the promising ones are searched first, and `mod_values` shows the weights and how well they do.
 - Price checks are much faster: orbs and items whose price is still kept show it at once, others show an older price or that of similar items while the search runs. Prices are kept for a day, those under 2 exalted for a week; Search asks again.
-- PrintScreen with the list of a remnant open shows the price of every choice beside it, the best one lit. A click on a heading sorts them.
+- Ctrl+C with the list of a remnant open shows the price of every choice beside it, the best one lit. A click on a heading sorts them.
 - While the app is open the public tabs are imported every two hours and new items are priced. It waits until nothing was searched for ten minutes, stops for a price check and can be switched off in the settings.
 - Pricing a tab goes from the most promising item to the least by its value score, and says when only cheap looking ones are left. Items with more than 5000 matches take one request instead of two.
 - Tablets are compared with unused ones, and a used one gets the part of their price that it has uses left.
