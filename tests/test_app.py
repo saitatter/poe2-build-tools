@@ -278,21 +278,23 @@ with tempfile.TemporaryDirectory() as folder:
     check("an item copied during a price check is priced and shown", until(lambda: page.checked and not page.work.single) and page.current()["title"] == "Lone Loop, Ruby Ring"
           and "Searched 2 hours ago" in said() and "--details" not in commands[0])
     panel = page.work.panel
-    check("its price is also shown over the game", panel.isVisible() and "Lone Loop" in panel.text() and "about " in panel.text() and "maximum Life" in panel.text())
-    check("with the listings, the seller's name as plain words", "45 ex" in panel.listings.text() and "Some&lt;b&gt;one#1" in panel.listings.text())
+    check("its price is also shown over the game", panel.isVisible() and "Lone Loop" in panel.text() and "font-size:22px" in panel.value.text() and "maximum Life" in panel.text())
+    check("with the listings, the seller's name as plain words", "45" in panel.listings.text() and "Some&lt;b&gt;one#1" in panel.listings.text())
+    before = len(problems)
+    check("the panel can be drawn with a price in it", not panel.grab().isNull() and len(problems) == before)
     line = panel.rows[0][1]
     panel.toggle(line)
     unticked = panel.chosen()
     panel.toggle(line)
     check("a click on a modifier ticks and unticks it", unticked == [] and panel.chosen() == [("+30 to maximum Life", 24.0)])
-    check("and it says what to ask, in whole orbs", "List it for 3 chaos" in panel.value.text() and panel.note == "~price 3 chaos")
+    check("and it says what to ask, in whole orbs", "List it for 3 chaos" in panel.value.toolTip() and "Copy 3" in panel.copy.words and panel.note == "~price 3 chaos")
     page.work.show_over(dict(result, rates={"divine": 45.0}))
-    check("a price is said in orbs at the rates of its search, not those of the tab", "about 1.0" in panel.value.text() and "div" in panel.value.text().split("about 1.0")[1][:200] and panel.note == "~price 1 divine")
+    check("a price is said in orbs at the rates of its search, not those of the tab", ">1.0" in panel.value.text() and "div" in panel.value.text().split(">1.0")[1][:200] and panel.note == "~price 1 divine")
     page.work.show_over(result)
     before = len(commands)
     copies[0] += 1
     page.work.listen()
-    check("the same item again shows the answer without a search", len(commands) == before and not page.work.single and "about " in panel.text() and "--kept" in commands[-1])
+    check("the same item again shows the answer without a search", len(commands) == before and not page.work.single and "font-size:22px" in panel.value.text() and "--kept" in commands[-1])
     searched = []
     page.work.price_one = lambda item, chosen=None: searched.append(chosen)
     panel.lower(1.0)

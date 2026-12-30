@@ -8,11 +8,11 @@ the keyboard only when you click into it. Nothing is sent to the game: a click b
 import calendar, contextlib, html, re, time
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPolygonF
+from PyQt6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPen, QPolygonF, QTextDocument
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from poe2.app import overlay
-from poe2.app.look import BAD, explain, icon
+from poe2.app.look import BAD, GOLD, GOOD, explain, icon
 from poe2.app.plate import Plate
 from poe2.core import config
 from poe2.items import affixes, stash_jobs
@@ -26,7 +26,8 @@ STYLE = """
 QLabel { color: %s; background: transparent; }
 QLineEdit { background: #1b1916; color: %s; border: 1px solid %s; border-radius: 2px; padding: 0 5px; font-size: 13px; selection-background-color: %s; }
 QLineEdit:hover, QLineEdit:focus { border-color: %s; }
-""" % (WORDS, WORDS, LINE, LINE, BRONZE)
+QToolTip { background: #1b1916; color: %s; border: 1px solid %s; padding: 6px; }
+""" % (WORDS, WORDS, LINE, LINE, BRONZE, WORDS, BRONZE)
 SHOWN = 10  # listings
 CURRENCIES = {"exalted": "ex", "divine": "div"}
 MODES = (("Exact", 1.0, "Similar items must roll at least what yours rolls."),
@@ -40,15 +41,15 @@ def _plain(line):
     return line.strip()
 
 
-def offers_table(offers, now=None):
-    """The listings as rich text. Seller names are words of other people: shown as they are, never read as anything else."""
+def offers_table(offers, orbs, now=None):
+    """The listings as rich text, prices with the pictures of orbs() where there are some. Seller names are words of other people: shown as they are, never read as anything else."""
     now, lines = now or time.time(), []
     for offer in offers[:SHOWN]:
         try:
             listed = age(max(0, now - calendar.timegm(time.strptime(offer["listed"], "%Y-%m-%dT%H:%M:%SZ"))))
         except ValueError:
             listed = ""
-        cells = ("<b>%g %s</b>" % (offer["amount"], html.escape(CURRENCIES.get(offer["currency"], offer["currency"]))),
+        cells = ("<b>%s</b>" % orbs("%g %s" % (offer["amount"], CURRENCIES.get(offer["currency"], offer["currency"])), 15),
                  str(offer.get("ilvl") or ""), html.escape(offer["seller"]), listed)
         lines.append("<tr><td align='right'>%s</td><td align='right'>%s</td><td>%s</td><td align='right'>%s</td></tr>" % cells)
     head = "".join("<td align='%s'><span style='color:%s'>%s</span></td>" % (side, DIM, name)
@@ -77,7 +78,7 @@ class Drawn(QAbstractButton):
         super().__init__()
         self.setText(words)
         self.setCheckable(choice)
-        self.choice, self.glyph = choice, glyph
+        self.choice, self.glyph, self.rich = choice, glyph, None
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -86,7 +87,24 @@ class Drawn(QAbstractButton):
         font = self.font()
         font.setPixelSize(13)
         self.setFont(font)
-        self.setFixedSize(round(QFontMetricsF(font).horizontalAdvance(words)) + (28 if words else 0) + (24 if choice or glyph else 0), 26)
+        self.fit(QFontMetricsF(font).horizontalAdvance(words))
+
+    def fit(self, wide):
+        self.setFixedSize(round(wide) + (28 if self.text() else 0) + (24 if self.choice or self.glyph else 0), 26)
+
+    def show_rich(self, words):
+        """These words, as HTML, in the place of the plain ones; None: the plain ones again."""
+        self.rich = None
+        wide = QFontMetricsF(self.font()).horizontalAdvance(self.text())
+        if words:
+            self.rich = QTextDocument()
+            self.rich.setDefaultFont(self.font())
+            self.rich.setDocumentMargin(0)
+            self.words = words
+            self.rich.setHtml(words)
+            wide = self.rich.idealWidth()
+        self.fit(wide)
+        self.update()
 
     def paintEvent(self, _):
         pen = QPainter(self)
@@ -99,6 +117,12 @@ class Drawn(QAbstractButton):
                 diamond(pen, 14, 13, 2.5, "#f4e3b8", "#f4e3b8")
         elif self.glyph:
             icon(self.glyph, colour).paint(pen, 5, 6, 14, 14)
+        if self.rich:
+            self.rich.setHtml("<span style='color:%s'>%s</span>" % (colour, self.words))
+            pen.translate(26, (26 - self.rich.size().height()) / 2)
+            self.rich.drawContents(pen)
+            pen.end()
+            return
         pen.setPen(QColor(colour))
         pen.drawText(QRectF(26 if self.choice or self.glyph else 12, 0, self.width(), 26), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
         pen.end()
@@ -270,6 +294,7 @@ class PricePanel(QFrame):
         self.listings.clear()
         self.listings.hide()
         self.copy.setEnabled(False)
+        self.copy.show_rich(None)
         self.stack, self.note = item["stack"], ""
         self.searching("Searching the trade site...")
         self.open()
@@ -306,34 +331,41 @@ class PricePanel(QFrame):
 
     def say(self, words):
         self.go.busy(False)
+        self.value.setToolTip("")
         self.value.setText(words)
         self.adjustSize()
 
     def show_price(self, entry, rates):
         price, worth = entry.get("price") or {}, entry.get("worth")
         offers = price.get("offers") or []
-        self.listings.setText(offers_table(offers) if offers else "")
+        self.listings.setText(offers_table(offers, self.orbs) if offers else "")
         self.listings.setVisible(bool(offers))
         self.copy.setEnabled(worth is not None)
         if worth is None:
             return self.say("<span style='color:%s'>No price known.</span><br>%s" % (BAD, "Try fewer modifiers." if self.rows else "Check it by hand."))
         self.note = stash_jobs.price_note(worth, rates)
+        self.copy.show_rich("Copy " + self.orbs("%d %s" % self.asked(worth, rates), 16))
+        parts, matches = [], price.get("matches")
+        if price.get("low"):
+            parts.append(self.orbs(between(price["low"], price.get("high"), worth, rates), 14))
+        if matches:
+            sure = 0 if matches < 4 else 1 if matches < 20 else 2
+            parts.append("<span style='color:%s'>%s listings</span>" % ((BAD, GOLD, GOOD)[sure], matches))
+        if entry.get("grade"):
+            parts.append("score <b>%d</b>" % entry["grade"]["score"])
+        self.say("<span style='font-size:22px; font-weight:600'>%s</span>%s" % (self.orbs(money(worth, rates, True), 24), "<br>" + " &nbsp;\u00b7&nbsp; ".join(parts) if parts else ""))
+        # what is only looked up now and then waits under the mouse
+        self.value.setToolTip("\n".join(filter(None, [
+            "List %s for %d %s." % ("the stack of %d" % self.stack if self.stack > 1 else "it", *stash_jobs.ask_in(worth, rates)),
+            "Compared by: " + price["how"] if price.get("how") else "", "Searched " + age(time.time() - price["at"]) if price.get("at") else "",
+            "The colour of the listings says how sure the price is: green from 20 on, red under 4." if matches else "",
+            "The score is what its modifiers were worth so far, 0 to 100." if entry.get("grade") else "",
+            "" if offers else "Press Search for the listings."])))
+
+    @staticmethod
+    def asked(worth, rates):
         count, orb = stash_jobs.ask_in(worth, rates)
-        lines = ["<span style='color:%s'>Estimated value</span>" % DIM,
-                 "<span style='font-size:21px; font-weight:600'>about %s</span>" % self.orbs(money(worth, rates, True), 22)]
-        if price.get("matches"):
-            matches, parts = price["matches"], []
-            if price.get("low"):
-                parts.append("Range: <b>%s</b>" % self.orbs(between(price["low"], price.get("high"), worth, rates), 14))
-            parts.append("Reliability: <b>%s</b> (%s listings)" % ("low" if matches < 4 else "medium" if matches < 20 else "good", matches))
-            lines.append("&nbsp; ".join(parts))
-        lines.append("<b>%s for %d %s</b>" % ("List the stack of %d" % self.stack if self.stack > 1 else "List it", count, orb))
-        grade = entry.get("grade")
-        if grade:
-            lines.append("<span style='color:%s'>Value score</span> <b>%d</b><span style='color:%s'> of 100 by its modifiers</span>" % (DIM, grade["score"], DIM))
-        lines.append("<span style='color:%s; font-size:11px'>%s</span>" % (DIM, " | ".join(html.escape(part) for part in (
-            price.get("how"), "searched " + age(time.time() - price["at"]) if price.get("at") else "", "" if offers else "press Search for the listings") if part)))
-        self.say("<br>".join(lines))
+        return count, CURRENCIES.get(orb, orb)
 
     def open(self):
         if not self.isVisible():

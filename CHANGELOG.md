@@ -4,7 +4,7 @@
 
 ### Features
 - The price to ask is a whole number of the largest orb that comes close to the value, so 2.7 divine is asked in chaos and not as a decimal.
-- Price check over the game: with **Price on Ctrl+C** on, a panel shows the copied item as the game draws it, its price and the cheapest listings; click modifiers to search by them, set lowest rolls, search again or open the trade site. A click beside the panel or another window in front closes it, so it is never over the app itself. It can be dragged, and Ctrl+Shift+D switches it on and off. The same item copied again shows the last answer without a new search.
+- Price check over the game: with **Price on Ctrl+C** on, a panel shows the copied item as the game draws it, its price and the cheapest listings with the icons of the orbs, the details under the mouse; click modifiers to search by them, set lowest rolls, search again or open the trade site. A click beside the panel or another window in front closes it, so it is never over the app itself. It can be dragged, and Ctrl+Shift+D switches it on and off. The same item copied again shows the last answer without a new search.
 
 - Tools of the MCP server run at the same time: a price no longer waits for a search that takes minutes, and a second measurement gets an engine of its own.
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
