@@ -14,6 +14,9 @@
 - `prices` also knows uniques, and names the tool to use for what poe.ninja does not list.
 
 ### Fixes
+- Tablets, charms, flasks, waystones and relics get a price: they are compared with others of the same base. A tab is also searched for tablets and charms.
+- Prices of few listings that were kept from before 2026-12-29 were far too high and are not used again.
+- Plain bases without modifiers are no longer listed as things to look at by hand.
 - Stash prices never advise destroying an item because another one like it was cheap, or when you ask much more for it. Few listings that differ a lot are marked to check.
 - The rune list marks augments that go in only once and says that the gains of two sockets do not add up.
 - An item with few listings is no longer priced too high: the price comes from the cheapest quarter, not from the middle of the first ten.
