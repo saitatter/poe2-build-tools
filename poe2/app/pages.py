@@ -231,10 +231,11 @@ SETTINGS = (
                  ("craft", "Check whether crafting first pays", "While pricing, also looks for a cheap improvement that makes an item sell for more. Slower."),
                  ("price_after_collecting", "Price right after collecting", "Starts pricing as soon as you press Done collecting."),
                  ("reuse_history", "Use learned prices", "Items like ones searched or sold before take that price, so the trade site is asked less."))),
-    ("TRADE SITE", (("trade_login", "Search with the login of Path of Building", "A refusal of the site may then count against your account."),)),
+    ("TRADE SITE", (("auto_import", "Keep the public tabs up to date", "Every two hours while the app is open, imports them and prices what is new. It waits until nothing was searched for ten minutes."),
+                    ("trade_login", "Search with the login of Path of Building", "A refusal of the site may then count against your account."),)),
     ("THE APP", (("check_version", "Say when there is a new version", "Asks GitHub once a day, when the app starts. Nothing about you is sent, and nothing is installed by itself."),)))
 NUMBERS = ("max_cost", "min_sell")
-SWITCHES = ("craft", "price_after_collecting", "reuse_history", "trade_login", "check_version")
+SWITCHES = ("auto_import", "craft", "price_after_collecting", "reuse_history", "trade_login", "check_version")
 
 
 def assistant():

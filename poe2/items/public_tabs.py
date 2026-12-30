@@ -227,6 +227,7 @@ def main():
     options = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     options.add_argument("account", help="Name#1234")
     options.add_argument("--open", default=os.path.join(config.ROOT, "data", "stash_open.txt"))
+    options.add_argument("--keep-away", action="store_true", help="for the app: do not bring back tabs that were taken away in the window")
     args = options.parse_args()
 
     def say(event):
@@ -239,11 +240,13 @@ def main():
         file = os.path.join(os.path.dirname(path), "listings_seen")
         seen = store.load(file)
         before = dict(seen)
+        away = stash_jobs.removed_tabs(path) if args.keep_away else ()
+        wanted = lambda found: [entry for entry in found if tab_name(entry) not in away]
 
         def got(page):
             try:
                 store.save(file, seen)
-                save(market, path, page, bases(), partial=True)
+                save(market, path, wanted(page), bases(), partial=True)
                 say({"phase": "saved"})
             except (OSError, MarketError) as error:  # the window holds a file: the next answer or the end writes it
                 print("not shown yet: %s" % error, flush=True)
@@ -251,8 +254,9 @@ def main():
         entries, total = listings(market, args.account, say, seen, got)
         repriced = sum(before[i][1] != seen[i][1] for i in before if i in seen)
         # only a complete answer can say what is gone
-        left, missing = changes(os.path.abspath(args.open), entries, bases()) if entries and len(entries) >= total else ([], [])
-        tabs = save(market, os.path.abspath(args.open), entries, bases(), say=say)
+        left, missing = changes(path, entries, bases()) if entries and len(entries) >= total else ([], [])
+        tabs = save(market, path, wanted(entries), bases(), say=say)
+        store.save(os.path.join(os.path.dirname(path), "imported"), {"time": time.time()})
         say({"phase": "imported", "tabs": tabs, "got": len(entries), "total": total, "left": [e["title"] for e in left], "missing": missing, "repriced": repriced})
         return ""
     cli.run(run)

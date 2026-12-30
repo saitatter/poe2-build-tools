@@ -137,6 +137,23 @@ with tempfile.TemporaryDirectory() as folder:
     command = jobs.price_command([("a", "1"), ("b", "2")], jobs.options())
     check("the program gets every tab with its file", command[1:7] == ["--tab", "a", "1", "--tab", "b", "2"])
 
+    Site.asked, events[:] = [], []
+    third = ring("Late")
+    triage.triage(texts + [third], market=Site(), progress=events.append, details_file=[two[0], two[1], two[0], two[1]], reuse=False, new=True)
+    after = [store.load(path) for path in two]
+    check("of what is priced already only the new item is searched", Site.asked == ["Late"] and events[-1] == {"phase": "done", "done": 1, "total": 1})
+    check("and the others stay as they were", after[0]["items"] == kept[0]["items"] and [(i["title"].split(" ")[0], i["state"]) for i in after[1]["items"]] == [("High", "done"), ("Late", "done")]
+          and [k["left"] for k in after] == [0, 0])
+
+    # what the app starts on its own
+    check("the new items of the public tabs are counted", stash_run.new_items(base) == {"public 1": 1})
+    check("on its own the app prices only those", "--new" in stash_run.programs("price", base, ["public 1"], auto=True)[1] and "--new" not in stash_run.programs("price", base, ["public 1"])[1])
+    check("and does not bring back tabs that were taken away", "--keep-away" in jobs.public_command("Me#1", base, True) and "--keep-away" not in jobs.public_command("Me#1", base))
+    jobs.remove_tab(base, "public 1")
+    check("those are known by name", jobs.removed_tabs(base) == {"public 1"})
+    jobs.restore_tab(base)
+    check("until they are back", jobs.removed_tabs(base) == set())
+
     # the import
     listed = lambda name, tab="1": {"listing": {"stash": {"name": tab, "x": 0, "y": 0}}, "item": {
         "name": name + " Loop", "typeLine": "Ruby Ring", "baseType": "Ruby Ring", "rarity": "Rare", "ilvl": 80, "frameType": 2, "explicitMods": ["+30 to maximum Life"]}}

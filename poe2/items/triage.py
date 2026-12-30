@@ -264,16 +264,21 @@ def table(market, rows):
 class Run:
     """One sorting of a list of items: which are asked about first, what was found, and where that is kept."""
 
-    def __init__(self, items, market, engine=None, build_xml=None, min_sell=2.0, prices=True, save=True, plan_cost=None, progress=None, uses=None, details_file=None):
+    def __init__(self, items, market, engine=None, build_xml=None, min_sell=2.0, prices=True, save=True, plan_cost=None, progress=None, uses=None, details_file=None, new=False):
         """The arguments of triage()."""
         self.items, self.market, self.engine, self.build_xml = items, market, engine, build_xml
         self.min_sell, self.prices, self.save, self.plan_cost, self.progress = min_sell, prices, save, plan_cost, progress
         self.problem = None  # why the trade site is not asked any more
         self.found = {}      # item number -> what Path of Building says about wearing it
-        if engine and items:
+        self.files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
+        self.old = {bare(d["text"]): d for path in dict.fromkeys(self.files) for d in (store.load(path).get("items", []) if save and prices else [])}
+        had = lambda item: self.old.get(bare(item["text"]), {}).get("state") == "done"
+        self.todo = [n for n, item in enumerate(items) if not (new and had(item))]  # the others stay as they are
+        if engine and self.todo:
             if progress:
                 progress({"phase": "Path of Building compares the items with what you wear"})
-            self.found = upgrades(engine, build_xml, items)
+            better = upgrades(engine, build_xml, [items[n] for n in self.todo])
+            self.found = {self.todo[k]: gain for k, gain in better.items()}
         self.book = combos.Book(market) if prices else None
         self.history = History(market) if prices else None
         if prices:
@@ -285,14 +290,12 @@ class Run:
         self.uses = (uses or Uses(market)) if prices else None
         self.crafting = plan_cost is not None and engine and prices
         self.rows, self.details = {}, {}  # of the items that are done: (verdict, key to sort by, title, why, worth, state, craft first), what the app shows
-        self.files = details_file if isinstance(details_file, list) else [details_file or DETAILS] * len(items)
-        self.old = {bare(d["text"]): d for path in dict.fromkeys(self.files) for d in (store.load(path).get("items", []) if save and prices else [])}
 
     # -- the order
     def choose(self, reuse=True, max_searched=None):
         """Which items need a search, which of them get one, and in what order all are worked on."""
         market, items = self.market, self.items
-        needy = [n for n, item in enumerate(items) if self.prices and not item["unidentified"] and (worth_pricing(item) or crafting_base(item)) and not saved(market, item)]
+        needy = [n for n, item in ((n, items[n]) for n in self.todo) if self.prices and not item["unidentified"] and (worth_pricing(item) or crafting_base(item)) and not saved(market, item)]
         self.known = self.remembered(needy) if self.history and reuse else {}  # prices from the history
         self.needy = [n for n in needy if n not in self.known]
         looks, self.unasked = estimates.of([items[n] for n in self.needy], market.league) if self.needy else ({}, None)
@@ -303,7 +306,7 @@ class Run:
         self.likely |= {n for n in self.needy if n not in looks and items[n]["grade"] and hope[n] < CHEAP}
         self.asked = set(sorted(self.needy, key=lambda n: -hope[n])[:max_searched])
         # what needs no request first, then the items that matter most
-        self.order = sorted(range(len(items)), key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
+        self.order = sorted(self.todo, key=lambda n: (n in hope, -hope.get(n, 0), urgency(items[n])))
 
     def remembered(self, needy):
         known = {}
@@ -332,13 +335,14 @@ class Run:
         except MarketError:
             rates = {}
         listed, left = {path: [] for path in (only or self.files)}, dict.fromkeys(self.files, 0)
+        todo = set(self.todo)
         for n, item in enumerate(self.items):
             file = self.files[n]
-            left[file] += n not in rows or rows[n][5] != "done"
+            left[file] += n in todo and (n not in rows or rows[n][5] != "done")
             if file not in listed:
                 continue
             entry = self.details.get(n) or self.old.get(bare(item["text"]))
-            state = rows[n][5] if n in rows else "working" if n == current else "waiting"
+            state = rows[n][5] if n in rows else "done" if n not in todo else "working" if n == current else "waiting"
             if entry is None:
                 entry = detail(None, None, dict(item, worth=None), None, "", None, 1)
             listed[file].append(dict(entry, state=state, likely="cheap" if n in self.likely and state != "done" else None))
@@ -354,12 +358,12 @@ class Run:
             if self.progress:
                 self.write(n, {self.files[n], before or self.files[n]})
                 before = self.files[n]
-                self.progress({"phase": "pricing", "item": self.items[n]["title"], "done": count, "total": len(self.items),
+                self.progress({"phase": "pricing", "item": self.items[n]["title"], "done": count, "total": len(self.order),
                                "searches": sum(1 for m in self.order[count:] if m in self.needy), "saved": len(self.known),
                                "cheap": all(m in self.likely for m in self.order[count:] if m in self.needy)})
             self.one(n)
         if self.progress:
-            self.progress({"phase": "done", "done": len(self.items), "total": len(self.items)})
+            self.progress({"phase": "done", "done": len(self.order), "total": len(self.order)})
         if self.ledger and self.save:
             with contextlib.suppress(MarketError):  # no exchange rate now
                 sales.Ledger(self.market).record(self.items)  # read again: sales marked while this ran are not in the old one
@@ -424,7 +428,7 @@ class Run:
 
     # -- the answer
     def report(self):
-        market, ranked = self.market, [self.rows[n] for n in range(len(self.items))]
+        market, ranked = self.market, [self.rows[n] for n in sorted(self.rows)]
         lines = ["# Item triage (%d)" % len(ranked)]
         if self.prices:
             try:
@@ -458,13 +462,14 @@ class Run:
 
 
 def triage(texts, engine=None, build_xml=None, min_sell=2.0, prices=True, max_searched=None, market=None,
-           save=True, plan_cost=None, progress=None, reuse=True, uses=None, details_file=None):
+           save=True, plan_cost=None, progress=None, reuse=True, uses=None, details_file=None, new=False):
     """reuse: take prices from the history where it can, so that fewer searches are made.
     plan_cost: also try whether crafting for up to this many exalted before selling pays, and answer with a table.
     progress(event): called for every item as it is worked on and done. With it, a refusal of the trade site is waited out
     and the details for the app are saved after every item.
-    details_file: where they are kept; a list with one name per item when the items come from several tabs."""
-    run = Run([parse(t) for t in texts], market or Market(), engine, build_xml, min_sell, prices, save, plan_cost, progress, uses, details_file)
+    details_file: where they are kept; a list with one name per item when the items come from several tabs.
+    new: only items that have no price there yet; the others stay as they are."""
+    run = Run([parse(t) for t in texts], market or Market(), engine, build_xml, min_sell, prices, save, plan_cost, progress, uses, details_file, new)
     run.choose(reuse, max_searched)
     run.work()
     report = run.report()
@@ -486,6 +491,7 @@ def main():
     options.add_argument("--details", help="for the app: the file of the tab, instead of the one that belongs to the items file")
     options.add_argument("--tab", nargs=2, action="append", metavar=("FILE", "DETAILS"), help="for the app: a tab and the file of its prices, instead of the "
                          "items file; give it once per tab: the most promising items of all of them are priced first")
+    options.add_argument("--new", action="store_true", help="only items that have no price yet")
     options.add_argument("--progress", action="store_true", help="for the app: report every item, wait out the trade limits")
     args = options.parse_args()
     if args.plan is not None and (args.no_prices or args.no_upgrades):
@@ -520,7 +526,7 @@ def main():
                 report({"phase": "limit", "wait": seconds})
         market.on_wait = on_wait
     cli.run(lambda: triage(texts, engine, xml, args.min_sell, not args.no_prices, market=market, plan_cost=plan, progress=report,
-                          reuse=not args.no_history, details_file=details))
+                          reuse=not args.no_history, details_file=details, new=args.new))
 
 if __name__ == "__main__":
     main()

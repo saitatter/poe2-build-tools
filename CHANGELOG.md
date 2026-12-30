@@ -9,6 +9,7 @@
 - Tools of the MCP server run at the same time: a price no longer waits for a search that takes minutes, and a second measurement gets an engine of its own.
 - `find_upgrades` answers within about two minutes with what it found so far; the same call again goes on with the searches that are left.
 - The app learns what each modifier and pair of modifiers adds to a price, per kind of item, from every price and listing it sees. Items get a value score, the promising ones are searched first, and `mod_values` shows the weights and how well they do.
+- While the app is open the public tabs are imported every two hours and new items are priced. It waits until nothing was searched for ten minutes, stops for a price check and can be switched off in the settings.
 - Pricing a tab goes from the most promising item to the least by its value score, and says when only cheap looking ones are left. Items with more than 5000 matches take one request instead of two.
 - Tablets are compared with unused ones, and a used one gets the part of their price that it has uses left.
 - Every price check counts as an estimate for a later sale, and `sales` says how close the estimates were to what was paid.

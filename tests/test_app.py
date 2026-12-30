@@ -41,7 +41,7 @@ from PyQt6.QtCore import QEvent, QPoint, QRect, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QTabBar, QPushButton
 
-from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, window as w
+from poe2.app import card, overlay, pages, plate, price_panel, session, stash as page_module, stash_menu, stash_work, upkeep, window as w
 from poe2.app.expedition import ExpeditionPage
 from poe2.core import program
 
@@ -393,6 +393,65 @@ with tempfile.TemporaryDirectory() as folder:
     page.work.stop()
     check("the tabs can be looked at meanwhile, and Stop asks it to end", page.tab == "Tab 1" and beside.asked_to_stop())
     beside.end(True, "stopped at Tab 1")
+    page.work.follow()
+    # the public tabs are kept up to date by the app
+    care, hour, started = page.work.upkeep, 3600, []
+    clock = {"now": 100 * hour, "imported": 97 * hour, "searched": 99 * hour, "account": "Me#1", "new": {"public 1": 2}}
+
+    def begin(kind, names=(), by="", base="", auto=False):
+        started.append((kind, list(names), auto))
+        jobs.Board(by, kind, names or ["public tabs"])
+
+    def over(failed=False):
+        jobs.store.save(jobs.BOARD, dict(jobs.last_board(), running=False, failed=failed))
+        page.work.follow()
+
+    care.now, care.later = lambda: clock["now"], 0  # a Stop above made it wait
+    with mock.patch.multiple(jobs, last_import=lambda path: clock["imported"], last_search=lambda: clock["searched"], settings=lambda: {"account": clock["account"]}), \
+            mock.patch.multiple(upkeep.stash_run, start=begin, new_items=lambda path: clock["new"]):
+        clock["searched"] = clock["now"] - 60
+        care.due()
+        clock.update(searched=99 * hour, account="")
+        care.due()
+        clock["account"] = "Me#1"
+        jobs.remember(auto_import=False)
+        care.due()
+        check("no import on its own right after a search, without an account or when switched off", started == [])
+        jobs.remember(auto_import=True)
+        care.due()
+        check("after two hours the public tabs are imported", started == [("import", [], True)] and care.runs() and "Automatic update" in page.bar.words)
+        care.due()
+        check("only once at a time", len(started) == 1)
+        clock["imported"] = clock["now"]
+        over()
+        check("then the new items are priced", started[1:] == [("price", ["public 1"], True)])
+        with mock.patch.object(stash_work.stash_jobs, "Job", lambda kind, command: types.SimpleNamespace(events=lambda: [], over=False, stop=lambda: None)):
+            page.work.price_one({"text": RING})
+        check("a price check of the user makes it stop", store.load(jobs.BOARD + ".stop").get("id") == jobs.last_board()["id"])
+        page.work.single = None
+        over(failed=True)
+        clock["now"] += 300
+        care.due()
+        check("and wait until it is quiet", len(started) == 2)
+        clock["now"] += 301
+        care.due()
+        check("then it goes on", started[2:] == [("price", ["public 1"], True)])
+        page.work.stop()
+        over(failed=True)
+        clock["now"] += hour
+        care.due()
+        check("after Stop it leaves the site alone for two hours", len(started) == 3)
+        clock.update(now=clock["now"] + 4 * hour, new={"public 1": 270})
+        care.due()
+        over()
+        check("a stash that was never priced is left to the user", started[3:] == [("import", [], True)])
+        clock["imported"] = clock["now"] - 3 * hour
+        care.due()
+        over(failed=True)
+        care.due()
+        check("a failed import is not tried again at once", len(started) == 5)
+    beside.end(True, "stopped at Tab 1")
+    page.work.outside = dict(beside.state)
     page.work.follow()
     check("its end is told", "stopped at Tab 1" in page.bar.words and page.actions["price"].isEnabled() and not problems)
     check("the command for Claude Code names the server", pages.assistant().startswith("claude mcp add --scope user pob --env PYTHONPATH=")

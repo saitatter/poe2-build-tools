@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QInputDialog
 from poe2.app import dialogs, overlay
 from poe2.app.look import with_orbs
 from poe2.app.price_panel import PricePanel
+from poe2.app.upkeep import Upkeep
 from poe2.items import one, stash_hand, stash_jobs, stash_run, stash_tab
 from poe2.items.items import is_item, parse
 from poe2.items.stash_tab import money
@@ -32,6 +33,7 @@ class Work:
         self.answers = {}  # text of a searched item -> (when, what was found)
         self.ears = QTimer(page)  # the clipboard, only while collecting or price checking
         self.ears.timeout.connect(self.listen)
+        self.upkeep = Upkeep(self)
 
     def say(self, text):
         self.message = text
@@ -150,6 +152,7 @@ class Work:
             self.message = (state.get("says") or "it ended without a message") if state.get("id") == before["id"] else ""
             self.page.fill_tabs()
             self.page.stamp = None
+            self.upkeep.ended(state if state.get("id") == before["id"] else {})
         return bool(before or self.outside)
 
     def refresh(self):
@@ -182,6 +185,7 @@ class Work:
             self.page.stamp = None
             self.controls()
         elif self.outside:
+            self.upkeep.stopped()
             stash_jobs.ask_to_stop()
 
     def follow(self):
@@ -285,6 +289,7 @@ class Work:
     def price_one(self, item, chosen=None, fresh=True):
         """item: one of the tab, or what was copied ({"text"} is enough). One search at a time; the last one asked waits.
         fresh=False: a price that was searched in the last hours will do."""
+        self.upkeep.give_way()
         if self.single:
             self.waiting_single = item, chosen, fresh
             return
@@ -404,6 +409,7 @@ class Work:
 
     def close(self):
         self.ears.stop()
+        self.upkeep.close()
         self.panel.hide()
         if self.hand:
             self.hand.finish()

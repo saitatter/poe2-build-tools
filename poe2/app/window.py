@@ -314,6 +314,7 @@ def run(page=None, file=None, image=None, plan=None):
     window.stash.work.price_check(quiet=True)
     window.show()
     window.pages["sales"].session.begin()
+    window.stash.work.upkeep.begin()
     stash_icons.fetch_later(window.stash.icon_folder)
     window.look_for_version()
     if page and page != "stash":

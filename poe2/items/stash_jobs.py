@@ -9,12 +9,13 @@ from poe2.items.items import parse
 from poe2.items.triage import PROGRESS
 from poe2.trade import rules, sales
 from poe2.trade.market import Market
+from poe2.trade.site import RATE
 
 CONFIG = os.path.join(config.ROOT, "config.json")
 BOARD = os.path.join(config.ROOT, "data", "stash_job")
 SILENT = 20  # seconds without a sign after which the program behind the board is taken for dead
 OPTIONS = os.path.join(config.ROOT, "data", "window")
-DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True, "check_version": True}
+DEFAULTS = {"craft": True, "max_cost": 100.0, "min_sell": 2.0, "price_after_collecting": True, "reuse_history": True, "check_version": True, "auto_import": True}
 GUESS = 60.0  # seconds a trade search takes on average under the limits, before any has been timed
 SLOWEST = 90.0  # and at most: a long wait at the start would otherwise make the estimate far too high
 
@@ -78,8 +79,20 @@ def _number(name, text):
 
 
 # -- the programs
-def public_command(account, path):
-    return ["poe2.items.public_tabs", account, "--open", path]
+def public_command(account, path, auto=False):
+    """auto: started by the app itself, so tabs that the user took away stay away."""
+    return ["poe2.items.public_tabs", account, "--open", path] + (["--keep-away"] if auto else [])
+
+
+def last_import(path):
+    """When the public tabs were last read to the end, whoever asked for it."""
+    return store.load(os.path.join(os.path.dirname(path), "imported")).get("time", 0)
+
+
+def last_search():
+    """When any program here last searched the trade site."""
+    history = store.load(RATE).get("history", {})
+    return max((t for kind in ("search", "exchange") for t in history.get(kind, [])), default=0)
 
 
 def save_account(account):
@@ -90,15 +103,15 @@ def save_account(account):
     config.write(CONFIG, values)
 
 
-def price_command(path, chosen, details=None):
-    """path: the scan file, or [(scan file, file of its prices)] to price several tabs together."""
+def price_command(path, chosen, details=None, new=False):
+    """path: the scan file, or [(scan file, file of its prices)] to price several tabs together. new: only what has no price yet."""
     if isinstance(path, list):
         what = [part for files in path for part in ("--tab",) + tuple(files)]
     else:
         what = [path]
     return (["poe2.items.triage"] + what + ["--progress", "--min-sell", "%g" % chosen["min_sell"]]
             + (["--plan", "%g" % chosen["max_cost"]] if chosen["craft"] else []) + ([] if chosen["reuse_history"] else ["--no-history"])
-            + (["--details", details] if details else []))
+            + (["--details", details] if details else []) + (["--new"] if new else []))
 
 
 def estimates_command():
@@ -275,6 +288,11 @@ def _removed(path):
     folder = os.path.join(os.path.dirname(path), "removed_tabs")
     found = [os.path.join(folder, name) for name in os.listdir(folder)] if os.path.isdir(folder) else []
     return sorted(one for one in found if store.exists(os.path.join(one, "tab")))
+
+
+def removed_tabs(path):
+    """The names of all tabs that were taken away and are not there again."""
+    return {store.load(os.path.join(folder, "tab")).get("name") for folder in _removed(path)} - set(tabs(path))
 
 
 def removed_tab(path):
