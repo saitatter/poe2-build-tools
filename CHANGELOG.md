@@ -33,6 +33,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### Refactors
+- Separated To Do, Wealth, Sales and Settings into individual page modules and corrected the MCP command fallback path.
 - Stash now reuses the fitted tab image when filtering or pinning items and skips identical repaints.
 - Remnant scrolling reuses resized reward icons until the list closes.
 - Grouped the Stash, Expedition and Waystones views with their page state. Waystones reuses normalized modifier text and Expedition skips weak pixels when tracing walls.
