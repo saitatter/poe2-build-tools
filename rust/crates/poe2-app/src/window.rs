@@ -483,13 +483,15 @@ impl AppWindow {
         if self.models_rx.is_some() {
             return;
         }
-        self.settings_form.said = "Getting the StashSage price models (may take a few minutes)...".into();
+        self.settings_form.said = "Training Rust GBDT price models from your saved prices and sales...".into();
         self.settings_form.error = false;
         let (tx, rx) = mpsc::channel();
         let data_dir = self.home.join("data");
         let league = self.settings_form.league.clone();
-        let _ = std::thread::Builder::new().name("get-price-models".into()).spawn(move || {
-            let _ = tx.send(poe2::estimates::install(&data_dir, &league));
+        let _ = std::thread::Builder::new().name("train-price-models".into()).spawn(move || {
+            let res = poe2::estimates::train(&data_dir, &league)
+                .map(|s| format!("Trained Rust GBDT on {} items ({} class models, order {:.2}, half within x{:.1}).", s.examples, s.classes, s.order, s.half_within));
+            let _ = tx.send(res);
         });
         self.models_rx = Some(rx);
     }
@@ -3046,7 +3048,7 @@ impl AppWindow {
                     )))
                     .child(format_settings_status(&self.settings_form.said, self.settings_form.error)),
             )
-            .child(section_head("Price models (StashSage)"))
+            .child(section_head("Price models (Rust GBDT)"))
             .child(
                 div()
                     .p(px(10.0))
@@ -3060,12 +3062,12 @@ impl AppWindow {
                     .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(self.settings_form.models_status.clone()))
                     .child(
                         div().child(
-                            render_icon_button("Get price models", Some("import"), false, false, self.models_rx.is_none())
+                            render_icon_button("Train price models", Some("import"), false, false, self.models_rx.is_none())
                                 .id("set-models")
                                 .tooltip(|_, cx| {
                                     tooltip_view(
-                                        "Get price models",
-                                        "Downloads the StashSage price models of your league, or newer ones (~550 MB). Pricing then searches valuable items first and marks likely-cheap ones meanwhile.",
+                                        "Train price models",
+                                        "Trains pure-Rust Gradient Boosted Decision Trees from your saved searches, downloaded listings, combinations, and sales in data/poe2.db. Retrains automatically as more prices accumulate.",
                                         "",
                                         cx,
                                     )

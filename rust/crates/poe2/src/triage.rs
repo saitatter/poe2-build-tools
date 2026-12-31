@@ -136,7 +136,7 @@ pub fn promise(market: &mut Market, book: &Book, history: &History, item: &Item,
         vec![known.typical]
     } else {
         vec![match (looks, u) {
-            (Some(l), 1..=3) => l / 20.0,
+            (Some(l), 1..=3) => l / estimates::PER_PRICE,
             _ => [20.0, 4.0, 1.0, 0.0][u as usize],
         }]
     };

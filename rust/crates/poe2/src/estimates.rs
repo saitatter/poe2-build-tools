@@ -1,414 +1,859 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Which items look valuable, without a search: the price models of StashSage
-//! (https://github.com/rheinze08/StashSage, MIT), ported 1:1 from `poe2/items/estimates.py`.
+//! Pure-Rust Gradient Boosted Decision Tree (GBDT) price estimator trained automatically on the
+//! prices, downloaded listings, combinations, and real sales recorded in `data/poe2.db`.
 //!
-//! Runs the installed `data/stashsage` XGBoost/scikit-learn worker in its isolated Python
-//! environment (the exact same models and folder used by the Python version) to order
-//! searches in `triage.rs` and mark likely-cheap items while waiting.
-use crate::items::Item;
+//! Zero Python, zero external runtimes, and zero separate model files: everything is learned
+//! locally in Rust and stored in `poe2::store` (`price_models`, per league). Predictions are
+//! calibrated in exalted orbs (`log2(max(price, 0.5))` target) and self-validated on a
+//! group-stratified holdout split so the model is only used when it genuinely orders items better
+//! than chance.
+use crate::{
+    items::{Item, parse},
+    store,
+    trade::{history, listings, rules, worth},
+};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-pub const COMMIT: &str = "d7585b5d1855606868c34b13eceef88e38ffb871";
-pub const PER_PRICE: f64 = 20.0;
-pub const CHEAP: f64 = 30.0;
-pub const CLASSES: [&str; 12] = ["Rings", "Amulets", "Belts", "Quivers", "Jewels", "Body Armours", "Boots", "Gloves", "Helmets", "Shields", "Bucklers", "Foci"];
+/// Predicted price in exalted below which an item is considered likely cheap.
+pub const CHEAP: f64 = 2.0;
+/// Scale factor between predicted price and exalted (1.0 because GBDT is calibrated directly in exalted).
+pub const PER_PRICE: f64 = 1.0;
 
-/// Exact restricted-unpickler worker script matching `poe2/items/estimates_worker.py`.
-const WORKER_PY: &str = r#"import json, os, sys, warnings
+/// Minimum total examples required to train a global GBDT model.
+const MIN_GLOBAL_EXAMPLES: usize = 40;
+/// Minimum per-class examples required to train a dedicated specialist model for that class.
+const MIN_CLASS_EXAMPLES: usize = 25;
+/// Minimum validation Spearman rank correlation for the model to be trusted.
+const MIN_ORDER: f64 = 0.20;
+/// Rolling economy window (30 days).
+const SEEN_FOR: f64 = 30.0 * 86400.0;
+/// Auto-retrain interval when data has grown.
+const RETRAIN_AFTER: f64 = 86400.0;
+const RETRAIN_GROWTH: f64 = 1.15;
+const RETRAIN_DELTA: usize = 50;
+/// Lower bound in exalted (matches `worth.rs`).
+const FLOOR: f64 = 0.5;
+/// Maximum number of recent `learned_listings` to train from.
+const MAX_LISTINGS: usize = 6000;
+/// Maximum number of modifier features per GBDT model.
+const MAX_MOD_FEATURES: usize = 96;
+/// Number of leading numeric meta-features before per-mod columns.
+const META_FEATURES: usize = 9;
+/// GBDT hyperparameters (XGBoost-style L2 + Huber gradient clipping).
+const LEARNING_RATE: f64 = 0.08;
+const MAX_DEPTH: usize = 4;
+const MAX_TREES: usize = 80;
+const EARLY_STOP_ROUNDS: usize = 10;
+const L2_LAMBDA: f64 = 3.0;
+const SPLIT_GAMMA: f64 = 0.05;
+const MIN_CHILD_WEIGHT: f64 = 3.0;
+const HUBER_DELTA: f64 = 2.5;
+const MAX_BINS: usize = 16;
 
-ALLOWED = {("builtins", "bytearray"), ("numpy", "dtype"), ("numpy", "ndarray"), ("numpy._core.multiarray", "_reconstruct"),
-           ("numpy._core.multiarray", "scalar"), ("sklearn.pipeline", "Pipeline"), ("sklearn.preprocessing._data", "StandardScaler"),
-           ("xgboost.core", "Booster"), ("xgboost.sklearn", "XGBRegressor")}
+const DOC_NAME: &str = "price_models";
 
+fn now_secs() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
 
-def main():
-    source, models = sys.argv[1:3]
-    os.environ["STASHSAGE_SUPER_MODELS_DIR"] = models
-    sys.path.append(source)
-    warnings.filterwarnings("ignore")
-    texts = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    from poe2trade.utils import ml_super_utils
-    from poe2trade.utils.gui_utils import call_super_prepared, prepare_item_features
-
-    def find_class(self, module, name):
-        if name == "ClippedRegressor" and module.endswith(".utils.train_utils"):
-            return ml_super_utils.ClippedRegressor
-        if (module, name) not in ALLOWED:
-            raise ValueError("a model file asks for %s.%s" % (module, name))
-        return super(ml_super_utils._CompatUnpickler, self).find_class(module, name)
-
-    ml_super_utils._CompatUnpickler.find_class = find_class
-    prices = []
-    for text in texts:
-        try:
-            found = call_super_prepared(prepare_item_features(text))
-            prices.append(float(found["predictions"]["xgb"]) if found else None)
-        except Exception as error:
-            print("%s: %s" % (type(error).__name__, error), file=sys.stderr)
-            prices.append(None)
-    print("RESULT " + json.dumps(prices))
-
-
-if __name__ == "__main__":
-    main()
-"#;
-
+/// Summary metadata of the trained pure-Rust GBDT models for one league.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ReadyInfo {
+pub struct ModelSummary {
     pub league: String,
-    pub commit: String,
-    pub release: String,
-    pub time: f64,
+    pub examples: usize,
+    pub classes: usize,
+    /// Validation Spearman rank correlation (-1..1, higher is better).
+    pub order: f64,
+    /// Median multiplicative error on held-out items (e.g. 1.8 means half within x1.8).
+    pub half_within: f64,
+    pub rmse: f64,
+    pub useful: bool,
+    pub trained_at: f64,
+    pub source_count: usize,
 }
 
-pub fn home_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("stashsage")
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum TreeNode {
+    Leaf(f64),
+    Split { feature: usize, threshold: f64, left: usize, right: usize },
 }
 
-pub fn python_exe(data_dir: &Path) -> PathBuf {
-    let env = home_dir(data_dir).join("env");
-    if cfg!(windows) { env.join("Scripts").join("python.exe") } else { env.join("bin").join("python") }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DecisionTree {
+    nodes: Vec<TreeNode>,
 }
 
-/// Returns the installed StashSage model metadata for `league`, or `None` if not installed or mismatched.
-pub fn ready(data_dir: &Path, league: &str) -> Option<ReadyInfo> {
-    let raw = fs::read_to_string(home_dir(data_dir).join("ready.json")).ok()?;
-    let kept: ReadyInfo = serde_json::from_str(&raw).ok()?;
-    (kept.league == league && kept.commit == COMMIT).then_some(kept)
-}
-
-/// Whether the StashSage ML models apply to this item (matching `poe2/items/estimates.py::fits`).
-pub fn fits(item: &Item) -> bool {
-    CLASSES.contains(&item.class.as_str()) && matches!(item.rarity.as_str(), "Rare" | "Magic") && !item.unidentified && !item.mods.is_empty()
-}
-
-fn ensure_worker(data_dir: &Path) -> Result<PathBuf, String> {
-    if let Some(root) = data_dir.parent() {
-        let repo_worker = root.join("poe2").join("items").join("estimates_worker.py");
-        if repo_worker.is_file() {
-            return Ok(repo_worker);
-        }
-    }
-    let dir = home_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join("estimates_worker.py");
-    fs::write(&path, WORKER_PY).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
-/// Ask the installed StashSage XGBoost models for raw estimates of each item text.
-pub fn ask(data_dir: &Path, texts: &[String]) -> Result<Vec<Option<f64>>, String> {
-    if texts.is_empty() {
-        return Ok(vec![]);
-    }
-    let dir = home_dir(data_dir);
-    let py = python_exe(data_dir);
-    if !py.is_file() {
-        return Err(format!("StashSage Python environment not found at {}", py.display()));
-    }
-    let worker = ensure_worker(data_dir)?;
-    let source = dir.join("source");
-    let models = dir.join("models");
-
-    let mut cmd = Command::new(&py);
-    cmd.arg("-I")
-        .arg(&worker)
-        .arg(&source)
-        .arg(&models)
-        .env("APPDATA", &dir)
-        .env("LOCALAPPDATA", &dir)
-        .env("USERPROFILE", &dir)
-        .env("HOME", &dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let payload = serde_json::to_vec(texts).map_err(|e| e.to_string())?;
-        stdin.write_all(&payload).map_err(|e| e.to_string())?;
-    }
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let answer_line = stdout.lines().rev().find(|l| l.starts_with("RESULT "));
-    if !output.status.success() || answer_line.is_none() {
-        let last_err = stderr.trim().lines().last().unwrap_or("no answer");
-        return Err(last_err.to_owned());
-    }
-    let parsed: Vec<Option<f64>> = serde_json::from_str(&answer_line.unwrap()[7..]).map_err(|e| e.to_string())?;
-    if parsed.len() != texts.len() {
-        return Err(format!("{} answers for {} items", parsed.len(), texts.len()));
-    }
-    Ok(parsed)
-}
-
-/// Returns `({item_index: raw_estimate}, None or error_reason)` for items that `fits()` accepts.
-pub fn of(data_dir: &Path, items: &[Item], league: &str) -> (HashMap<usize, f64>, Option<String>) {
-    let wanted: Vec<usize> = items.iter().enumerate().filter(|(_, item)| fits(item)).map(|(n, _)| n).collect();
-    if wanted.is_empty() || ready(data_dir, league).is_none() {
-        return (HashMap::new(), None);
-    }
-    let texts: Vec<String> = wanted.iter().map(|&n| items[n].text.clone()).collect();
-    match ask(data_dir, &texts) {
-        Ok(found) => {
-            let map = wanted.into_iter().zip(found).filter_map(|(n, p)| p.filter(|&v| v > 0.0).map(|v| (n, v))).collect();
-            (map, None)
-        }
-        Err(err) => (HashMap::new(), Some(format!("the price models did not answer: {err}"))),
-    }
-}
-
-const RELEASE_URL: &str = "https://api.github.com/repos/rheinze08/StashSage/releases/latest";
-const PACKAGES: [&str; 6] = ["numpy==2.2.6", "pandas==2.3.3", "scipy==1.15.3", "scikit-learn==1.6.1", "xgboost==3.0.5", "requests==2.32.5"];
-
-fn http_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(90))).build().new_agent();
-    let reply = agent.get(url).header("User-Agent", "poe2-price-helper").call().map_err(|e| format!("cannot download {url}: {e}"))?;
-    reply.into_body().with_config().limit(256 * 1024 * 1024).read_to_vec().map_err(|e| format!("cannot read {url}: {e}"))
-}
-
-fn find_system_python() -> Result<Vec<String>, String> {
-    let candidates: &[&[&str]] = if cfg!(windows) {
-        &[&["py", "-3.13"], &["py", "-3.12"], &["py", "-3.11"], &["python"]]
-    } else {
-        &[&["python3.13"], &["python3.12"], &["python3.11"], &["python3"]]
-    };
-    for &cmd in candidates {
-        let mut proc = Command::new(cmd[0]);
-        proc.args(&cmd[1..]).args(["-c", "import tkinter, venv"]).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            proc.creation_flags(0x0800_0000);
-        }
-        if proc.status().is_ok_and(|s| s.success()) {
-            return Ok(cmd.iter().map(|s| (*s).to_owned()).collect());
-        }
-    }
-    Err("the price models need Python 3.11-3.13 installed on this computer (for StashSage's XGBoost runtime)".into())
-}
-
-fn sha256_hex(data: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74,
-        0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d,
-        0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e,
-        0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
-        0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = data.to_vec();
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-    for block in padded.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[i * 4], block[i * 4 + 1], block[i * 4 + 2], block[i * 4 + 3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (slot, delta) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-            *slot = slot.wrapping_add(delta);
-        }
-    }
-    h.iter().map(|v| format!("{v:08x}")).collect()
-}
-
-fn slug_league(league: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for ch in league.chars() {
-        if ch.is_ascii_alphanumeric() {
-            if dash && !out.is_empty() {
-                out.push('-');
+impl DecisionTree {
+    fn predict(&self, features: &[f64]) -> f64 {
+        let mut idx = 0;
+        loop {
+            match self.nodes.get(idx) {
+                Some(TreeNode::Leaf(v)) => return *v,
+                Some(TreeNode::Split { feature, threshold, left, right }) => {
+                    let val = features.get(*feature).copied().unwrap_or(0.0);
+                    idx = if val <= *threshold { *left } else { *right };
+                }
+                None => return 0.0,
             }
-            out.push(ch.to_ascii_lowercase());
-            dash = false;
-        } else {
-            dash = true;
         }
+    }
+}
+
+/// A single trained GBDT ensemble predicting `log2(max(price_ex, 0.5))`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GbdtEnsemble {
+    base_score: f64,
+    learning_rate: f64,
+    /// `(mod_template, p95_scale)` for features `[META_FEATURES .. META_FEATURES + mods.len()]`.
+    mods: Vec<(String, f64)>,
+    trees: Vec<DecisionTree>,
+    examples: usize,
+    val_order: f64,
+    val_half_within: f64,
+    val_rmse: f64,
+}
+
+impl GbdtEnsemble {
+    fn featurize(&self, class_prior: f64, rolls: &[(String, f64)], ilvl: f64, is_rare: f64, is_fractured: f64) -> Vec<f64> {
+        let mut f = vec![0.0_f64; META_FEATURES + self.mods.len()];
+        let mut mod_map: HashMap<&str, f64> = HashMap::with_capacity(rolls.len());
+        let mut total_res = 0.0_f64;
+        for (name, val) in rolls {
+            *mod_map.entry(name.as_str()).or_insert(0.0) += *val;
+            if name == "resistance" || name.contains("chaos resistance") {
+                total_res += *val;
+            }
+        }
+        let mut max_norm = 0.0_f64;
+        let mut sum_norm = 0.0_f64;
+        let mut high_tier = 0.0_f64;
+        for (i, (name, scale)) in self.mods.iter().enumerate() {
+            if let Some(&v) = mod_map.get(name.as_str()) {
+                let norm = (v / scale.max(1e-6)).clamp(-2.0, 2.5);
+                f[META_FEATURES + i] = norm;
+                let a = norm.abs();
+                if a > max_norm {
+                    max_norm = a;
+                }
+                sum_norm += a;
+                if a >= 0.75 {
+                    high_tier += 1.0;
+                }
+            }
+        }
+        f[0] = class_prior;
+        f[1] = rolls.len() as f64;
+        f[2] = ilvl;
+        f[3] = is_rare;
+        f[4] = is_fractured;
+        f[5] = total_res;
+        f[6] = max_norm;
+        f[7] = sum_norm;
+        f[8] = high_tier;
+        f
+    }
+
+    fn predict_log2(&self, features: &[f64]) -> f64 {
+        let mut pred = self.base_score;
+        for tree in &self.trees {
+            pred += self.learning_rate * tree.predict(features);
+        }
+        pred
+    }
+}
+
+/// Persisted bundle of GBDT models for one league (one global + optional per-class specialists).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PriceModels {
+    summary: ModelSummary,
+    class_priors: BTreeMap<String, f64>,
+    global_prior: f64,
+    global: GbdtEnsemble,
+    per_class: BTreeMap<String, GbdtEnsemble>,
+}
+
+impl PriceModels {
+    fn predict_item(&self, item: &Item) -> Option<f64> {
+        if !self.summary.useful || !fits(item) {
+            return None;
+        }
+        let rolls = worth::rolls_of(&history::shape(&item.mods));
+        let class_prior = self.class_priors.get(&item.class).copied().unwrap_or(self.global_prior);
+        let ilvl = f64::from(item.ilvl);
+        let is_rare = if item.rarity == "Rare" { 1.0 } else { 0.0 };
+        let is_fractured = if item.fractured.is_empty() { 0.0 } else { 1.0 };
+
+        let ensemble = self.per_class.get(&item.class).filter(|m| m.val_order >= MIN_ORDER).unwrap_or(&self.global);
+        let feats = ensemble.featurize(class_prior, &rolls, ilvl, is_rare, is_fractured);
+        let log2_price = ensemble.predict_log2(&feats);
+        if !log2_price.is_finite() {
+            return None;
+        }
+        Some(log2_price.exp2().max(FLOOR))
+    }
+}
+
+#[derive(Debug, Clone)]
+struct TrainExample {
+    class: String,
+    rolls: Vec<(String, f64)>,
+    ilvl: f64,
+    is_rare: f64,
+    is_fractured: f64,
+    target_log2: f64,
+    weight: f64,
+    group: String,
+}
+
+/// Whether the GBDT price models apply to this item (Rare or Magic gear with modifiers).
+pub fn fits(item: &Item) -> bool {
+    matches!(item.rarity.as_str(), "Rare" | "Magic") && !item.unidentified && !item.mods.is_empty()
+}
+
+fn source_count(data_dir: &Path, league: &str) -> usize {
+    let prefix = format!("{league}|");
+    let count = |name: &str, pfx: &str| store::entries(data_dir.join(name), pfx).map_or(0, |v| v.len());
+    count("price_history", &prefix)
+        + count("learned_listings", &prefix)
+        + count("market_items", &prefix)
+        + count("sales", &prefix)
+        + count("combos", &format!("{league}|prices|"))
+}
+
+fn collect_examples(data_dir: &Path, league: &str, now: f64) -> Vec<TrainExample> {
+    let since = now - SEEN_FOR;
+    let mut out = vec![];
+    let prefix = format!("{league}|");
+
+    // 1. Real sales (highest weight)
+    if let Ok(rows) = store::entries(data_dir.join("sales"), &prefix) {
+        for (idx, (_, row)) in rows.into_iter().enumerate() {
+            let state = row["state"].as_str().unwrap_or("");
+            let got = row["got"].as_f64().filter(|&v| v > 0.0);
+            let when = row["sold_at"].as_f64().or_else(|| row["time"].as_f64()).unwrap_or(now);
+            if state == "sold"
+                && when > since
+                && let (Some(price), Some(text)) = (got, row["text"].as_str())
+            {
+                let item = parse(text);
+                if fits(&item) {
+                    let rolls = worth::rolls_of(&history::shape(&item.mods));
+                    if !rolls.is_empty() {
+                        out.push(TrainExample {
+                            class: item.class,
+                            rolls,
+                            ilvl: f64::from(item.ilvl),
+                            is_rare: if item.rarity == "Rare" { 1.0 } else { 0.0 },
+                            is_fractured: if item.fractured.is_empty() { 0.0 } else { 1.0 },
+                            target_log2: price.max(FLOOR).log2(),
+                            weight: 1.5,
+                            group: format!("sale:{idx}"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Searched items (`price_history`)
+    if let Ok(rows) = history::rows(data_dir, league) {
+        for row in rows.into_iter().filter(|r| r.time > since) {
+            if let Some(price) = row.price.typical.filter(|&p| p > 0.0) {
+                let rolls = worth::rolls_of(&row.shape);
+                if !rolls.is_empty() {
+                    out.push(TrainExample {
+                        class: row.class,
+                        rolls,
+                        ilvl: 0.0,
+                        is_rare: 1.0,
+                        is_fractured: 0.0,
+                        target_log2: price.max(FLOOR).log2(),
+                        weight: 1.0,
+                        group: row.id,
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Full near-price trade listings (`market_items`)
+    if let Ok(rows) = store::entries(data_dir.join("market_items"), &prefix) {
+        for (key, row) in rows {
+            let when = row["time"].as_f64().unwrap_or(0.0);
+            let price = row["worth"].as_f64().filter(|&p| p > 0.0);
+            let class = row["class"].as_str();
+            let item_val = &row["item"];
+            if when > since
+                && let (Some(price), Some(class)) = (price, class)
+                && item_val.is_object()
+            {
+                let rarity = item_val["rarity"].as_str().unwrap_or("Rare");
+                if !matches!(rarity, "Rare" | "Magic") || item_val["corrupted"].as_bool() == Some(true) {
+                    continue;
+                }
+                let mods = listings::modifiers(item_val);
+                let rolls = worth::rolls_of(&history::shape(&mods));
+                if !rolls.is_empty() {
+                    let ilvl = item_val["ilvl"].as_f64().unwrap_or(0.0);
+                    let fractured = item_val["fracturedMods"].as_array().is_some_and(|a| !a.is_empty());
+                    out.push(TrainExample {
+                        class: class.to_owned(),
+                        rolls,
+                        ilvl,
+                        is_rare: if rarity == "Rare" { 1.0 } else { 0.0 },
+                        is_fractured: if fractured { 1.0 } else { 0.0 },
+                        target_log2: price.max(FLOOR).log2(),
+                        weight: 0.8,
+                        group: format!("mkt:{key}"),
+                    });
+                }
+            }
+        }
+    }
+
+    // 4. Downloaded listing shapes (`learned_listings`)
+    #[derive(Deserialize)]
+    struct LearnedListing {
+        class: String,
+        shape: history::Shape,
+        price: f64,
+        time: f64,
+        of: Option<String>,
+    }
+    if let Ok(kept) = store::entries(data_dir.join("learned_listings"), &prefix) {
+        let mut recent: Vec<(String, LearnedListing)> = kept
+            .into_iter()
+            .filter_map(|(k, v)| serde_json::from_value::<LearnedListing>(v).ok().map(|l| (k, l)))
+            .filter(|(_, l)| l.time > since && l.price > 0.0)
+            .collect();
+        recent.sort_by(|a, b| a.1.time.total_cmp(&b.1.time));
+        let start = recent.len().saturating_sub(MAX_LISTINGS);
+        for (k, row) in recent.drain(start..) {
+            let rolls = worth::rolls_of(&row.shape);
+            if !rolls.is_empty() {
+                out.push(TrainExample {
+                    class: row.class,
+                    rolls,
+                    ilvl: 0.0,
+                    is_rare: 1.0,
+                    is_fractured: 0.0,
+                    target_log2: row.price.max(FLOOR).log2(),
+                    weight: 0.6,
+                    group: row.of.unwrap_or(k),
+                });
+            }
+        }
+    }
+
+    // 5. Known modifier combination prices (`combos`)
+    if let Ok(kept) = store::entries(data_dir.join("combos"), &format!("{league}|prices|")) {
+        for (key, row) in kept {
+            let price = row["price"].as_f64().filter(|&p| p > 0.0 && row["time"].as_f64().is_some_and(|t| t > since));
+            let mut parts = key.splitn(4, '|').skip(2);
+            if let (Some(price), Some(class), Some(needs)) = (price, parts.next(), parts.next().and_then(|m| serde_json::from_str::<Vec<(String, Option<f64>)>>(m).ok()))
+            {
+                let needs: Vec<(String, f64)> = needs.into_iter().map(|(text, least)| (rules::template(&text), least.unwrap_or(0.0))).collect();
+                if !needs.iter().any(|(text, _)| text == "dps" || text == "pdps") {
+                    let rolls = worth::rolls_of(&needs);
+                    if !rolls.is_empty() {
+                        out.push(TrainExample {
+                            class: class.to_owned(),
+                            rolls,
+                            ilvl: 0.0,
+                            is_rare: 1.0,
+                            is_fractured: 0.0,
+                            target_log2: price.max(FLOOR).log2(),
+                            weight: 0.4,
+                            group: format!("combo:{key}"),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+/// Stable deterministic hash to assign groups to train (80%) vs validation (20%).
+fn group_is_val(group: &str) -> bool {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in group.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h.is_multiple_of(5)
+}
+
+fn select_mods(examples: &[&TrainExample]) -> Vec<(String, f64)> {
+    let mut by_mod: HashMap<&str, Vec<f64>> = HashMap::new();
+    for ex in examples {
+        for (name, val) in &ex.rolls {
+            by_mod.entry(name.as_str()).or_default().push(val.abs());
+        }
+    }
+    let mut ranked: Vec<(&str, usize, f64)> = by_mod
+        .into_iter()
+        .filter(|(_, vals)| vals.len() >= 2)
+        .map(|(name, mut vals)| {
+            vals.sort_by(|a, b| a.total_cmp(b));
+            let p95 = vals[((vals.len() - 1) * 95) / 100].max(1.0);
+            (name, vals.len(), p95)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    ranked.truncate(MAX_MOD_FEATURES);
+    ranked.into_iter().map(|(name, _, p95)| (name.to_owned(), p95)).collect()
+}
+
+fn build_thresholds(xs: &[Vec<f64>], n_features: usize) -> Vec<Vec<f64>> {
+    let mut out = vec![Vec::new(); n_features];
+    for (f, dst) in out.iter_mut().enumerate() {
+        let mut vals: Vec<f64> = xs.iter().map(|row| row[f]).filter(|v| v.is_finite()).collect();
+        if vals.len() < 2 {
+            continue;
+        }
+        vals.sort_by(|a, b| a.total_cmp(b));
+        vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        if vals.len() < 2 {
+            continue;
+        }
+        let n_bins = (vals.len() - 1).min(MAX_BINS);
+        let mut cuts: Vec<f64> = Vec::with_capacity(n_bins);
+        for b in 1..=n_bins {
+            let idx = (b * (vals.len() - 1)) / (n_bins + 1);
+            let cut = 0.5 * (vals[idx] + vals[idx + 1]);
+            if cuts.last().is_none_or(|&prev| (cut - prev).abs() > 1e-9) {
+                cuts.push(cut);
+            }
+        }
+        *dst = cuts;
     }
     out
 }
 
-/// Pure-Rust installer for StashSage XGBoost price models into `data/stashsage` (no dependency on `poe2/items/estimates.py`).
-pub fn install(data_dir: &Path, league: &str) -> Result<String, String> {
-    let dir = home_dir(data_dir);
-    let source = dir.join("source");
-    let models = dir.join("models");
-    let env_dir = dir.join("env");
-    let ready_path = dir.join("ready.json");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+fn build_tree(xs: &[Vec<f64>], grads: &[f64], hess: &[f64], indices: &[usize], thresholds: &[Vec<f64>], depth: usize, nodes: &mut Vec<TreeNode>) -> usize {
+    let total_g: f64 = indices.iter().map(|&i| grads[i]).sum();
+    let total_h: f64 = indices.iter().map(|&i| hess[i]).sum();
+    let leaf_val = -total_g / (total_h + L2_LAMBDA);
 
-    let rel_bytes = http_bytes(RELEASE_URL)?;
-    let release: serde_json::Value = serde_json::from_slice(&rel_bytes).map_err(|e| e.to_string())?;
-    let tag = release["tag_name"].as_str().unwrap_or("latest").to_owned();
-    let prefix = format!("{}__super_models__", slug_league(league));
-    let mut files: Vec<(String, String, String)> = vec![];
-    for a in release["assets"].as_array().into_iter().flatten() {
-        let name = a["name"].as_str().unwrap_or("");
-        if let Some(rest) = name.strip_prefix(&prefix)
-            && (rest.ends_with("_xgb_model.pkl") || rest.ends_with("_xgb_model.pricing.json") || rest.ends_with("category_segment_stats.json"))
-            && let Some(url) = a["browser_download_url"].as_str()
+    if depth >= MAX_DEPTH || indices.len() < 6 || total_h < MIN_CHILD_WEIGHT * 2.0 {
+        let id = nodes.len();
+        nodes.push(TreeNode::Leaf(leaf_val));
+        return id;
+    }
+
+    let parent_score = (total_g * total_g) / (total_h + L2_LAMBDA);
+    let mut best_gain = SPLIT_GAMMA;
+    let mut best_feat = 0usize;
+    let mut best_thr = 0.0_f64;
+    let mut found = false;
+
+    for (feat, cuts) in thresholds.iter().enumerate() {
+        if cuts.is_empty() {
+            continue;
+        }
+        let k = cuts.len() + 1;
+        let mut bin_g = vec![0.0_f64; k];
+        let mut bin_h = vec![0.0_f64; k];
+        for &i in indices {
+            let v = xs[i][feat];
+            let b = cuts.partition_point(|&c| v > c);
+            bin_g[b] += grads[i];
+            bin_h[b] += hess[i];
+        }
+        let mut left_g = 0.0;
+        let mut left_h = 0.0;
+        for (b, &cut) in cuts.iter().enumerate() {
+            left_g += bin_g[b];
+            left_h += bin_h[b];
+            let right_h = total_h - left_h;
+            if left_h < MIN_CHILD_WEIGHT || right_h < MIN_CHILD_WEIGHT {
+                continue;
+            }
+            let right_g = total_g - left_g;
+            let gain = 0.5 * ((left_g * left_g) / (left_h + L2_LAMBDA) + (right_g * right_g) / (right_h + L2_LAMBDA) - parent_score);
+            if gain > best_gain {
+                best_gain = gain;
+                best_feat = feat;
+                best_thr = cut;
+                found = true;
+            }
+        }
+    }
+
+    if !found {
+        let id = nodes.len();
+        nodes.push(TreeNode::Leaf(leaf_val));
+        return id;
+    }
+
+    let mut left_idx = Vec::with_capacity(indices.len());
+    let mut right_idx = Vec::with_capacity(indices.len());
+    for &i in indices {
+        if xs[i][best_feat] <= best_thr {
+            left_idx.push(i);
+        } else {
+            right_idx.push(i);
+        }
+    }
+    if left_idx.is_empty() || right_idx.is_empty() {
+        let id = nodes.len();
+        nodes.push(TreeNode::Leaf(leaf_val));
+        return id;
+    }
+
+    let my_id = nodes.len();
+    nodes.push(TreeNode::Leaf(leaf_val)); // placeholder
+    let left_id = build_tree(xs, grads, hess, &left_idx, thresholds, depth + 1, nodes);
+    let right_id = build_tree(xs, grads, hess, &right_idx, thresholds, depth + 1, nodes);
+    nodes[my_id] = TreeNode::Split { feature: best_feat, threshold: best_thr, left: left_id, right: right_id };
+    my_id
+}
+
+fn ranks(values: &[f64]) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..values.len()).collect();
+    order.sort_by(|&a, &b| values[a].total_cmp(&values[b]));
+    let mut out = vec![0.0_f64; values.len()];
+    let mut i = 0;
+    while i < order.len() {
+        let mut j = i + 1;
+        while j < order.len() && (values[order[j]] - values[order[i]]).abs() < 1e-12 {
+            j += 1;
+        }
+        let avg = 0.5 * ((i + j - 1) as f64);
+        for &idx in &order[i..j] {
+            out[idx] = avg;
+        }
+        i = j;
+    }
+    out
+}
+
+fn spearman(actual: &[f64], pred: &[f64]) -> f64 {
+    if actual.len() < 3 || actual.len() != pred.len() {
+        return 0.0;
+    }
+    let ra = ranks(actual);
+    let rp = ranks(pred);
+    let n = ra.len() as f64;
+    let ma = ra.iter().sum::<f64>() / n;
+    let mp = rp.iter().sum::<f64>() / n;
+    let mut num = 0.0;
+    let mut da = 0.0;
+    let mut dp = 0.0;
+    for i in 0..ra.len() {
+        let xa = ra[i] - ma;
+        let xp = rp[i] - mp;
+        num += xa * xp;
+        da += xa * xa;
+        dp += xp * xp;
+    }
+    if da <= 1e-12 || dp <= 1e-12 { 0.0 } else { (num / (da * dp).sqrt()).clamp(-1.0, 1.0) }
+}
+
+fn eval_metrics(actual: &[f64], pred: &[f64]) -> (f64, f64, f64) {
+    if actual.is_empty() {
+        return (0.0, 2.0, 0.0);
+    }
+    let mse = actual.iter().zip(pred.iter()).map(|(a, p)| (a - p) * (a - p)).sum::<f64>() / actual.len() as f64;
+    let mut abs_errs: Vec<f64> = actual.iter().zip(pred.iter()).map(|(a, p)| (a - p).abs()).collect();
+    abs_errs.sort_by(|a, b| a.total_cmp(b));
+    let med = abs_errs[abs_errs.len() / 2];
+    (spearman(actual, pred), med.exp2(), mse.sqrt())
+}
+
+fn train_ensemble(examples: &[&TrainExample], class_priors: &BTreeMap<String, f64>, global_prior: f64) -> Option<GbdtEnsemble> {
+    if examples.len() < 12 {
+        return None;
+    }
+    let mods = select_mods(examples);
+    let mut train_idx = vec![];
+    let mut val_idx = vec![];
+    for (i, ex) in examples.iter().enumerate() {
+        if group_is_val(&ex.group) {
+            val_idx.push(i);
+        } else {
+            train_idx.push(i);
+        }
+    }
+    // Guarantee non-empty validation & train splits even on small/single-group synthetic sets
+    if val_idx.len() < 4 || train_idx.len() < 8 {
+        train_idx.clear();
+        val_idx.clear();
+        for i in 0..examples.len() {
+            if i.is_multiple_of(5) {
+                val_idx.push(i);
+            } else {
+                train_idx.push(i);
+            }
+        }
+    }
+
+    let tmp_model = GbdtEnsemble {
+        base_score: 0.0,
+        learning_rate: LEARNING_RATE,
+        mods: mods.clone(),
+        trees: vec![],
+        examples: examples.len(),
+        val_order: 0.0,
+        val_half_within: 2.0,
+        val_rmse: 0.0,
+    };
+
+    let xs: Vec<Vec<f64>> = examples
+        .iter()
+        .map(|ex| {
+            let prior = class_priors.get(&ex.class).copied().unwrap_or(global_prior);
+            tmp_model.featurize(prior, &ex.rolls, ex.ilvl, ex.is_rare, ex.is_fractured)
+        })
+        .collect();
+
+    let w_sum: f64 = train_idx.iter().map(|&i| examples[i].weight).sum();
+    let base_score = train_idx.iter().map(|&i| examples[i].target_log2 * examples[i].weight).sum::<f64>() / w_sum.max(1e-9);
+
+    let train_xs: Vec<Vec<f64>> = train_idx.iter().map(|&i| xs[i].clone()).collect();
+    let thresholds = build_thresholds(&train_xs, META_FEATURES + mods.len());
+
+    let mut train_preds = vec![base_score; examples.len()];
+    let mut grads = vec![0.0_f64; examples.len()];
+    let mut hess = vec![0.0_f64; examples.len()];
+    let val_actual: Vec<f64> = val_idx.iter().map(|&i| examples[i].target_log2).collect();
+
+    let mut trees = Vec::with_capacity(MAX_TREES);
+    let mut best_rmse = f64::INFINITY;
+    let mut best_len = 0usize;
+    let mut stale = 0usize;
+
+    for _round in 0..MAX_TREES {
+        for &i in &train_idx {
+            let diff = train_preds[i] - examples[i].target_log2;
+            let g = diff.clamp(-HUBER_DELTA, HUBER_DELTA) * examples[i].weight;
+            let h = if diff.abs() <= HUBER_DELTA { examples[i].weight } else { 0.25 * examples[i].weight };
+            grads[i] = g;
+            hess[i] = h;
+        }
+        let mut nodes = Vec::with_capacity(31);
+        build_tree(&xs, &grads, &hess, &train_idx, &thresholds, 0, &mut nodes);
+        let tree = DecisionTree { nodes };
+        for i in 0..examples.len() {
+            train_preds[i] += LEARNING_RATE * tree.predict(&xs[i]);
+        }
+        trees.push(tree);
+
+        let val_pred: Vec<f64> = val_idx.iter().map(|&i| train_preds[i]).collect();
+        let rmse = (val_actual.iter().zip(val_pred.iter()).map(|(a, p)| (a - p) * (a - p)).sum::<f64>() / val_actual.len().max(1) as f64).sqrt();
+        if rmse + 1e-4 < best_rmse {
+            best_rmse = rmse;
+            best_len = trees.len();
+            stale = 0;
+        } else {
+            stale += 1;
+            if stale >= EARLY_STOP_ROUNDS {
+                break;
+            }
+        }
+    }
+
+    trees.truncate(best_len.max(1));
+    let mut ensemble =
+        GbdtEnsemble { base_score, learning_rate: LEARNING_RATE, mods, trees, examples: examples.len(), val_order: 0.0, val_half_within: 2.0, val_rmse: 0.0 };
+
+    let val_pred: Vec<f64> = val_idx.iter().map(|&i| ensemble.predict_log2(&xs[i])).collect();
+    let (val_order, val_half_within, val_rmse) = eval_metrics(&val_actual, &val_pred);
+    ensemble.val_order = (val_order * 100.0).round() / 100.0;
+    ensemble.val_half_within = (val_half_within * 10.0).round() / 10.0;
+    ensemble.val_rmse = (val_rmse * 1000.0).round() / 1000.0;
+
+    Some(ensemble)
+}
+
+fn load_models(data_dir: &Path, league: &str) -> Option<PriceModels> {
+    let all = store::load(data_dir.join(DOC_NAME)).ok()?;
+    serde_json::from_value(all.get(league)?.clone()).ok()
+}
+
+fn save_models(data_dir: &Path, league: &str, models: &PriceModels) -> Result<(), String> {
+    let file = data_dir.join(DOC_NAME);
+    store::transaction(&file, || {
+        let mut all = store::load(&file)?;
+        if !all.is_object() {
+            all = json!({});
+        }
+        all[league] = serde_json::to_value(models).unwrap_or(Value::Null);
+        store::save(&file, &all)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Summary of the currently trained pure-Rust GBDT models for `league`, if any.
+pub fn ready(data_dir: &Path, league: &str) -> Option<ModelSummary> {
+    load_models(data_dir, league).map(|m| m.summary)
+}
+
+/// Train (or retrain) the pure-Rust GBDT price models for `league` from `data/poe2.db` and persist them.
+pub fn train(data_dir: &Path, league: &str) -> Result<ModelSummary, String> {
+    let now = now_secs();
+    let examples = collect_examples(data_dir, league, now);
+    if examples.len() < MIN_GLOBAL_EXAMPLES {
+        return Err(format!(
+            "Not enough priced items in {league} yet ({} found, need at least {MIN_GLOBAL_EXAMPLES}). Price a stash tab first and the models will train automatically.",
+            examples.len()
+        ));
+    }
+    let w_total: f64 = examples.iter().map(|e| e.weight).sum();
+    let global_prior = examples.iter().map(|e| e.target_log2 * e.weight).sum::<f64>() / w_total.max(1e-9);
+
+    // Empirical-Bayes smoothed per-class prior
+    let mut by_class: BTreeMap<String, Vec<&TrainExample>> = BTreeMap::new();
+    for ex in &examples {
+        by_class.entry(ex.class.clone()).or_default().push(ex);
+    }
+    let mut class_priors = BTreeMap::new();
+    for (cls, list) in &by_class {
+        let cw: f64 = list.iter().map(|e| e.weight).sum();
+        let csum: f64 = list.iter().map(|e| e.target_log2 * e.weight).sum();
+        class_priors.insert(cls.clone(), (csum + 5.0 * global_prior) / (cw + 5.0));
+    }
+
+    let all_refs: Vec<&TrainExample> = examples.iter().collect();
+    let global = train_ensemble(&all_refs, &class_priors, global_prior).ok_or_else(|| "could not train global GBDT model".to_owned())?;
+
+    let mut per_class = BTreeMap::new();
+    for (cls, list) in &by_class {
+        if list.len() >= MIN_CLASS_EXAMPLES
+            && let Some(model) = train_ensemble(list, &class_priors, global_prior)
+            && model.val_order >= MIN_ORDER
         {
-            let digest = a["digest"].as_str().unwrap_or("").trim_start_matches("sha256:").to_owned();
-            files.push((rest.to_owned(), url.to_owned(), digest));
-        }
-    }
-    if !files.iter().any(|(n, ..)| n.ends_with(".pkl")) {
-        return Err(format!("StashSage has no price models for the league {league} yet"));
-    }
-
-    let kept = ready(data_dir, league).is_some();
-    let _ = fs::remove_file(&ready_path);
-
-    if !kept {
-        let py_cmd = find_system_python()?;
-        let zip_url = format!("https://codeload.github.com/rheinze08/StashSage/zip/{COMMIT}");
-        let zip_bytes = http_bytes(&zip_url)?;
-        let zip_path = dir.join("source.zip");
-        let unpack_dir = dir.join("source_unpack");
-        let _ = fs::remove_dir_all(&unpack_dir);
-        let _ = fs::remove_dir_all(&source);
-        fs::write(&zip_path, &zip_bytes).map_err(|e| e.to_string())?;
-
-        let mut ex = Command::new("powershell");
-        ex.args(["-NoProfile", "-Command", &format!("Expand-Archive -Force -LiteralPath '{}' -DestinationPath '{}'", zip_path.display(), unpack_dir.display())]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            ex.creation_flags(0x0800_0000);
-        }
-        let st = ex.status().map_err(|e| format!("cannot extract StashSage source: {e}"))?;
-        let _ = fs::remove_file(&zip_path);
-        if !st.success() {
-            return Err("cannot extract StashSage source archive".into());
-        }
-        let extracted = unpack_dir.join(format!("StashSage-{COMMIT}")).join("poe2trade");
-        if !extracted.is_dir() {
-            return Err("StashSage archive missing poe2trade folder".into());
-        }
-        fs::create_dir_all(&source).map_err(|e| e.to_string())?;
-        fs::rename(&extracted, source.join("poe2trade")).map_err(|e| e.to_string())?;
-        let _ = fs::remove_dir_all(&unpack_dir);
-
-        let mut mk_venv = Command::new(&py_cmd[0]);
-        mk_venv.args(&py_cmd[1..]).args(["-m", "venv", "--clear"]).arg(&env_dir);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            mk_venv.creation_flags(0x0800_0000);
-        }
-        let out = mk_venv.output().map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("venv creation failed").to_owned());
-        }
-        let mut pip = Command::new(python_exe(data_dir));
-        pip.args(["-m", "pip", "install", "-q", "--disable-pip-version-check"]).args(PACKAGES);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            pip.creation_flags(0x0800_0000);
-        }
-        let out = pip.output().map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().lines().last().unwrap_or("pip install failed").to_owned());
+            per_class.insert(cls.clone(), model);
         }
     }
 
-    let fresh = dir.join("models.new");
-    let _ = fs::remove_dir_all(&fresh);
-    fs::create_dir_all(&fresh).map_err(|e| e.to_string())?;
-    for (name, url, digest) in &files {
-        let base_name = Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or(name);
-        let old_path = models.join(base_name);
-        let mut data = fs::read(&old_path).unwrap_or_default();
-        if digest.is_empty() || sha256_hex(&data) != *digest {
-            data = http_bytes(url)?;
-        }
-        if !digest.is_empty() && sha256_hex(&data) != *digest {
-            return Err(format!("{base_name} arrived damaged"));
-        }
-        fs::write(fresh.join(base_name), &data).map_err(|e| e.to_string())?;
-    }
-    let _ = fs::remove_dir_all(&models);
-    fs::rename(&fresh, &models).map_err(|e| e.to_string())?;
+    let useful = global.val_order >= MIN_ORDER || !per_class.is_empty();
+    let summary = ModelSummary {
+        league: league.to_owned(),
+        examples: examples.len(),
+        classes: per_class.len(),
+        order: global.val_order,
+        half_within: global.val_half_within,
+        rmse: global.val_rmse,
+        useful,
+        trained_at: now,
+        source_count: source_count(data_dir, league),
+    };
+    let bundle = PriceModels { summary: summary.clone(), class_priors, global_prior, global, per_class };
+    save_models(data_dir, league, &bundle)?;
+    Ok(summary)
+}
 
-    let tried = ask(
-        data_dir,
-        &["Item Class: Rings\nRarity: Rare\nTry Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+100 to maximum Life\n+30% to Cold Resistance".into()],
-    )?;
-    if tried.first().copied().flatten().is_none() {
-        return Err("the models cannot price a plain ring: this version does not fit".into());
+fn ensure_fresh(data_dir: &Path, league: &str) -> Option<PriceModels> {
+    let now = now_secs();
+    let cur_count = source_count(data_dir, league);
+    if let Some(kept) = load_models(data_dir, league) {
+        let age = (now - kept.summary.trained_at).max(0.0);
+        let prev = kept.summary.source_count;
+        let grown = cur_count >= prev + RETRAIN_DELTA && (cur_count as f64) >= (prev.max(1) as f64) * RETRAIN_GROWTH;
+        if !grown && age < RETRAIN_AFTER {
+            return Some(kept);
+        }
+        if cur_count < MIN_GLOBAL_EXAMPLES {
+            return Some(kept);
+        }
+    } else if cur_count < MIN_GLOBAL_EXAMPLES {
+        return None;
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-    let info = ReadyInfo { league: league.to_owned(), commit: COMMIT.to_owned(), release: tag.clone(), time: now };
-    fs::write(&ready_path, serde_json::to_string(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    Ok(format!("Price models of StashSage {tag} for {league} are ready: pricing starts with the items that look valuable."))
+    let _ = train(data_dir, league);
+    load_models(data_dir, league)
+}
+
+/// Predict exalted prices for a batch of items using the pure-Rust GBDT models.
+/// Retrains automatically in milliseconds when enough new prices have accumulated in `data/poe2.db`.
+pub fn of(data_dir: &Path, items: &[Item], league: &str) -> (HashMap<usize, f64>, Option<String>) {
+    let Some(models) = ensure_fresh(data_dir, league) else {
+        return (HashMap::new(), None);
+    };
+    if !models.summary.useful {
+        return (HashMap::new(), None);
+    }
+    let mut out = HashMap::new();
+    for (idx, item) in items.iter().enumerate() {
+        if let Some(price) = models.predict_item(item) {
+            out.insert(idx, price);
+        }
+    }
+    (out, None)
+}
+
+/// Predict the price of a single item in exalted orbs, if trained models exist for `league`.
+pub fn predict_one(data_dir: &Path, item: &Item, league: &str) -> Option<f64> {
+    let models = ensure_fresh(data_dir, league)?;
+    models.predict_item(item)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::items::parse;
+    use crate::store::Put;
+    use serde_json::Map;
+    use tempfile::tempdir;
 
     #[test]
-    fn fits_and_ready_check_league_and_commit() {
-        let ring = parse("Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30 to maximum Life");
-        let bow = parse("Item Class: Bows\nRarity: Rare\nWind Bow\nLong Bow\n--------\nItem Level: 80\n--------\n+30% increased Physical Damage");
-        let unid = parse("Item Class: Rings\nRarity: Rare\nRuby Ring\n--------\nUnidentified");
-        assert!(fits(&ring));
-        assert!(!fits(&bow));
-        assert!(!fits(&unid));
+    fn gbdt_learns_price_ordering_and_synergy_from_store() {
+        let dir = tempdir().unwrap();
+        let data = dir.path();
+        let now = now_secs();
+        let mut rows = Map::new();
 
-        let tmp = tempfile::tempdir().unwrap();
-        assert!(ready(tmp.path(), "Standard").is_none());
-        let dir = home_dir(tmp.path());
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("ready.json"),
-            serde_json::to_string(&ReadyInfo { league: "Standard".into(), commit: COMMIT.into(), release: "v1.0.7".into(), time: 100.0 }).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(ready(tmp.path(), "Standard").unwrap().release, "v1.0.7");
-        assert!(ready(tmp.path(), "Other").is_none());
+        // Generate 120 synthetic Rare Rings where Life + Resistance together fetch much higher prices
+        for i in 0..120usize {
+            let life = 20.0 + ((i * 7) % 80) as f64;
+            let res = 10.0 + ((i * 11) % 70) as f64;
+            let rarity_mod = ((i * 5) % 30) as f64;
+            let price = 1.0 + 0.08 * life + 0.1 * res + if life > 70.0 && res > 50.0 { 45.0 } else { 0.0 } + 0.02 * rarity_mod;
+            rows.insert(
+                format!("Test|ring_{i}"),
+                json!({
+                    "class": "Rings",
+                    "shape": [
+                        ["+# to maximum life", life],
+                        ["+#% to cold resistance", res],
+                        ["#% increased rarity of items found", rarity_mod]
+                    ],
+                    "price": price,
+                    "time": now - 100.0,
+                    "of": format!("g_{i}")
+                }),
+            );
+        }
+        store::put(data.join("learned_listings"), &rows, Put::default()).unwrap();
+
+        let summary = train(data, "Test").expect("train should succeed");
+        assert_eq!(summary.examples, 120);
+        assert!(summary.useful, "model should be useful: {summary:?}");
+        assert!(summary.order > 0.7, "validation Spearman order too low: {}", summary.order);
+        assert!(summary.half_within < 1.8, "median multiplicative error too high: {}", summary.half_within);
+
+        let good_ring = parse(
+            "Item Class: Rings\nRarity: Rare\nGood Band\nRuby Ring\n--------\nItem Level: 82\n--------\n+92 to maximum Life\n+68% to Cold Resistance\n22% increased Rarity of Items found",
+        );
+        let weak_ring = parse("Item Class: Rings\nRarity: Rare\nWeak Band\nRuby Ring\n--------\nItem Level: 82\n--------\n+22 to maximum Life\n+12% to Cold Resistance");
+        let unique_ring = parse("Item Class: Rings\nRarity: Unique\nVentor's Gamble\nGold Ring\n--------\n+40 to maximum Life");
+
+        assert!(fits(&good_ring));
+        assert!(!fits(&unique_ring));
+
+        let (preds, err) = of(data, &[good_ring, weak_ring, unique_ring], "Test");
+        assert!(err.is_none());
+        let p_good = preds[&0];
+        let p_weak = preds[&1];
+        assert!(!preds.contains_key(&2));
+        assert!(p_good > p_weak * 2.5, "expected good ring ({p_good:.1} ex) >> weak ring ({p_weak:.1} ex)");
+        assert!(ready(data, "Test").is_some());
     }
 }

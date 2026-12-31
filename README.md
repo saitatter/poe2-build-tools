@@ -110,7 +110,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page |
 | Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
-| Get price models (Settings) | optional: [StashSage](https://github.com/rheinze08/StashSage) models that say which items to search first; needs Python 3.11 to 3.13 beside this one and 550 MB |
+| Train price models (Settings) | built-in pure-Rust Gradient Boosted Decision Trees trained automatically from your saved searches, downloaded listings, and sales in `data/poe2.db` (no Python required) |
 | Settings page | `config.json` and the pricing options, and a button to import the character again |
 
 <p align="center">

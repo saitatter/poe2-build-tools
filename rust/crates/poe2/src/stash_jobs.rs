@@ -514,7 +514,7 @@ pub fn board_words(state: &Value) -> String {
         "price" => "pricing",
         "import" | "public" => "importing the public tabs",
         "plan" => "planning crafting",
-        "estimates" => "getting the price models",
+        "estimates" => "training the price models",
         other => other,
     };
     let steps: Vec<&str> = state["steps"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();

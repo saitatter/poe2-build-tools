@@ -94,7 +94,7 @@ fn file(data: &Path) -> PathBuf {
 }
 
 /// The usable prices of a league.
-pub(super) fn rows(data: &Path, league: &str) -> store::Result<Vec<Seen>> {
+pub(crate) fn rows(data: &Path, league: &str) -> store::Result<Vec<Seen>> {
     let kept = store::entries(file(data), &format!("{league}|"))?;
     Ok(kept.into_iter().filter_map(|(_, row)| serde_json::from_value(row).ok()).filter(sound).collect())
 }

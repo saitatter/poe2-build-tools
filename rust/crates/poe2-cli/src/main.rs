@@ -28,6 +28,7 @@ Commands:
   expedition <IMAGE>          Plan explosives on an Expedition map screenshot
   build-to-pob [DIR] [OUT]    Convert Maxroll .build files into one PoB XML
   stash [tabs|items|todo|status]
+  train-models                Train pure-Rust GBDT price models from data/poe2.db
 ";
 
 fn run() -> Result<String, String> {
@@ -154,6 +155,21 @@ fn run() -> Result<String, String> {
             let mut map = serde_json::Map::new();
             map.insert("action".into(), serde_json::json!(action));
             (reg["stash"].run)(map)
+        }
+        "train-models" => {
+            let started = std::time::Instant::now();
+            let s = poe2::estimates::train(&settings.home.join("data"), &settings.league)?;
+            Ok(format!(
+                "Trained Rust GBDT for {} in {:.0} ms: {} examples, {} class models, validation order {:.2}, half within x{:.1}, rmse {:.2} (useful={}).",
+                s.league,
+                started.elapsed().as_secs_f64() * 1000.0,
+                s.examples,
+                s.classes,
+                s.order,
+                s.half_within,
+                s.rmse,
+                s.useful
+            ))
         }
         other => Err(format!("unknown command: {other}\n{HELP}")),
     }

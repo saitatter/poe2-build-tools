@@ -453,9 +453,17 @@ impl SettingsForm {
     pub fn describe_models(data_dir: &Path, league: &str) -> String {
         if let Some(kept) = poe2::estimates::ready(data_dir, league) {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-            format!("Price models: StashSage {}, got {}.", kept.release, stash_tab::age((now - kept.time).max(0.0)))
+            let active = if kept.useful { "active" } else { "collecting more data" };
+            format!(
+                "Price models (Rust GBDT, {active}): trained on {} items ({} class models, order {:.2}, half within x{:.1}), {}.",
+                kept.examples,
+                kept.classes,
+                kept.order,
+                kept.half_within,
+                stash_tab::age((now - kept.trained_at).max(0.0))
+            )
         } else {
-            "Price models: none for this league. Pricing guesses the order from the rarity and from known combinations.".into()
+            "Price models (Rust GBDT): not trained for this league yet. Trains automatically once enough items are priced, or click Train price models.".into()
         }
     }
 
