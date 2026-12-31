@@ -100,6 +100,7 @@ pub struct StashState {
     pub tab_names: Vec<String>,
     pub items: Vec<DisplayItem>,
     pub rates: Rates,
+    pub tab_notes: Vec<String>,
     pub group: String,
     pub search: String,
     pub listing_mode: bool,
@@ -171,6 +172,7 @@ impl StashState {
             tab_names: vec![ALL.to_owned()],
             items: vec![],
             rates: Rates::new(),
+            tab_notes: vec![],
             group: "All".into(),
             search: String::new(),
             listing_mode: false,
@@ -374,6 +376,7 @@ impl StashState {
     pub fn read_items(&mut self) {
         self.items.clear();
         self.rates.clear();
+        self.tab_notes.clear();
         let tabs_list = stash_jobs::tabs(&self.base_scan);
         let default_prices = self.data_dir.join("stash_prices");
         let wanted: Vec<(String, PathBuf, PathBuf)> = if self.tab == ALL {
@@ -385,15 +388,39 @@ impl StashState {
         };
 
         for (name, scan_path, prices_path) in wanted {
-            let Ok((rows, rates, _)) = stash_tab::load(&scan_path, &prices_path) else { continue };
+            let Ok((rows, rates, notes)) = stash_tab::load(&scan_path, &prices_path) else { continue };
             for (k, v) in rates {
                 self.rates.entry(k).or_insert(v);
+            }
+            if self.tab != ALL {
+                self.tab_notes.extend(notes);
             }
             for item in rows {
                 self.items.push(DisplayItem { item, tab: name.clone(), scan_path: scan_path.clone(), prices_path: prices_path.clone() });
             }
         }
         self.rebuild_tab_picture();
+    }
+
+    pub fn idle_bar_text(&self) -> String {
+        let priced = self.items.iter().filter(|d| d.item.state.is_empty() || d.item.state == "done").count();
+        let count_part = if self.items.is_empty() { String::new() } else { format!("{priced} of {} priced", self.items.len()) };
+        match (count_part.is_empty(), self.message.is_empty()) {
+            (true, true) => String::new(),
+            (false, true) => count_part,
+            (true, false) => self.message.clone(),
+            (false, false) => format!("{count_part} | {}", self.message),
+        }
+    }
+
+    pub fn tab_summary(&self) -> String {
+        let mut parts = vec![];
+        if !self.items.is_empty() {
+            let raw: Vec<_> = self.items.iter().map(|d| d.item.clone()).collect();
+            parts.push(stash_tab::total(&raw, &self.rates));
+        }
+        parts.extend(self.tab_notes.iter().cloned());
+        parts.join(" | ")
     }
 
     pub fn rebuild_tab_picture(&mut self) {
@@ -415,15 +442,8 @@ impl StashState {
         };
         let group = self.group.clone();
         let search = self.search.clone();
-        let shown = move |item: &StashItem| {
-            let group_ok = group == "All"
-                || GROUPS
-                    .iter()
-                    .find(|(name, _)| *name == group)
-                    .is_some_and(|(_, verdicts)| verdicts.is_none_or(|vs| vs.contains(&item.verdict.as_deref().unwrap_or(""))));
-            group_ok && stash_tab::matches(item, &search)
-        };
-        let (painted, scale, at) = stash_paint::paint(&pic, grid, &raw_items, &self.rates, (900, 900), shown, self.pinned, &[], &self.icons.raw_orbs);
+        let shown = move |item: &StashItem| stash_tab::in_group(item, &group) && stash_tab::matches(item, &search);
+        let (painted, scale, at) = stash_paint::paint_frames(&pic, grid, &raw_items, &self.rates, (900, 900), shown, self.pinned, &[]);
         self.tab_picture = Some(pic);
         self.tab_grid = Some(grid);
         self.tab_scale = scale;
@@ -460,28 +480,11 @@ impl StashState {
     }
 
     pub fn item_matches(&self, d: &DisplayItem) -> bool {
-        let group_ok = self.group == "All"
-            || GROUPS
-                .iter()
-                .find(|(name, _)| *name == self.group)
-                .is_some_and(|(_, verdicts)| verdicts.is_none_or(|vs| vs.contains(&d.item.verdict.as_deref().unwrap_or(""))));
-        group_ok && stash_tab::matches(&d.item, &self.search)
+        stash_tab::in_group(&d.item, &self.group) && stash_tab::matches(&d.item, &self.search)
     }
 
     pub fn group_counts(&self) -> Vec<(&'static str, usize)> {
-        let mut counts = vec![("All", self.items.iter().filter(|d| stash_tab::matches(&d.item, &self.search)).count())];
-        for (name, verdicts) in GROUPS {
-            if name == "All" {
-                continue;
-            }
-            let n = self
-                .items
-                .iter()
-                .filter(|d| verdicts.is_none_or(|vs| vs.contains(&d.item.verdict.as_deref().unwrap_or(""))) && stash_tab::matches(&d.item, &self.search))
-                .count();
-            counts.push((name, n));
-        }
-        counts
+        GROUPS.iter().map(|(name, _)| (*name, self.items.iter().filter(|d| stash_tab::in_group(&d.item, name)).count())).collect()
     }
 
     pub fn sort_list_by(&mut self, col: &str) {

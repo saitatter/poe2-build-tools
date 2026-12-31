@@ -5,8 +5,9 @@ use crate::{
     card::{self, Rect},
     expedition::{DRAG, EXPEDITION_BUTTONS, ExpeditionState, HINT as EXP_HINT},
     look::{
-        AppClock, BACK, BAD, DONE, EDGE, FIELD, GOLD, GOOD, INK, MUTED, PANEL, SIDE, TEXT, hex, hex_alpha, options_path, pob_install_dir, price_inline,
-        render_button_visual, section_head, verdict_color,
+        AppClock, BACK, BAD, DONE, EDGE, FIELD, FIELD_HOVER, GOLD, GOOD, INK, MUTED, NAV_ACTIVE, NAV_ACTIVE_TEXT, NAV_HOVER, NAV_TEXT, PANEL, SIDE, TAB_ACTIVE_BG,
+        TAB_ACTIVE_TEXT, TAB_BG, TAB_HOVER, TAB_TEXT, TEXT, badge_inline, glyph, hex, hex_alpha, options_path, pob_install_dir, price_inline, render_button_visual,
+        render_icon_button, section_head, verdict_color,
     },
     overlay,
     pages::{
@@ -20,8 +21,8 @@ use crate::{
     webview::{self, WebEvent},
 };
 use gpui::{
-    AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollDelta,
-    ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img, point, prelude::*, px, size,
+    AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render,
+    ScrollDelta, ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
 };
 use poe2::{
     config::Settings,
@@ -32,7 +33,9 @@ use poe2::{
     waystone::{LIMIT, RARITIES, REVIVES, TIERS, TOTALS},
 };
 use serde_json::{Map, json};
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{
     Arc,
     mpsc::{self, Receiver, Sender},
@@ -43,6 +46,26 @@ pub const WIDE: f32 = 186.0;
 pub const NARROW: f32 = 54.0;
 const CANVAS_W: f32 = 900.0;
 const CANVAS_H: f32 = 640.0;
+const DEFAULT_STATUS: &str = "Point at a button to read what it does.";
+
+fn group_help(name: &str) -> &'static str {
+    match name {
+        "All" => "Every item of the tab.",
+        "Craft first" => "Worth more after a cheap improvement: point at one for the steps.",
+        "Sell" => "Worth listing as it is.",
+        "Not known yet" => "No reliable price, or a base for crafting: check these by hand.",
+        "For you" => "Better than what your character wears.",
+        "Salvage" => "Worth more as salvage than on the trade site.",
+        "Disenchant" => "Worth more disenchanted than on the trade site.",
+        "Little value" => "Not worth listing.",
+        "Not done" => "Still waiting for a price.",
+        _ => "Filter items by group.",
+    }
+}
+
+fn hex_u32(h: &str) -> u32 {
+    u32::from_str_radix(h.trim_start_matches('#'), 16).unwrap_or(TEXT)
+}
 
 pub const PAGES: &[(&str, &str, Option<&str>, &str)] = &[
     ("stash", "Stash", Some("page_stash"), "View, collect, import, and price your stash tabs (Ctrl+1)."),
@@ -137,6 +160,10 @@ pub struct AppWindow {
     panel_action_rx: Receiver<PanelAction>,
     exp_drag: Option<ExpDrag>,
     num_edit_buf: String,
+    viewport_w: f32,
+    viewport_h: f32,
+    stash_img_bounds: Rc<Cell<Bounds<Pixels>>>,
+    stash_canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 impl AppWindow {
@@ -256,6 +283,10 @@ impl AppWindow {
             panel_action_rx,
             exp_drag: None,
             num_edit_buf: String::new(),
+            viewport_w: 1560.0,
+            viewport_h: 960.0,
+            stash_img_bounds: Rc::new(Cell::new(Bounds::default())),
+            stash_canvas_bounds: Rc::new(Cell::new(Bounds::default())),
         }
     }
 
@@ -681,59 +712,80 @@ impl AppWindow {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let w = if self.narrow { NARROW } else { WIDE };
-        let mut nav = div().flex().flex_col().gap(px(4.0)).w_full().px(px(6.0));
-        for &(id, title, icon_name, help) in PAGES {
+        let make_nav_item = |id: &'static str, title: &'static str, icon_name: Option<&'static str>, help: &'static str, cx: &mut Context<Self>| {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
-            let label = if self.narrow { title.chars().next().unwrap_or(' ').to_string() } else { title.to_owned() };
-            nav = nav.child(
-                div()
-                    .id(gpui::SharedString::from(format!("nav-{id}")))
-                    .w_full()
-                    .px(px(8.0))
-                    .py(px(8.0))
-                    .rounded(px(4.0))
-                    .bg(hex(if active { PANEL } else { SIDE }))
-                    .border_1()
-                    .border_color(hex(if active { GOLD } else { SIDE }))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .when_some(ic, |el, pic| el.child(img(pic).w(px(18.0)).h(px(18.0))))
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                            .text_color(hex(if active { GOLD } else { TEXT }))
-                            .child(label),
-                    )
-                    .on_hover(cx.listener(move |this, hovering, _, cx| {
-                        this.status_hint = if *hovering { help.to_owned() } else { String::new() };
-                        cx.notify();
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.go(id);
-                        cx.notify();
-                    })),
-            );
-        }
+            let fg = if active { NAV_ACTIVE_TEXT } else { NAV_TEXT };
+            let icon_el: AnyElement = if let Some(pic) = ic { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 18.0, fg) };
+            div()
+                .id(gpui::SharedString::from(format!("nav-{id}")))
+                .w_full()
+                .pl(px(11.0))
+                .pr(px(14.0))
+                .py(px(10.0))
+                .bg(hex(if active { NAV_ACTIVE } else { SIDE }))
+                .hover(move |s| s.bg(hex(if active { NAV_ACTIVE } else { NAV_HOVER })))
+                .border_l(px(3.0))
+                .border_color(hex(if active { GOLD } else { SIDE }))
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(11.0))
+                .child(div().w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
+                .when(!self.narrow, |el| el.child(div().text_size(px(14.0)).text_color(hex(fg)).child(title)))
+                .on_hover(cx.listener(move |this, hovering, _, cx| {
+                    this.status_hint = if *hovering { help.to_owned() } else { String::new() };
+                    cx.notify();
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.go(id);
+                    cx.notify();
+                }))
+        };
 
         let fold_btn = div()
             .id("fold-sidebar")
-            .px(px(8.0))
-            .py(px(6.0))
+            .px(px(6.0))
+            .py(px(5.0))
             .rounded(px(4.0))
-            .bg(hex(FIELD))
+            .hover(|s| s.bg(hex(NAV_HOVER)))
             .cursor_pointer()
-            .text_size(px(12.0))
-            .text_color(hex(MUTED))
-            .child(if self.narrow { ">>" } else { "<< Collapse" })
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(glyph("menu", 15.0, TEXT))
+            .on_hover(cx.listener(|this, hovering, _, cx| {
+                this.status_hint = if *hovering { "Folds the menu to its icons, and back.".into() } else { String::new() };
+                cx.notify();
+            }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.fold(!this.narrow);
                 cx.notify();
             }));
+
+        let header = div()
+            .w_full()
+            .px(px(11.0))
+            .pt(px(8.0))
+            .pb(px(10.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(fold_btn)
+            .when(!self.narrow, |el| el.child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("PoE2 tools")));
+
+        let mut top_nav = div().flex().flex_col().gap(px(2.0)).w_full();
+        let mut settings_item: Option<AnyElement> = None;
+        for &(id, title, icon_name, help) in PAGES {
+            let item = make_nav_item(id, title, icon_name, help, cx);
+            if id == "settings" {
+                settings_item = Some(item.into_any_element());
+            } else {
+                top_nav = top_nav.child(item);
+            }
+        }
 
         div()
             .w(px(w))
@@ -741,23 +793,14 @@ impl AppWindow {
             .bg(hex(SIDE))
             .border_r_1()
             .border_color(hex(EDGE))
-            .py(px(10.0))
+            .pb(px(10.0))
             .flex()
             .flex_col()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(div().px(px(10.0)).text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(hex(GOLD)).child(if self.narrow {
-                        "P2"
-                    } else {
-                        "PoE2 Tools"
-                    }))
-                    .child(nav),
-            )
-            .child(div().px(px(6.0)).flex().flex_col().gap(px(8.0)).when(self.stash.running_kind.is_some(), |el| el.child(self.stash.bar.render())).child(fold_btn))
+            .child(header)
+            .child(top_nav)
+            .child(div().flex_1())
+            .when(self.stash.running_kind.is_some() && !self.narrow, |el| el.child(div().px(px(8.0)).pb(px(6.0)).child(self.stash.bar.render())))
+            .when_some(settings_item, |el, s| el.child(s))
             .into_any_element()
     }
 
@@ -767,14 +810,34 @@ impl AppWindow {
             stack = stack.child(
                 div()
                     .w_full()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .bg(hex(DONE))
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .bg(hex(SIDE))
                     .border_b_1()
-                    .border_color(hex(GOLD))
-                    .text_size(px(12.0))
-                    .text_color(hex(TEXT))
-                    .child("Path of Building 2 is not installed: stash pricing, waystones and Expedition work without it."),
+                    .border_color(hex(EDGE))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.0))
+                    .child(div().flex_1().text_size(px(12.5)).text_color(hex(MUTED)).child(
+                        "Path of Building (PoE2) was not found. Prices, sales and the Expedition planner work without it; upgrades, crafting plans, tiers and the pictures on item cards need it.",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(6.0))
+                            .child(render_icon_button("Get Path of Building", Some("import"), true, false, true).id("get-pob").on_click(|_, _, _| {
+                                overlay::open_url("https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest");
+                            }))
+                            .child(render_icon_button("It is in another folder", Some("settings"), false, false, true).id("pob-folder").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.go("settings");
+                                    cx.notify();
+                                },
+                            ))),
+                    ),
             );
         }
         if let Some((ver, url)) = &self.version_banner {
@@ -782,25 +845,25 @@ impl AppWindow {
             stack = stack.child(
                 div()
                     .w_full()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .bg(hex(PANEL))
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .bg(hex(SIDE))
                     .border_b_1()
-                    .border_color(hex(GOLD))
+                    .border_color(hex(EDGE))
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.0)).text_color(hex(GOLD)).child(format!("New version {ver} available.")))
+                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(format!("Version {ver} is out.")))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .gap(px(8.0))
-                            .child(render_button_visual("Open release", true, false, true).id("open-release").on_click(move |_, _, _| {
+                            .child(render_icon_button("See what is new", Some("web"), true, false, true).id("open-release").on_click(move |_, _, _| {
                                 overlay::open_url(&url_open);
                             }))
-                            .child(render_button_visual("Dismiss", false, false, true).id("dismiss-release").on_click(cx.listener(|this, _, _, cx| {
+                            .child(render_icon_button("Not now", Some("withdrawn"), false, false, true).id("dismiss-release").on_click(cx.listener(|this, _, _, cx| {
                                 this.version_banner = None;
                                 cx.notify();
                             }))),
@@ -813,25 +876,30 @@ impl AppWindow {
     fn render_stash(&self, cx: &mut Context<Self>) -> AnyElement {
         let free = self.stash.running_kind.is_none();
         let collecting = self.stash.collector.is_some();
+        let check_label = format!("{}{}", if self.stash.checking { "Stop price on " } else { "Price on " }, self.stash.key_label);
+        let check_help = format!(
+            "While this is on, {} in the game prices the item under the mouse and shows it over the game; with the list of a remnant open it shows what each choice is worth.",
+            self.stash.key_label
+        );
+        let idle_words = self.stash.idle_bar_text();
 
         let action_bar = div()
             .w_full()
             .px(px(10.0))
             .py(px(8.0))
             .bg(hex(PANEL))
-            .border_b_1()
-            .border_color(hex(EDGE))
             .flex()
-            .flex_col()
+            .flex_row()
+            .items_center()
             .gap(px(6.0))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(render_button_visual("Import public tabs", false, false, free && !collecting).id("btn-import").on_click(cx.listener(|this, _, _, cx| {
+                render_icon_button("Import public tabs", Some("import"), false, false, free && !collecting)
+                    .id("btn-import")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h { "Reads the items and prices of your public tabs from the trade site.".into() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
                         let acc = poe2::config::read(&this.home.join("config.json")).ok().and_then(|m| m.get("account")?.as_str().map(str::to_owned)).unwrap_or_default();
                         if acc.is_empty() {
                             this.dialog = Some(ActiveDialog::Input {
@@ -845,183 +913,295 @@ impl AppWindow {
                             this.stash.start_import_public(acc);
                         }
                         cx.notify();
-                    })))
-                    .child(render_button_visual(if collecting { "Done collecting" } else { "Collect a tab" }, collecting, false, free).id("btn-collect").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.stash.toggle_collect();
-                            cx.notify();
-                        }),
-                    ))
-                    .child(render_button_visual("Price this tab", true, false, free && !collecting && !self.stash.items.is_empty()).id("btn-price-tab").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.stash.start_price_tab();
-                            cx.notify();
-                        }),
-                    ))
-                    .child(render_button_visual("Price all tabs", false, false, free && !collecting).id("btn-price-all").on_click(cx.listener(|this, _, _, cx| {
+                    })),
+            )
+            .child(
+                render_icon_button(if collecting { "Done collecting" } else { "Collect a tab" }, Some("collect"), collecting, false, free)
+                    .id("btn-collect")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h {
+                            "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item.".into()
+                        } else {
+                            String::new()
+                        };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stash.toggle_collect();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                render_icon_button("Price this tab", Some("price"), true, false, free && !collecting)
+                    .id("btn-price-tab")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h {
+                            "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop.".into()
+                        } else {
+                            String::new()
+                        };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stash.start_price_tab();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                render_icon_button("Price all tabs", Some("all"), false, false, free && !collecting)
+                    .id("btn-price-all")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h { "Prices what has no price yet in every tab, the most promising items first.".into() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
                         let prev = this.stash.tab.clone();
                         this.stash.tab = ALL.to_owned();
                         this.stash.read_items();
                         this.stash.start_price_tab();
                         this.stash.tab = prev;
                         cx.notify();
-                    })))
-                    .child(
-                        render_button_visual(
-                            &format!("{}{}", if self.stash.checking { "Stop price on " } else { "Price on " }, self.stash.key_label),
-                            false,
-                            self.stash.checking,
-                            !collecting,
-                        )
-                        .id("btn-price-check")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.stash.toggle_price_check();
-                            cx.notify();
-                        })),
-                    )
-                    .child(render_button_visual("Stop", false, false, !free).id("btn-stop").on_click(cx.listener(|this, _, _, cx| {
+                    })),
+            )
+            .child(
+                render_icon_button(&check_label, Some("copy"), false, false, !collecting)
+                    .id("btn-price-check")
+                    .on_hover(cx.listener(move |this, h, _, cx| {
+                        this.status_hint = if *h { check_help.clone() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stash.toggle_price_check();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                render_icon_button("Stop", Some("stop"), false, false, !free)
+                    .id("btn-stop")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h { "Ends what runs now. Everything done so far is kept.".into() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.stash.stop_work();
                         cx.notify();
-                    }))),
+                    })),
             )
-            .child(self.stash.bar.render());
+            .child(self.stash.bar.render_inline(&idle_words));
 
-        let mut chips = div().flex().flex_row().flex_wrap().items_center().gap(px(4.0));
+        let mut chips = div().flex().flex_row().flex_wrap().items_center().gap(px(5.0));
         for (name, count) in self.stash.group_counts() {
             let active = self.stash.group == name;
-            chips = chips.child(render_button_visual(&format!("{name} ({count})"), false, active, true).id(gpui::SharedString::from(format!("grp-{name}"))).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.stash.group = name.to_owned();
-                    this.stash.rebuild_tab_picture();
-                    cx.notify();
-                }),
-            ));
+            let help = group_help(name);
+            chips = chips.child(
+                div()
+                    .id(gpui::SharedString::from(format!("grp-{name}")))
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .rounded(px(12.0))
+                    .bg(hex(if active { GOLD } else { FIELD }))
+                    .hover(move |s| s.bg(hex(if active { GOLD } else { FIELD_HOVER })))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(hex(if active { INK } else { TEXT }))
+                    .child(format!("{name}  {count}"))
+                    .on_hover(cx.listener(move |this, h, _, cx| {
+                        this.status_hint = if *h { help.to_owned() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.stash.group = name.to_owned();
+                        this.stash.rebuild_tab_picture();
+                        cx.notify();
+                    })),
+            );
         }
 
-        let filter_bar = div()
-            .w_full()
-            .px(px(10.0))
-            .py(px(6.0))
-            .bg(hex(BACK))
-            .border_b_1()
-            .border_color(hex(EDGE))
+        let search_focused = self.focused_field == TextFieldFocus::StashSearch;
+        let search_box = div()
+            .id("stash-search-box")
+            .w(px(210.0))
+            .px(px(8.0))
+            .py(px(5.0))
+            .rounded(px(4.0))
+            .bg(hex(FIELD))
+            .border_1()
+            .border_color(hex(if search_focused { GOLD } else { EDGE }))
+            .cursor_text()
             .flex()
             .flex_row()
             .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .child(chips)
-            .child(
+            .gap(px(6.0))
+            .child(glyph("show", 13.0, MUTED))
+            .child(div().flex_1().text_size(px(13.0)).text_color(hex(if self.stash.search.is_empty() { MUTED } else { TEXT })).child(if self.stash.search.is_empty() {
+                if search_focused { "|".into() } else { "Search".into() }
+            } else if search_focused {
+                format!("{}|", self.stash.search)
+            } else {
+                self.stash.search.clone()
+            }))
+            .on_hover(cx.listener(|this, h, _, cx| {
+                this.status_hint =
+                    if *h { "Shows only items with these words in the name, class or modifiers. Enter searches in all tabs.   (Ctrl+F)".into() } else { String::new() };
+                cx.notify();
+            }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.focused_field = TextFieldFocus::StashSearch;
+                cx.notify();
+            }));
+
+        let filter_bar =
+            div().w_full().px(px(10.0)).pt(px(0.0)).pb(px(8.0)).bg(hex(PANEL)).flex().flex_row().items_center().justify_between().gap(px(8.0)).child(chips).child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(6.0))
+                    .child(search_box)
                     .child(
-                        div()
-                            .id("stash-search-box")
-                            .w(px(210.0))
-                            .cursor_text()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.focused_field = TextFieldFocus::StashSearch;
+                        render_icon_button(
+                            if self.stash.listing_mode { "Picture" } else { "List" },
+                            Some(if self.stash.listing_mode { "picture" } else { "list" }),
+                            false,
+                            false,
+                            self.stash.tab != ALL,
+                        )
+                        .id("btn-view-mode")
+                        .on_hover(cx.listener(|this, h, _, cx| {
+                            this.status_hint = if *h { "Switches between the picture of the tab and a list that can be sorted.".into() } else { String::new() };
+                            cx.notify();
+                        }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.stash.listing_mode = !this.stash.listing_mode;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        render_icon_button("", Some("help"), false, self.stash.legend_open, true)
+                            .id("btn-legend")
+                            .on_hover(cx.listener(|this, h, _, cx| {
+                                this.status_hint = if *h { "What the colours and marks on the items mean.".into() } else { String::new() };
                                 cx.notify();
                             }))
-                            .child(text_box(&self.stash.search, self.focused_field == TextFieldFocus::StashSearch, "Search items (Ctrl+F)...")),
-                    )
-                    .child(
-                        render_button_visual(if self.stash.listing_mode { "Picture" } else { "List" }, false, false, self.stash.tab != ALL).id("btn-view-mode").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.stash.listing_mode = !this.stash.listing_mode;
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stash.legend_open = !this.stash.legend_open;
                                 cx.notify();
-                            }),
-                        ),
-                    )
-                    .child(render_button_visual("Legend", false, self.stash.legend_open, true).id("btn-legend").on_click(cx.listener(|this, _, _, cx| {
-                        this.stash.legend_open = !this.stash.legend_open;
-                        cx.notify();
-                    }))),
+                            })),
+                    ),
             );
 
-        // Tab strip with close (`x`) and reorder (`<`/`>`) buttons
-        let mut strip =
-            div().w_full().px(px(10.0)).py(px(4.0)).bg(hex(SIDE)).border_b_1().border_color(hex(EDGE)).flex().flex_row().flex_wrap().items_center().gap(px(4.0));
+        // Tab strip matching poe2/app/look.py (Fontin SmallCaps, bronze/gold tabs) + right-aligned total summary
+        let mut tabs_row = div().flex().flex_row().flex_wrap().items_center().gap(px(2.0));
         let can_close = self.stash.tab_names.len() > 2;
-        for (pos, name) in self.stash.tab_names.iter().enumerate() {
+        for name in &self.stash.tab_names {
             let active = &self.stash.tab == name;
             let tab_open = name.clone();
             let tab_close = name.clone();
-            let label = if let Some(rest) = name.strip_prefix("public ") { format!("{rest} (public)") } else { name.clone() };
+            let raw_label = if let Some(rest) = name.strip_prefix("public ") { format!("{rest} (public)") } else { name.clone() };
+            let label = raw_label.to_uppercase();
+            let tab_help = if name == ALL {
+                "The items of every tab in one list."
+            } else if name.starts_with("public ") {
+                "From the trade site; Import public tabs reads it again."
+            } else {
+                "Collected by hand with Ctrl+C."
+            };
             let mut pill = div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(4.0))
-                .px(px(8.0))
-                .py(px(4.0))
-                .rounded(px(4.0))
-                .bg(hex(if active { PANEL } else { SIDE }))
-                .border_1()
-                .border_color(hex(if active { GOLD } else { EDGE }))
+                .gap(px(6.0))
+                .px(px(14.0))
+                .py(px(5.0))
+                .rounded_t(px(4.0))
+                .bg(hex(if active { TAB_ACTIVE_BG } else { TAB_BG }))
+                .hover(move |s| s.bg(hex(if active { TAB_ACTIVE_BG } else { TAB_HOVER })))
                 .child(
                     div()
                         .id(gpui::SharedString::from(format!("tab-{name}")))
                         .cursor_pointer()
-                        .text_size(px(12.0))
-                        .text_color(hex(if active { GOLD } else { TEXT }))
+                        .font_family("Fontin SmallCaps")
+                        .text_size(px(14.0))
+                        .text_color(hex(if active { TAB_ACTIVE_TEXT } else { TAB_TEXT }))
                         .child(label)
+                        .on_hover(cx.listener(move |this, h, _, cx| {
+                            this.status_hint = if *h { tab_help.to_owned() } else { String::new() };
+                            cx.notify();
+                        }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.stash.open_tab(&tab_open);
                             cx.notify();
                         })),
                 );
-            if active && name != ALL && pos > 1 {
-                pill = pill.child(
-                    div().id(gpui::SharedString::from(format!("tab-ml-{pos}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child("<").on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            let mut names = this.stash.tab_names.clone();
-                            names.swap(pos, pos - 1);
-                            this.stash.arrange_tabs(names);
-                            cx.notify();
-                        }),
-                    ),
-                );
-            }
-            if active && name != ALL && pos + 1 < self.stash.tab_names.len() {
-                pill = pill.child(
-                    div().id(gpui::SharedString::from(format!("tab-mr-{pos}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child(">").on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            let mut names = this.stash.tab_names.clone();
-                            names.swap(pos, pos + 1);
-                            this.stash.arrange_tabs(names);
-                            cx.notify();
-                        }),
-                    ),
-                );
-            }
             if can_close && name != ALL {
                 pill = pill.child(
-                    div().id(gpui::SharedString::from(format!("tab-x-{name}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child("x").on_click(
-                        cx.listener(move |this, _, _, cx| {
+                    div()
+                        .id(gpui::SharedString::from(format!("tab-x-{name}")))
+                        .w(px(16.0))
+                        .h(px(16.0))
+                        .rounded(px(8.0))
+                        .hover(|s| s.bg(hex(0xa33a2c)))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.0))
+                        .text_color(hex(if active { TAB_ACTIVE_TEXT } else { TAB_TEXT }))
+                        .child("×")
+                        .on_hover(cx.listener(|this, h, _, cx| {
+                            this.status_hint = if *h { "Takes the tab away. A right click on the tabs brings it back.".into() } else { String::new() };
+                            cx.notify();
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.stash.remove_tab(&tab_close);
                             cx.notify();
-                        }),
-                    ),
+                        })),
                 );
             }
-            strip = strip.child(pill);
+            tabs_row = tabs_row.child(pill);
         }
-        strip = strip.child(render_button_visual("+", false, false, true).id("btn-new-tab").on_click(cx.listener(|this, _, _, cx| {
-            this.dialog =
-                Some(ActiveDialog::Input { title: "New stash tab".into(), prompt: "Name of the new tab:".into(), value: String::new(), kind: "new_tab".into() });
-            this.focused_field = TextFieldFocus::DialogInput;
-            cx.notify();
-        })));
+        tabs_row = tabs_row.child(
+            div().pl(px(4.0)).child(
+                render_icon_button("", Some("add"), false, false, true)
+                    .id("btn-new-tab")
+                    .on_hover(cx.listener(|this, h, _, cx| {
+                        this.status_hint = if *h { "Makes an empty tab to collect items in.".into() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dialog = Some(ActiveDialog::Input {
+                            title: "New stash tab".into(),
+                            prompt: "Name of the new tab:".into(),
+                            value: String::new(),
+                            kind: "new_tab".into(),
+                        });
+                        this.focused_field = TextFieldFocus::DialogInput;
+                        cx.notify();
+                    })),
+            ),
+        );
         if stash_jobs::removed_tab(&self.stash.base_scan).is_some() {
-            strip = strip.child(render_button_visual("Bring back tab", false, false, true).id("btn-restore-tab").on_click(cx.listener(|this, _, _, cx| {
-                this.stash.restore_removed_tab();
-                cx.notify();
-            })));
+            tabs_row =
+                tabs_row.child(render_icon_button("Bring back tab", Some("back"), false, false, true).id("btn-restore-tab").on_click(cx.listener(|this, _, _, cx| {
+                    this.stash.restore_removed_tab();
+                    cx.notify();
+                })));
         }
+
+        let summary = self.stash.tab_summary();
+        let strip = div()
+            .w_full()
+            .px(px(10.0))
+            .pt(px(8.0))
+            .pb(px(2.0))
+            .bg(hex(BACK))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(tabs_row)
+            .when(!summary.is_empty(), |el| el.child(price_inline(&summary, &self.stash.icons, 13.0, GOLD, false)));
 
         let picture_mode = !self.stash.listing_mode && self.stash.tab != ALL && self.stash.tab_render.is_some();
         let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
@@ -1031,6 +1211,7 @@ impl AppWindow {
 
         div()
             .size_full()
+            .bg(hex(BACK))
             .flex()
             .flex_col()
             .child(action_bar)
@@ -1224,9 +1405,24 @@ impl AppWindow {
         let idx = self.stash.pinned.or(self.stash.hovered)?;
         let d = self.stash.items.get(idx)?;
         let grid = self.stash.tab_grid?;
+        let img_b = self.stash_img_bounds.get();
+        let can_b = self.stash_canvas_bounds.get();
+        let img_w = f32::from(img_b.size.width);
+        let img_h = f32::from(img_b.size.height);
         let (x0, y0, x1, y1) = stash_paint::box_of(d.item.cell, grid, self.stash.tab_scale, self.stash.tab_at);
-        let anchor = Rect::new(x0, y0, (x1 - x0).max(20), (y1 - y0).max(20));
-        let room = Rect::new(8, 8, 1020, 620);
+        let (anchor, room) = if img_w > 1.0 && img_h > 1.0 && f32::from(can_b.size.width) > 1.0 {
+            let sx = img_w / 900.0;
+            let sy = img_h / 900.0;
+            let ox = f32::from(img_b.origin.x) - f32::from(can_b.origin.x);
+            let oy = f32::from(img_b.origin.y) - f32::from(can_b.origin.y);
+            let ax = (ox + x0 as f32 * sx).round() as i32;
+            let ay = (oy + y0 as f32 * sy).round() as i32;
+            let aw = ((x1 - x0) as f32 * sx).round().max(20.0) as i32;
+            let ah = ((y1 - y0) as f32 * sy).round().max(20.0) as i32;
+            (Rect::new(ax, ay, aw, ah), Rect::new(8, 8, f32::from(can_b.size.width).round() as i32 - 16, f32::from(can_b.size.height).round() as i32 - 16))
+        } else {
+            (Rect::new(x0, y0, (x1 - x0).max(20), (y1 - y0).max(20)), Rect::new(8, 8, 1020, 620))
+        };
         let put = card::spot(anchor, 384, if pinned { 430 } else { 300 }, room);
         let body = self.render_stash_detail_body(idx, pinned, cx)?;
         Some(
@@ -1323,52 +1519,157 @@ impl AppWindow {
 
     fn stash_hit(&self, pos: gpui::Point<gpui::Pixels>) -> Option<usize> {
         let grid = self.stash.tab_grid?;
-        let side_offset = if self.narrow { NARROW } else { WIDE };
-        let top_offset = 152.0; // approximate top chrome height
-        let lx = (f32::from(pos.x) - side_offset - 12.0).round() as i32;
-        let ly = (f32::from(pos.y) - top_offset).round() as i32;
+        let b = self.stash_img_bounds.get();
+        let bw = f32::from(b.size.width);
+        let bh = f32::from(b.size.height);
+        if bw <= 1.0 || bh <= 1.0 {
+            return None;
+        }
+        let lx = ((f32::from(pos.x) - f32::from(b.origin.x)) * (900.0 / bw)).round() as i32;
+        let ly = ((f32::from(pos.y) - f32::from(b.origin.y)) * (900.0 / bh)).round() as i32;
+        if !(0..=900).contains(&lx) || !(0..=900).contains(&ly) {
+            return None;
+        }
         let raw_items: Vec<_> = self.stash.items.iter().map(|d| d.item.clone()).collect();
         stash_paint::item_at(&raw_items, grid, self.stash.tab_scale, self.stash.tab_at, lx, ly).filter(|&i| self.stash.item_matches(&self.stash.items[i]))
     }
 
     fn render_stash_picture(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(pic) = self.stash.tab_render.clone() {
-            div()
-                .id("stash-picture-canvas")
-                .size_full()
-                .p(px(12.0))
-                .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                    let hit = this.stash_hit(ev.position);
-                    if this.stash.hovered != hit {
-                        this.stash.hovered = hit;
-                        cx.notify();
+        let Some(pic) = self.stash.tab_render.clone() else {
+            return div().size_full().bg(hex(BACK)).flex().items_center().justify_center().text_color(hex(MUTED)).child("No stash tab picture yet.").into_any_element();
+        };
+        let side_w = if self.narrow { NARROW } else { WIDE };
+        let banner_h = if self.pob_installed { 0.0 } else { 46.0 } + if self.version_banner.is_some() { 44.0 } else { 0.0 };
+        let avail_w = (self.viewport_w - side_w - 20.0).max(360.0);
+        let avail_h = (self.viewport_h - banner_h - 156.0).max(360.0);
+        let pic_side = avail_w.min(avail_h);
+        let display_scale = pic_side / 900.0;
+
+        let img_bounds_tracker = self.stash_img_bounds.clone();
+        let canvas_bounds_tracker = self.stash_canvas_bounds.clone();
+
+        let mut img_box = div().relative().w(px(pic_side)).h(px(pic_side)).child(img(pic).size_full());
+
+        if let Some(grid) = self.stash.tab_grid {
+            let badge_h = (grid.cell as f32 * self.stash.tab_scale as f32 * display_scale * 0.22).clamp(14.0, 21.0);
+            let font_sz = (badge_h - 4.5).clamp(10.0, 13.5);
+            for (idx, d) in self.stash.items.iter().enumerate() {
+                if !self.stash.item_matches(d) {
+                    continue;
+                }
+                let (x0, y0, x1, y1) = stash_paint::box_of(d.item.cell, grid, self.stash.tab_scale, self.stash.tab_at);
+                let lx = x0 as f32 * display_scale;
+                let ty = y0 as f32 * display_scale;
+                let rx = x1 as f32 * display_scale;
+                let by = y1 as f32 * display_scale;
+                let bw = (rx - lx).max(8.0);
+                let lines = stash_paint::badge(&d.item, &self.stash.rates);
+                for (n, (text, hex_col)) in lines.iter().rev().enumerate() {
+                    let top = by - badge_h * (n + 1) as f32 - 1.5;
+                    if top <= ty + 2.0 {
+                        break;
                     }
-                }))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                        this.context_menu = None;
-                        this.stash.pinned = this.stash_hit(ev.position);
-                        this.stash.rebuild_tab_picture();
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                        let hit = this.stash_hit(ev.position);
-                        if hit.is_some() {
-                            this.stash.pinned = hit;
-                        }
-                        this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: hit });
-                        cx.notify();
-                    }),
-                )
-                .child(img(pic).w(px(900.0)).h(px(900.0)).max_w_full().max_h_full())
-                .into_any_element()
-        } else {
-            div().size_full().flex().items_center().justify_center().text_color(hex(MUTED)).child("No stash tab picture yet.").into_any_element()
+                    let fg = hex_u32(hex_col);
+                    img_box = img_box.child(
+                        div()
+                            .absolute()
+                            .left(px(lx + 2.0))
+                            .top(px(top))
+                            .w(px((bw - 4.0).max(4.0)))
+                            .h(px(badge_h))
+                            .bg(hex_alpha(0x000000, 195))
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(badge_inline(text, &self.stash.icons, font_sz, fg)),
+                    );
+                }
+                if self.stash.hovered == Some(idx) {
+                    img_box = img_box.child(div().absolute().left(px(lx)).top(px(ty)).w(px(bw)).h(px((by - ty).max(8.0))).border_2().border_color(hex(0xffffff)));
+                }
+            }
         }
+
+        if self.stash.items.is_empty() {
+            img_box = img_box.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(hex_alpha(0x0a0b0d, 190))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(hex(TEXT))
+                            .text_center()
+                            .child("This tab is empty.\n\nImport public tabs: reads what you list on the trade site, nothing to copy.\nCollect a tab: for any other tab, you press Ctrl+C on each item in the game."),
+                    ),
+            );
+        }
+
+        img_box = img_box.child(
+            canvas(
+                move |bounds, _, _| {
+                    img_bounds_tracker.set(bounds);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+
+        div()
+            .id("stash-picture-canvas")
+            .size_full()
+            .bg(hex(BACK))
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        canvas_bounds_tracker.set(bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                let hit = this.stash_hit(ev.position);
+                if this.stash.hovered != hit {
+                    this.stash.hovered = hit;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    this.context_menu = None;
+                    let hit = this.stash_hit(ev.position);
+                    this.stash.pinned = if hit.is_some() && hit == this.stash.pinned { None } else { hit };
+                    this.stash.rebuild_tab_picture();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    let hit = this.stash_hit(ev.position);
+                    if hit.is_some() {
+                        this.stash.pinned = hit;
+                    }
+                    this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: hit });
+                    cx.notify();
+                }),
+            )
+            .child(img_box)
+            .into_any_element()
     }
 
     fn render_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2537,7 +2838,11 @@ impl AppWindow {
 }
 
 impl Render for AppWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let vp = window.viewport_size();
+        self.viewport_w = f32::from(vp.width).max(600.0);
+        self.viewport_h = f32::from(vp.height).max(400.0);
+
         let content: AnyElement = match self.page.as_str() {
             "todo" => self.render_todo(cx),
             "expedition" => self.render_expedition(cx),
@@ -2547,7 +2852,7 @@ impl Render for AppWindow {
             "settings" => self.render_settings(cx),
             _ => self.render_stash(cx),
         };
-        let status_text = if !self.status_hint.is_empty() { self.status_hint.clone() } else { self.stash.message.clone() };
+        let status_text = if !self.status_hint.is_empty() { self.status_hint.clone() } else { DEFAULT_STATUS.to_owned() };
 
         div()
             .track_focus(&self.focus_handle)

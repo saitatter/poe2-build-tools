@@ -47,19 +47,22 @@ fn main() {
 
     let opts_file = look::options_path(&settings.home.join("data"));
     let opts = stash_jobs::options(&opts_file);
-    let bounds = opts
+    let whole = opts.extra.get("whole").and_then(|v| v.as_bool()).unwrap_or(false);
+    let saved_rect = opts
         .extra
         .get("window")
         .and_then(|v| v.as_array())
         .filter(|a| a.len() == 4)
         .and_then(|a| Some((a[0].as_i64()? as i32, a[1].as_i64()? as i32, a[2].as_i64()? as i32, a[3].as_i64()? as i32)))
         .filter(|&(x, y, w, h)| overlay::on_screen(x, y, w, h))
-        .map(|(x, y, w, h)| WindowBounds::Windowed(Bounds::new(gpui::point(px(x as f32), px(y as f32)), size(px(w as f32), px(h as f32)))));
+        .map(|(x, y, w, h)| Bounds::new(gpui::point(px(x as f32), px(y as f32)), size(px(w as f32), px(h as f32))));
 
     gpui_platform::application().run(move |cx: &mut App| {
         look::load_fontin_font(cx, &settings.home);
+        let rect = saved_rect.unwrap_or_else(|| Bounds::centered(None, size(px(1560.0), px(1040.0)), cx));
         let win_opts = WindowOptions {
-            window_bounds: bounds.or_else(|| Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(820.0)), cx)))),
+            window_bounds: Some(if whole { WindowBounds::Maximized(rect) } else { WindowBounds::Windowed(rect) }),
+            titlebar: Some(gpui::TitlebarOptions { title: Some("PoE2 tools".into()), ..Default::default() }),
             ..WindowOptions::default()
         };
         let page = initial_page.clone();

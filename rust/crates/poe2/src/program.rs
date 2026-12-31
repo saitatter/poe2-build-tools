@@ -8,12 +8,31 @@ pub const NAME: &str = "PoE2 Tools";
 /// Beside the program: keep config.json, data and builds there too.
 pub const PORTABLE: &str = "portable.txt";
 
-/// The folder with config.json, data and builds: the one named in POE2_TOOLS_HOME, or as home_of() says.
+/// The folder with config.json, data and builds: the one named in POE2_TOOLS_HOME, the source tree
+/// when started from a build inside the repo, or as home_of() says.
 pub fn home() -> PathBuf {
     let chosen = env::var_os("POE2_TOOLS_HOME").filter(|c| !c.is_empty()).map(PathBuf::from);
     let program = env::current_exe().unwrap_or_default();
+    let program_dir = program.parent().unwrap_or(Path::new(""));
+    if chosen.is_none()
+        && !program_dir.join(PORTABLE).exists()
+        && let Some(root) = source_root(program_dir)
+    {
+        return root;
+    }
     let local = env::var_os("LOCALAPPDATA").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-    home_of(chosen.as_deref(), program.parent().unwrap_or(Path::new("")), &local)
+    home_of(chosen.as_deref(), program_dir, &local)
+}
+
+/// Returns the repository root when running an executable built inside the source tree
+/// (mirrors `not FROZEN -> FILES` in `poe2/core/program.py`).
+pub fn source_root(program_dir: &Path) -> Option<PathBuf> {
+    for ancestor in program_dir.ancestors() {
+        if ancestor.join("pyproject.toml").is_file() && ancestor.join("config.example.json").is_file() {
+            return Some(ancestor.to_path_buf());
+        }
+    }
+    None
 }
 
 /// An installed app must not write beside its program, so its files are in the folder of the user, `local`.

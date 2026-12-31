@@ -55,4 +55,12 @@ fn where_the_data_are() {
     fs::write(app.join(program::PORTABLE), "").unwrap();
     assert_eq!(home(None), app); // a portable one beside itself
     assert_eq!(home(Some(folder.path())), folder.path()); // unless a folder is named
+
+    let repo = folder.path().join("repo");
+    let target_debug = repo.join("rust").join("target").join("debug");
+    fs::create_dir_all(&target_debug).unwrap();
+    fs::write(repo.join("pyproject.toml"), "").unwrap();
+    fs::write(repo.join("config.example.json"), "{}").unwrap();
+    assert_eq!(program::source_root(&target_debug).as_deref(), Some(repo.as_path()));
+    assert_eq!(program::source_root(&app), None);
 }

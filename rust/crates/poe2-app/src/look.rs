@@ -36,12 +36,26 @@ impl poe2::trade::sales::Rates for LocalRates {
     }
 }
 
-/// Resolve the Path of Building 2 installation directory from `config.json` or standard Windows locations.
+/// Resolve the Path of Building 2 installation directory from `POB_DIR`, `config.json`, or standard Windows locations
+/// (matching `poe2/core/pob_engine.py::INSTALL`).
 pub fn pob_install_dir(home: &Path) -> PathBuf {
-    if let Ok(cfg) = poe2::config::read(&home.join("config.json"))
-        && let Some(p) = cfg.get("pob").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+    if let Ok(env_dir) = std::env::var("POB_DIR")
+        && !env_dir.is_empty()
     {
-        return PathBuf::from(p);
+        return PathBuf::from(env_dir);
+    }
+    if let Ok(cfg) = poe2::config::read(&home.join("config.json")) {
+        for key in ["pob_dir", "pob"] {
+            if let Some(p) = cfg.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                return PathBuf::from(p);
+            }
+        }
+    }
+    if let Ok(roaming) = std::env::var("APPDATA") {
+        let p = PathBuf::from(roaming).join("Path of Building Community (PoE2)");
+        if p.is_dir() {
+            return p;
+        }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         let p = PathBuf::from(local).join("Programs").join("Path of Building Community (PoE2)");
@@ -60,17 +74,91 @@ pub fn options_path(data_dir: &Path) -> PathBuf {
 pub const SIDE: u32 = 0x0e0f12;
 pub const PANEL: u32 = 0x1c1e23;
 pub const FIELD: u32 = 0x2a2d34;
+pub const FIELD_HOVER: u32 = 0x3a3e47;
+pub const DISABLED_BG: u32 = 0x202228;
 pub const EDGE: u32 = 0x353944;
 pub const GOLD: u32 = 0xd9a441;
+pub const GOLD_HOVER: u32 = 0xefbd5e;
 pub const INK: u32 = 0x1a1a1a;
 pub const DONE: u32 = 0x6b5322;
 pub const OFF: u32 = 0x565b66;
 pub const GOOD: u32 = 0x8fdc8f;
 pub const BAD: u32 = 0xff9a80;
-pub const BACK: u32 = 0x16181c;
-pub const MUTED: u32 = 0x969aa3;
-pub const TEXT: u32 = 0xe4e6eb;
+pub const BACK: u32 = 0x121316;
+pub const MUTED: u32 = 0x8d929c;
+pub const TEXT: u32 = 0xe4e4e4;
 pub const BUSY: u32 = 0x7ab8ff;
+
+pub const NAV_TEXT: u32 = 0xb8bcc6;
+pub const NAV_HOVER: u32 = 0x1a1c21;
+pub const NAV_ACTIVE: u32 = 0x23211c;
+pub const NAV_ACTIVE_TEXT: u32 = 0xfff2c6;
+
+pub const TAB_BG: u32 = 0x35291a;
+pub const TAB_HOVER: u32 = 0x4d3c26;
+pub const TAB_TEXT: u32 = 0xb9a780;
+pub const TAB_ACTIVE_BG: u32 = 0x8a6a36;
+pub const TAB_ACTIVE_TEXT: u32 = 0xfff2c6;
+
+/// Windows Segoe Fluent Icons / Segoe MDL2 Assets codepoints matching `poe2/app/look.py::GLYPHS`.
+pub fn glyph_char(name: &str) -> Option<char> {
+    let code: u32 = match name {
+        "help" => 0xE897,
+        "stash" => 0xE7B8,
+        "todo" => 0xE9D5,
+        "expedition" => 0xE707,
+        "wealth" => 0xE9D2,
+        "sales" => 0xE8EC,
+        "settings" => 0xE713,
+        "collect" => 0xE722,
+        "price" => 0xE8EF,
+        "all" => 0xE8FD,
+        "import" => 0xE896,
+        "stop" => 0xE71A,
+        "copy" => 0xE8C8,
+        "web" => 0xE774,
+        "filter" => 0xE71C,
+        "again" => 0xE72C,
+        "sold" => 0xE8FB,
+        "undo" => 0xE7A7,
+        "off" => 0xE74D,
+        "add" => 0xE710,
+        "list" => 0xEA37,
+        "picture" => 0xE8B9,
+        "craft" => 0xE90F,
+        "character" => 0xE77B,
+        "open" => 0xE8E5,
+        "paste" => 0xE77F,
+        "plan" => 0xE768,
+        "place" => 0xE707,
+        "clear" => 0xE75C,
+        "check" => 0xE73E,
+        "back" => 0xE72B,
+        "listed" => 0xE8EC,
+        "withdrawn" => 0xE711,
+        "menu" => 0xE700,
+        "show" => 0xE7B3,
+        "save" => 0xE74E,
+        "waystones" => 0xE81E,
+        _ => return None,
+    };
+    char::from_u32(code)
+}
+
+/// Render a monochrome Windows icon font glyph (`Segoe Fluent Icons`, matching `poe2/app/look.py::icon`).
+pub fn glyph(name: &str, size: f32, color: u32) -> AnyElement {
+    let ch = glyph_char(name).map_or_else(String::new, |c| c.to_string());
+    div()
+        .font_family("Segoe Fluent Icons")
+        .text_size(px(size))
+        .line_height(px(size))
+        .text_color(hex(color))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(ch)
+        .into_any_element()
+}
 
 pub const VERDICT_COLORS: &[(&str, u32)] = &[
     ("SELL", 0x8fdc8f),
@@ -145,14 +233,23 @@ impl IconBank {
 
 /// Render text containing currency tokens (`ex`, `chaos`, `div`) with inline orb PNG icons when available.
 pub fn price_inline(text: &str, icons: &IconBank, font_size: f32, text_color: u32, bold: bool) -> AnyElement {
-    let mut row = div().flex().flex_row().items_center().gap(px(4.0));
+    price_inline_gap(text, icons, font_size, text_color, bold, 4.0)
+}
+
+/// Compact centered variant for stash item cell badges (tight spacing between price, orb icon, and `?`).
+pub fn badge_inline(text: &str, icons: &IconBank, font_size: f32, text_color: u32) -> AnyElement {
+    price_inline_gap(text, icons, font_size, text_color, true, 2.0)
+}
+
+fn price_inline_gap(text: &str, icons: &IconBank, font_size: f32, text_color: u32, bold: bool, gap: f32) -> AnyElement {
+    let mut row = div().flex().flex_row().items_center().justify_center().gap(px(gap));
     let mut tokens = text.split_whitespace().peekable();
     let mut buf = String::new();
     let flush = |row: gpui::Div, buf: &mut String| -> gpui::Div {
         if buf.is_empty() {
             return row;
         }
-        let mut d = div().text_size(px(font_size)).text_color(hex(text_color)).child(std::mem::take(buf));
+        let mut d = div().text_size(px(font_size)).line_height(px(font_size + 2.0)).text_color(hex(text_color)).whitespace_nowrap().child(std::mem::take(buf));
         if bold {
             d = d.font_weight(FontWeight::SEMIBOLD);
         }
@@ -171,7 +268,7 @@ pub fn price_inline(text: &str, icons: &IconBank, font_size: f32, text_color: u3
             && let Some(ic) = icons.get(key)
         {
             row = flush(row, &mut buf);
-            let icon_sz = (font_size + 2.0).max(14.0);
+            let icon_sz = (font_size + 2.0).max(13.0);
             row = row.child(img(ic).w(px(icon_sz)).h(px(icon_sz)));
             if !suffix.is_empty() {
                 buf.push_str(suffix);
@@ -208,17 +305,20 @@ impl ProgressBar {
     }
 
     pub fn render(&self) -> AnyElement {
-        let fill_col = if self.color != 0 { self.color } else { GOLD };
+        self.render_inline("")
+    }
+
+    /// Inline progress bar on the free space of the action row (matching `poe2/app/look.py::Bar::paintEvent`).
+    pub fn render_inline(&self, idle_text: &str) -> AnyElement {
+        let words = if !self.words.is_empty() { self.words.as_str() } else { idle_text };
         let pct = (self.share * 100.0).clamp(0.0, 100.0);
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(div().w_full().h(px(4.0)).rounded(px(2.0)).bg(hex(FIELD)).overflow_hidden().child(div().h_full().w(gpui::relative(pct / 100.0)).bg(hex(fill_col))))
-            .when(!self.words.is_empty(), |el| {
-                el.child(div().text_size(px(12.0)).text_color(hex(if self.color != 0 { self.color } else { MUTED })).child(self.words.clone()))
-            })
+        let fill_col = if self.color != 0 { self.color } else { DONE };
+        let text_col = if self.color != 0 && self.share == 0.0 { self.color } else { TEXT };
+        let mut bar = div().flex_1().min_w(px(140.0)).h(px(32.0)).rounded(px(4.0)).relative().overflow_hidden().flex().items_center();
+        if self.share > 0.0 {
+            bar = bar.bg(hex(FIELD)).child(div().absolute().top_0().left_0().bottom_0().w(gpui::relative(pct / 100.0)).rounded(px(4.0)).bg(hex(fill_col)));
+        }
+        bar.child(div().relative().px(px(9.0)).text_size(px(12.0)).text_color(hex(text_col)).whitespace_nowrap().overflow_hidden().child(words.to_owned()))
             .into_any_element()
     }
 }
@@ -232,25 +332,47 @@ pub struct ButtonSpec {
     pub primary: bool,
 }
 
-pub fn render_button_visual(label: &str, primary: bool, active: bool, enabled: bool) -> gpui::Div {
-    let (bg, fg, border) = if !enabled {
-        (FIELD, OFF, EDGE)
+pub fn render_icon_button(label: &str, icon_glyph: Option<&str>, primary: bool, active: bool, enabled: bool) -> gpui::Div {
+    let (bg, hover_bg, fg, border) = if !enabled {
+        (DISABLED_BG, DISABLED_BG, OFF, DISABLED_BG)
     } else if primary {
-        (GOLD, INK, GOLD)
+        (GOLD, GOLD_HOVER, INK, GOLD)
     } else if active {
-        (DONE, TEXT, GOLD)
+        (DONE, DONE, TEXT, GOLD)
     } else {
-        (FIELD, TEXT, EDGE)
+        (FIELD, FIELD_HOVER, TEXT, FIELD)
     };
-    let mut el =
-        div().px(px(10.0)).py(px(5.0)).rounded(px(4.0)).bg(hex(bg)).border_1().border_color(hex(border)).text_size(px(12.5)).text_color(hex(fg)).child(label.to_owned());
+    let h_pad = if label.is_empty() { 9.0 } else { 11.0 };
+    let mut el = div()
+        .px(px(h_pad))
+        .py(px(5.5))
+        .rounded(px(4.0))
+        .bg(hex(bg))
+        .border_1()
+        .border_color(hex(border))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(13.0))
+        .text_color(hex(fg));
+    if let Some(g) = icon_glyph {
+        el = el.child(glyph(g, 14.0, fg));
+    }
+    if !label.is_empty() {
+        el = el.child(label.to_owned());
+    }
     if primary {
         el = el.font_weight(FontWeight::SEMIBOLD);
     }
     if enabled {
-        el = el.cursor_pointer();
+        el = el.cursor_pointer().hover(move |s| s.bg(hex(hover_bg)));
     }
     el
+}
+
+pub fn render_button_visual(label: &str, primary: bool, active: bool, enabled: bool) -> gpui::Div {
+    render_icon_button(label, None, primary, active, enabled)
 }
 
 pub fn section_head(title: &str) -> AnyElement {

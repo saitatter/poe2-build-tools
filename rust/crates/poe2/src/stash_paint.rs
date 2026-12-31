@@ -328,6 +328,39 @@ pub fn paint(
     empty: &[Cell],
     icons: &HashMap<String, RgbaImage>,
 ) -> (RgbImage, f64, (i32, i32)) {
+    paint_inner(picture, grid, items, rates, size, shown, marked, empty, icons, true)
+}
+
+/// Paints the stash grid, item artwork, dimming, and verdict borders without bitmap text badges
+/// (used by the GPUI app which renders native crisp DirectWrite badges and orb icons on top).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_frames(
+    picture: &RgbImage,
+    grid: Grid,
+    items: &[StashItem],
+    rates: &BTreeMap<String, f64>,
+    size: (u32, u32),
+    shown: impl Fn(&StashItem) -> bool,
+    marked: Option<usize>,
+    empty: &[Cell],
+) -> (RgbImage, f64, (i32, i32)) {
+    let none = HashMap::new();
+    paint_inner(picture, grid, items, rates, size, shown, marked, empty, &none, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_inner(
+    picture: &RgbImage,
+    grid: Grid,
+    items: &[StashItem],
+    rates: &BTreeMap<String, f64>,
+    size: (u32, u32),
+    shown: impl Fn(&StashItem) -> bool,
+    marked: Option<usize>,
+    empty: &[Cell],
+    icons: &HashMap<String, RgbaImage>,
+    draw_badges: bool,
+) -> (RgbImage, f64, (i32, i32)) {
     let scale = (size.0 as f64 / picture.width().max(1) as f64).min(size.1 as f64 / picture.height().max(1) as f64);
     let fw = ((picture.width() as f64 * scale).round() as u32).max(1);
     let fh = ((picture.height() as f64 * scale).round() as u32).max(1);
@@ -341,8 +374,11 @@ pub fn paint(
     }
     let high = ((grid.cell * scale * 0.2).round() as i32).clamp(11, 18);
     let icon_sz = (high - 2).clamp(9, 16) as u32;
-    let scaled_icons: HashMap<String, RgbaImage> =
-        icons.iter().map(|(k, img)| (k.clone(), imageops::resize(img, icon_sz, icon_sz, imageops::FilterType::Lanczos3))).collect();
+    let scaled_icons: HashMap<String, RgbaImage> = if draw_badges {
+        icons.iter().map(|(k, img)| (k.clone(), imageops::resize(img, icon_sz, icon_sz, imageops::FilterType::Lanczos3))).collect()
+    } else {
+        HashMap::new()
+    };
     for (idx, item) in items.iter().enumerate() {
         let (x0, y0, x1, y1) = box_of(item.cell, grid, scale, at);
         if !shown(item) {
@@ -353,6 +389,9 @@ pub fn paint(
         let color = if working { [255, 255, 255] } else { parse_hex(colour_hex(item.verdict.as_deref())) };
         let w = if marked == Some(idx) || working { 4 } else { 2 };
         stroke_rect(&mut view, x0, y0, x1, y1, w, color);
+        if !draw_badges {
+            continue;
+        }
         let lines = badge(item, rates);
         for (n, (text, hex_col)) in lines.iter().rev().enumerate() {
             let bottom = y1 - high * n as i32 - 2;
@@ -363,7 +402,9 @@ pub fn paint(
                 let ty = top + ((bottom - top) - 7).max(0) / 2;
                 let max_x = x1 - 3;
                 if let Some((before, orb, tail)) = with_icon(text, &scaled_icons) {
-                    let mut cx = draw_text_rgb(&mut view, x0 + 4, ty, max_x, &before, fg);
+                    let content_w = (before.len() as i32) * 6 + icon_sz as i32 + 2 + (tail.len() as i32) * 6;
+                    let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
+                    let mut cx = draw_text_rgb(&mut view, start_x, ty, max_x, &before, fg);
                     if let Some(ic) = scaled_icons.get(&orb)
                         && cx + icon_sz as i32 <= max_x + 2
                     {
@@ -375,7 +416,9 @@ pub fn paint(
                         draw_text_rgb(&mut view, cx, ty, max_x, &tail, fg);
                     }
                 } else {
-                    draw_text_rgb(&mut view, x0 + 4, ty, max_x, text, fg);
+                    let content_w = (text.len() as i32) * 6;
+                    let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
+                    draw_text_rgb(&mut view, start_x, ty, max_x, text, fg);
                 }
             }
         }
