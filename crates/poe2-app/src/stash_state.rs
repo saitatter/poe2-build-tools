@@ -91,6 +91,14 @@ pub enum StashEvent {
     TabsChanged,
 }
 
+#[derive(PartialEq)]
+struct FrameKey {
+    group: String,
+    search: String,
+    pinned: Option<usize>,
+    colors: stash_paint::ColorMap,
+}
+
 pub struct StashState {
     pub settings: Settings,
     pub data_dir: PathBuf,
@@ -114,7 +122,8 @@ pub struct StashState {
     pub pinned: Option<usize>,
     pub legend_open: bool,
     pub colors: stash_paint::ColorMap,
-    pub tab_picture: Option<RgbImage>,
+    background: Option<stash_paint::TabBackground>,
+    frames: Option<FrameKey>,
     pub tab_grid: Option<Grid>,
     pub tab_render: Option<Arc<RenderImage>>,
     pub tab_scale: f64,
@@ -199,7 +208,8 @@ impl StashState {
             pinned: None,
             legend_open: false,
             colors,
-            tab_picture: None,
+            background: None,
+            frames: None,
             tab_grid: None,
             tab_render: None,
             tab_scale: 1.0,
@@ -336,6 +346,11 @@ impl StashState {
     }
 
     pub fn read_items(&mut self) {
+        // A tab reload can change positions, artwork and verdicts even when the name is unchanged.
+        self.background = None;
+        self.frames = None;
+        self.tab_render = None;
+        self.tab_grid = None;
         self.items.clear();
         self.rates.clear();
         self.tab_notes.clear();
@@ -387,29 +402,30 @@ impl StashState {
 
     pub fn rebuild_tab_picture(&mut self) {
         if self.tab == ALL {
-            self.tab_picture = None;
-            self.tab_grid = None;
+            self.background = None;
+            self.frames = None;
             self.tab_render = None;
+            self.tab_grid = None;
             return;
         }
-        let tabs_list = stash_jobs::tabs(&self.base_scan);
-        let Some((_, (scan_path, _))) = tabs_list.into_iter().find(|(n, _)| n == &self.tab) else {
-            self.tab_render = None;
+        let key = FrameKey { group: self.group.clone(), search: self.search.clone(), pinned: self.pinned, colors: self.colors.clone() };
+        if self.frames.as_ref() == Some(&key) {
             return;
-        };
-        let raw_items: Vec<StashItem> = self.items.iter().map(|d| d.item.clone()).collect();
-        let Ok((pic, grid)) = stash_paint::tab_picture(&scan_path, &raw_items, None) else {
-            self.tab_render = None;
-            return;
-        };
-        let group = self.group.clone();
-        let search = self.search.clone();
-        let shown = move |item: &StashItem| stash_tab::in_group(item, &group) && stash_tab::matches(item, &search);
-        let (painted, scale, at) = stash_paint::paint_frames_colored(&pic, grid, &raw_items, &self.rates, (900, 900), shown, self.pinned, &[], &self.colors);
-        self.tab_picture = Some(pic);
-        self.tab_grid = Some(grid);
-        self.tab_scale = scale;
-        self.tab_at = at;
+        }
+        if self.background.is_none() {
+            let Some((_, (scan_path, _))) = stash_jobs::tabs(&self.base_scan).into_iter().find(|(n, _)| n == &self.tab) else { return };
+            let raw_items: Vec<_> = self.items.iter().map(|d| d.item.clone()).collect();
+            let Ok((pic, grid)) = stash_paint::tab_picture(&scan_path, &raw_items, None) else { return };
+            let base = stash_paint::TabBackground::new(&pic, grid, (900, 900));
+            self.tab_grid = Some(grid);
+            self.tab_scale = base.scale;
+            self.tab_at = base.at;
+            self.background = Some(base);
+        }
+        let Some(base) = &self.background else { return };
+        let shown = |item: &StashItem| stash_tab::in_group(item, &self.group) && stash_tab::matches(item, &self.search);
+        let painted = base.frames(self.items.iter().map(|d| &d.item), shown, self.pinned, &self.colors);
+        self.frames = Some(key);
         self.tab_render = Some(to_render_image(DynamicImage::ImageRgb8(painted).to_rgba8()));
     }
 
@@ -492,6 +508,7 @@ impl StashState {
             self.rebuild_tab_picture();
         } else if self.pinned.is_some() {
             self.pinned = None;
+            self.rebuild_tab_picture();
         }
     }
 
@@ -499,6 +516,7 @@ impl StashState {
     pub fn step_arrow(&mut self, dr: i32, dc: i32) {
         let Some(cur_idx) = self.pinned else {
             self.pinned = self.shown_indices().first().copied();
+            self.rebuild_tab_picture();
             return;
         };
         let Some(cur_cell) = self.items.get(cur_idx).map(|d| d.item.cell) else { return };
@@ -522,6 +540,7 @@ impl StashState {
         }
         if let Some((_, idx)) = best {
             self.pinned = Some(idx);
+            self.rebuild_tab_picture();
         }
     }
 
@@ -1036,4 +1055,21 @@ pub fn check_upkeep_due(st: &mut StashState) {
 
 pub fn upkeep_by() -> &'static str {
     upkeep::BY
+}
+
+#[test]
+fn stash_reuses_only_current_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = StashState::open(Settings::of(dir.path()).unwrap());
+    let initial = state.tab_render.clone().unwrap();
+    state.rebuild_tab_picture();
+    assert!(Arc::ptr_eq(&initial, state.tab_render.as_ref().unwrap()));
+    state.search = "ruby".into();
+    state.rebuild_tab_picture();
+    let filtered = state.tab_render.clone().unwrap();
+    assert!(!Arc::ptr_eq(&initial, &filtered));
+    state.read_items();
+    assert!(!Arc::ptr_eq(&filtered, state.tab_render.as_ref().unwrap()));
+    state.open_tab(ALL);
+    assert!(state.tab_render.is_none() && state.background.is_none() && state.tab_grid.is_none());
 }

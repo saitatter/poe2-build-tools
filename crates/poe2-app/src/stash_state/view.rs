@@ -791,6 +791,7 @@ impl AppWindow {
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             this.stash.pinned = Some(idx);
+                            this.stash.rebuild_tab_picture();
                             this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: Some(idx) });
                             cx.notify();
                         }),
@@ -798,6 +799,7 @@ impl AppWindow {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.context_menu = None;
                         this.stash.pinned = Some(idx);
+                        this.stash.rebuild_tab_picture();
                         cx.notify();
                     })),
             );
@@ -955,6 +957,7 @@ impl AppWindow {
                     let hit = this.stash_hit(ev.position);
                     if hit.is_some() {
                         this.stash.pinned = hit;
+                        this.stash.rebuild_tab_picture();
                     }
                     this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: hit });
                     cx.notify();

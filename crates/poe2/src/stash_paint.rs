@@ -404,72 +404,109 @@ fn paint_inner(
     colors: &ColorMap,
     draw_badges: bool,
 ) -> (RgbImage, f64, (i32, i32)) {
-    let scale = (size.0 as f64 / picture.width().max(1) as f64).min(size.1 as f64 / picture.height().max(1) as f64);
-    let fw = ((picture.width() as f64 * scale).round() as u32).max(1);
-    let fh = ((picture.height() as f64 * scale).round() as u32).max(1);
-    let fitted = imageops::resize(picture, fw, fh, imageops::FilterType::Lanczos3);
-    let at = ((size.0 as i32 - fw as i32) / 2, (size.1 as i32 - fh as i32) / 2);
-    let mut view = RgbImage::from_pixel(size.0, size.1, Rgb(BACK));
-    imageops::overlay(&mut view, &fitted, at.0 as i64, at.1 as i64);
-    for &cell in empty {
-        let (x0, y0, x1, y1) = box_of(cell, grid, scale, at);
-        fill_rect(&mut view, x0, y0, x1, y1, [14, 15, 18]);
+    let base = TabBackground::new(picture, grid, size);
+    let view = base.render(items.iter(), rates, shown, marked, empty, icons, colors, draw_badges);
+    (view, base.scale, base.at)
+}
+
+/// A fitted item image that can be reused across search, pin and colour changes.
+pub struct TabBackground {
+    picture: RgbImage,
+    pub grid: Grid,
+    pub scale: f64,
+    pub at: (i32, i32),
+}
+
+impl TabBackground {
+    pub fn new(picture: &RgbImage, grid: Grid, size: (u32, u32)) -> Self {
+        let scale = (size.0 as f64 / picture.width().max(1) as f64).min(size.1 as f64 / picture.height().max(1) as f64);
+        let fw = ((picture.width() as f64 * scale).round() as u32).max(1);
+        let fh = ((picture.height() as f64 * scale).round() as u32).max(1);
+        let fitted = imageops::resize(picture, fw, fh, imageops::FilterType::Lanczos3);
+        let at = ((size.0 as i32 - fw as i32) / 2, (size.1 as i32 - fh as i32) / 2);
+        let mut view = RgbImage::from_pixel(size.0, size.1, Rgb(BACK));
+        imageops::overlay(&mut view, &fitted, at.0 as i64, at.1 as i64);
+        Self { picture: view, grid, scale, at }
     }
-    let high = ((grid.cell * scale * 0.2).round() as i32).clamp(11, 18);
-    let icon_sz = (high - 2).clamp(9, 16) as u32;
-    let scaled_icons: HashMap<String, RgbaImage> = if draw_badges {
-        icons.iter().map(|(k, img)| (k.clone(), imageops::resize(img, icon_sz, icon_sz, imageops::FilterType::Lanczos3))).collect()
-    } else {
-        HashMap::new()
-    };
-    for (idx, item) in items.iter().enumerate() {
-        let (x0, y0, x1, y1) = box_of(item.cell, grid, scale, at);
-        if !shown(item) {
-            blend_rect(&mut view, x0, y0, x1, y1, [12, 13, 16, 200]);
-            continue;
+
+    pub fn frames<'a>(&self, items: impl Iterator<Item = &'a StashItem>, shown: impl Fn(&StashItem) -> bool, marked: Option<usize>, colors: &ColorMap) -> RgbImage {
+        self.render(items, &BTreeMap::new(), shown, marked, &[], &HashMap::new(), colors, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render<'a>(
+        &self,
+        items: impl Iterator<Item = &'a StashItem>,
+        rates: &BTreeMap<String, f64>,
+        shown: impl Fn(&StashItem) -> bool,
+        marked: Option<usize>,
+        empty: &[Cell],
+        icons: &HashMap<String, RgbaImage>,
+        colors: &ColorMap,
+        draw_badges: bool,
+    ) -> RgbImage {
+        let (grid, scale, at) = (self.grid, self.scale, self.at);
+        let mut view = self.picture.clone();
+        for &cell in empty {
+            let (x0, y0, x1, y1) = box_of(cell, grid, scale, at);
+            fill_rect(&mut view, x0, y0, x1, y1, [14, 15, 18]);
         }
-        let working = item.state == "working";
-        let color = if working { [255, 255, 255] } else { parse_hex(colour_hex_custom(item.verdict.as_deref(), colors)) };
-        if !working && item.verdict.is_some() {
-            blend_rect(&mut view, x0 + 2, y0 + 2, x1 - 2, y1 - 2, [color[0], color[1], color[2], 24]);
-        }
-        let w = if marked == Some(idx) || working { 4 } else { 2 };
-        stroke_rect(&mut view, x0, y0, x1, y1, w, color);
-        if !draw_badges {
-            continue;
-        }
-        let lines = badge(item, rates);
-        for (n, (text, hex_col)) in lines.iter().rev().enumerate() {
-            let bottom = y1 - high * n as i32 - 2;
-            let top = y1 - high * (n as i32 + 1) - 1;
-            if top > y0 {
-                blend_rect(&mut view, x0 + 2, top, x1 - 2, bottom, [0, 0, 0, 195]);
-                let fg = parse_hex(hex_col);
-                let ty = top + ((bottom - top) - 7).max(0) / 2;
-                let max_x = x1 - 3;
-                if let Some((before, orb, tail)) = with_icon(text, &scaled_icons) {
-                    let content_w = (before.len() as i32) * 6 + icon_sz as i32 + 2 + (tail.len() as i32) * 6;
-                    let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
-                    let mut cx = draw_text_rgb(&mut view, start_x, ty, max_x, &before, fg);
-                    if let Some(ic) = scaled_icons.get(&orb)
-                        && cx + icon_sz as i32 <= max_x + 2
-                    {
-                        let iy = top + ((bottom - top) - icon_sz as i32).max(0) / 2;
-                        blend_rgba_onto_rgb(&mut view, ic, cx + 1, iy);
-                        cx += icon_sz as i32 + 2;
+        let high = ((grid.cell * scale * 0.2).round() as i32).clamp(11, 18);
+        let icon_sz = (high - 2).clamp(9, 16) as u32;
+        let scaled_icons: HashMap<String, RgbaImage> = if draw_badges {
+            icons.iter().map(|(k, img)| (k.clone(), imageops::resize(img, icon_sz, icon_sz, imageops::FilterType::Lanczos3))).collect()
+        } else {
+            HashMap::new()
+        };
+        for (idx, item) in items.enumerate() {
+            let (x0, y0, x1, y1) = box_of(item.cell, grid, scale, at);
+            if !shown(item) {
+                blend_rect(&mut view, x0, y0, x1, y1, [12, 13, 16, 200]);
+                continue;
+            }
+            let working = item.state == "working";
+            let color = if working { [255, 255, 255] } else { parse_hex(colour_hex_custom(item.verdict.as_deref(), colors)) };
+            if !working && item.verdict.is_some() {
+                blend_rect(&mut view, x0 + 2, y0 + 2, x1 - 2, y1 - 2, [color[0], color[1], color[2], 24]);
+            }
+            let w = if marked == Some(idx) || working { 4 } else { 2 };
+            stroke_rect(&mut view, x0, y0, x1, y1, w, color);
+            if !draw_badges {
+                continue;
+            }
+            let lines = badge(item, rates);
+            for (n, (text, hex_col)) in lines.iter().rev().enumerate() {
+                let bottom = y1 - high * n as i32 - 2;
+                let top = y1 - high * (n as i32 + 1) - 1;
+                if top > y0 {
+                    blend_rect(&mut view, x0 + 2, top, x1 - 2, bottom, [0, 0, 0, 195]);
+                    let fg = parse_hex(hex_col);
+                    let ty = top + ((bottom - top) - 7).max(0) / 2;
+                    let max_x = x1 - 3;
+                    if let Some((before, orb, tail)) = with_icon(text, &scaled_icons) {
+                        let content_w = (before.len() as i32) * 6 + icon_sz as i32 + 2 + (tail.len() as i32) * 6;
+                        let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
+                        let mut cx = draw_text_rgb(&mut view, start_x, ty, max_x, &before, fg);
+                        if let Some(ic) = scaled_icons.get(&orb)
+                            && cx + icon_sz as i32 <= max_x + 2
+                        {
+                            let iy = top + ((bottom - top) - icon_sz as i32).max(0) / 2;
+                            blend_rgba_onto_rgb(&mut view, ic, cx + 1, iy);
+                            cx += icon_sz as i32 + 2;
+                        }
+                        if !tail.is_empty() {
+                            draw_text_rgb(&mut view, cx, ty, max_x, &tail, fg);
+                        }
+                    } else {
+                        let content_w = (text.len() as i32) * 6;
+                        let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
+                        draw_text_rgb(&mut view, start_x, ty, max_x, text, fg);
                     }
-                    if !tail.is_empty() {
-                        draw_text_rgb(&mut view, cx, ty, max_x, &tail, fg);
-                    }
-                } else {
-                    let content_w = (text.len() as i32) * 6;
-                    let start_x = ((x0 + x1 - content_w) / 2).max(x0 + 3);
-                    draw_text_rgb(&mut view, start_x, ty, max_x, text, fg);
                 }
             }
         }
+        view
     }
-    (view, scale, at)
 }
 
 pub fn item_at(items: &[StashItem], grid: Grid, scale: f64, at: (i32, i32), x: i32, y: i32) -> Option<usize> {
