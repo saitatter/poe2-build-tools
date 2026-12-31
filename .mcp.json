@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "pob": {
-      "command": "rust/target/release/poe2-cli.exe",
+      "command": "target/release/poe2-cli.exe",
       "args": ["mcp"]
     }
   }

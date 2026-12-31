@@ -23,7 +23,9 @@ on:
       - main
     paths: &paths
       - packaging/**
-      - rust/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
       - lua/**
       - tools/smoke_package.py
       - .github/workflows/package.yml
@@ -40,7 +42,6 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Build the Rust binaries
-        working-directory: rust
         run: cargo build --release --locked --bins
 
       - name: Stage the release folder
@@ -49,8 +50,8 @@ jobs:
           $stage = "dist\PoE2 Tools"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item "rust\target\release\poe2-app.exe" "$stage\PoE2 Tools.exe"
-          Copy-Item "rust\target\release\poe2-cli.exe" "$stage\poe2-cli.exe"
+          Copy-Item "target\release\poe2-app.exe" "$stage\PoE2 Tools.exe"
+          Copy-Item "target\release\poe2-cli.exe" "$stage\poe2-cli.exe"
           Copy-Item -Recurse "lua" "$stage\lua"
           if (Test-Path ".claude\skills") { Copy-Item -Recurse ".claude\skills" "$stage\skills" }
           Copy-Item "config.example.json" "$stage\config.example.json"

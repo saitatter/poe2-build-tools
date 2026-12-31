@@ -31,9 +31,6 @@ jobs:
   rust:
     runs-on: windows-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - uses: actions/checkout@v7
       - run: cargo fmt --check

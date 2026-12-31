@@ -24,7 +24,7 @@
   <a href="#plan-an-expedition">Expedition</a> ·
   <a href="#all-tools">All Tools</a> ·
   <a href="CHANGELOG.md">What's New</a> ·
-  <a href="rust/README.md">Code Guide</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
@@ -189,11 +189,9 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
   `Fontin-SmallCaps.ttf` in `data/fonts`. It is free to use, but may not be passed on, so it is not in this repository.
   The frames of the items are read from your Path of Building folder and are not in this repository either.
 - The icons are downloaded once from poe2db.tw.
-- **Calibrate once.** The placement range and blast size are estimates. Place one explosive as far from the detonator as the game allows, take a
-  screenshot and run `python -m poe2.items.expedition screenshot.png --calibrate`. Keep the same map zoom afterwards.
-- The golden chest looks different in the game than in the downloaded icons. Show it once:
-  `python -m poe2.items.expedition screenshot.png --learn "golden chest=X,Y"`, with the position on a 1440 pixel high screen. `detonator=X,Y` works the same way.
-- Walls are read from a picture and can be wrong in places, mostly on bright, busy ground and in compressed (JPG) screenshots. It does not see the runes of a remnant. The values of the chests are a judgement; change them with `--values currency=5,unique=0`.
+- Placement range and blast size are estimates. Check the planned positions in the game and keep the same map zoom.
+- If the detonator is missing or misplaced, hold Shift and click its position on the Expedition canvas. Ctrl+Z restores the previous position.
+- Bright ground and JPEG compression can confuse wall detection. Review the outline before using a plan. The planner cannot read remnant runes.
 - The marks over the game need Windowed Fullscreen, the map zoom the plan was made at, and four or more icons in view. While they are on, the app looks at
   a small part of the game's window up to ten times a second to see where the map is, about 6 to 12% of one core; the pictures stay in memory. Screenshots do not show the marks.
 - So far it was tried on four maps at 2560x1440. Reports from other maps and resolutions are welcome.
@@ -237,8 +235,8 @@ that is measured on your character.
 
 **From the source** (Rust toolchain):
 
-1. `cargo build --release --manifest-path rust/Cargo.toml --bins` builds both `poe2-app.exe` and `poe2-cli.exe`.
-2. Run `poe2-tools.bat` (or `rust/target/release/poe2-app.exe`) to open the app.
+1. `cargo build --release --bins` builds both `poe2-app.exe` and `poe2-cli.exe`.
+2. Run `poe2-tools.bat` (or `target/release/poe2-app.exe`) to open the app.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
 
 | Without Path of Building | |
@@ -363,7 +361,7 @@ poe2-cli stash todo                         inspect stash tabs or to-do items
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](rust/README.md). Run `cargo test` in `rust/` for the offline test suite.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Run `cargo test` from the repository root for the offline test suite.
 
 ## License
 

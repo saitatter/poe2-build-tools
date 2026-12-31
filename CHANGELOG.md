@@ -33,7 +33,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### CI & Build
-- Replaced the Python application, CLI, MCP server, and test suite with the Rust workspace (`poe2`, `poe2-cli`, `poe2-app`) as the single implementation; moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers (`.mcp.json`, `poe2-tools.bat`, `triage-items.bat`), Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
+- Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
 - Made hover tooltips compact and properly wrapped so text never overflows the tooltip box.

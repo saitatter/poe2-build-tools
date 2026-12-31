@@ -1,11 +1,11 @@
-"""Writes rust/crates/poe2/src/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
+"""Writes crates/poe2/src/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
 Usage: python tools/waystone_mods.py [mods.min.json]      run it again after a patch of the game
 """
 import json, os, re, sys, urllib.request
 
 SOURCE = "https://repoe-fork.github.io/poe2/mods.min.json"
 STATS_URL = "https://www.pathofexile.com/api/trade2/data/stats"
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rust", "crates", "poe2", "src", "waystone_mods.json")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "crates", "poe2", "src", "waystone_mods.json")
 # what a modifier adds to the waystone, which the item shows as totals at its top, and not among its modifiers
 YIELD = re.compile(r"found in (this )?Area|Pack size|Magic and Rare|Rare Monsters have .*Monster Modifiers|Monsters have .*% more Effectiveness")
 
