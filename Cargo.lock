@@ -1182,6 +1182,7 @@ name = "exilekit-app"
 version = "0.0.0"
 dependencies = [
  "chrono",
+ "embed-resource",
  "exilekit",
  "gpui",
  "gpui_platform",
