@@ -8,7 +8,7 @@ use crate::{
 };
 use image::{RgbImage, Rgba, RgbaImage, imageops};
 use poe2::stash_tab::money;
-use std::collections::HashMap;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// Ratios of game window height `(left, top, right, bottom)` for the remnant choice list text column.
 pub const TEXT: (f64, f64, f64, f64) = (0.15, 0.14, 0.50, 0.635);
@@ -114,6 +114,7 @@ pub struct Tag {
 }
 
 pub struct PriceTagsState {
+    thumbnails: RefCell<HashMap<String, Rc<RgbaImage>>>,
     pub visible: bool,
     pub game: ScreenBox,
     pub rows: Vec<ChoiceRow>,
@@ -129,6 +130,7 @@ pub struct PriceTagsState {
 impl Default for PriceTagsState {
     fn default() -> Self {
         PriceTagsState {
+            thumbnails: RefCell::default(),
             visible: false,
             game: ScreenBox::new(0, 0, 2560, 1440),
             rows: vec![],
@@ -191,7 +193,25 @@ impl PriceTagsState {
         }
     }
 
+    // Icon filenames are hashes of their URLs. A new overlay size replaces the old thumbnail.
+    fn thumbnail(&self, path: &str, size: u32) -> Option<Rc<RgbaImage>> {
+        let mut cache = self.thumbnails.borrow_mut();
+        if let Some(icon) = cache.get(path)
+            && icon.width() == size
+        {
+            return Some(icon.clone());
+        }
+        let source = image::open(path).ok()?.into_rgba8();
+        let icon = Rc::new(imageops::resize(&source, size, size, imageops::FilterType::Lanczos3));
+        if cache.len() >= 64 {
+            cache.clear();
+        }
+        cache.insert(path.to_owned(), icon.clone());
+        Some(icon)
+    }
+
     pub fn hide(&mut self) {
+        self.thumbnails.get_mut().clear();
         self.visible = false;
         if let Some(w) = &self.window {
             w.hide();
@@ -275,7 +295,7 @@ impl PriceTagsState {
         let choice_icon_sz = (font_sz + 5.0).round() as u32;
 
         for tag in self.tags() {
-            let choice_img = tag.icon.as_deref().and_then(|p| image::open(p).ok().map(|i| i.to_rgba8()));
+            let choice_img = tag.icon.as_deref().and_then(|p| self.thumbnail(p, choice_icon_sz));
             let icon_w = if choice_img.is_some() { choice_icon_sz as f32 + 5.0 } else { 0.0 };
             let (tw, th) = measure_rich_price(&tag.text, font_sz, &self.orbs);
             let content_h = th.max(if choice_img.is_some() { choice_icon_sz as f32 } else { 0.0 });
@@ -386,4 +406,21 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
         ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
         _ => [0x00; 7],
     }
+}
+
+#[test]
+fn thumbnails_retry_missing_files_and_reuse_scaled_pixels_until_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gem.png");
+    let name = path.to_str().unwrap();
+    let mut tags = PriceTagsState::default();
+    assert!(tags.thumbnail(name, 20).is_none());
+    let source = RgbaImage::from_fn(64, 64, |x, y| Rgba([x as u8, y as u8, 17, 255]));
+    source.save(&path).unwrap();
+    let first = tags.thumbnail(name, 20).unwrap();
+    assert_eq!(*first, imageops::resize(&source, 20, 20, imageops::FilterType::Lanczos3));
+    assert!(Rc::ptr_eq(&first, &tags.thumbnail(name, 20).unwrap()));
+    assert_eq!(tags.thumbnail(name, 24).unwrap().dimensions(), (24, 24));
+    tags.hide();
+    assert!(tags.thumbnails.borrow().is_empty());
 }
