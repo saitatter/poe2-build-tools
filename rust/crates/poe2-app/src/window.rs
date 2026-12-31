@@ -3,12 +3,12 @@
 //! status bar, interactive canvases, context menus, modal dialogs, embedded WebView2 sales login,
 //! and live `PricePanel` popup overlay together 1:1 with `poe2/app/window.py`.
 use crate::{
-    card::{self, Rect},
+    card::Rect,
     expedition::{DRAG, EXPEDITION_BUTTONS, ExpeditionState, HINT as EXP_HINT},
     look::{
         AppClock, BACK, BAD, DONE, EDGE, FIELD, FIELD_HOVER, GOLD, GOOD, INK, MUTED, NAV_ACTIVE, NAV_ACTIVE_TEXT, NAV_HOVER, NAV_TEXT, PANEL, SIDE, TAB_ACTIVE_BG,
         TAB_ACTIVE_TEXT, TAB_BG, TAB_HOVER, TAB_TEXT, TEXT, badge_inline, checkbox_visual, glyph, hex, hex_alpha, options_path, pob_install_dir, price_inline,
-        render_button_visual, render_icon_button, section_head, slider_visual, tooltip_view, verdict_color,
+        render_button_visual, render_icon_button, section_head, slider_visual, tooltip_view,
     },
     overlay,
     pages::{
@@ -1052,10 +1052,25 @@ impl AppWindow {
             )
             .child(self.stash.bar.render_inline(&idle_words));
 
+        let group_verdict = |name: &str| -> Option<Option<&'static str>> {
+            match name {
+                "Craft first" => Some(Some("CRAFT")),
+                "Sell" => Some(Some("SELL")),
+                "Not known yet" => Some(Some("CHECK")),
+                "For you" => Some(Some("EQUIP")),
+                "Salvage" => Some(Some("SALVAGE")),
+                "Disenchant" => Some(Some("DISENCHANT")),
+                "Little value" => Some(Some("KEEP")),
+                "Not done" => Some(None),
+                _ => None,
+            }
+        };
+
         let mut chips = div().flex().flex_row().flex_wrap().items_center().gap(px(5.0));
         for (name, count) in self.stash.group_counts() {
             let active = self.stash.group == name;
             let help = group_help(name);
+            let dot_col = group_verdict(name).map(|v| self.stash.color_u32_for(v));
             chips = chips.child(
                 div()
                     .id(gpui::SharedString::from(format!("grp-{name}")))
@@ -1065,9 +1080,12 @@ impl AppWindow {
                     .bg(hex(if active { GOLD } else { FIELD }))
                     .hover(move |s| s.bg(hex(if active { GOLD } else { FIELD_HOVER })))
                     .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(hex(if active { INK } else { TEXT }))
-                    .child(format!("{name}  {count}"))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when_some(dot_col, |el, col| el.child(div().w(px(7.0)).h(px(7.0)).rounded(px(4.0)).bg(hex(if active { INK } else { col }))))
+                    .child(div().text_size(px(12.5)).text_color(hex(if active { INK } else { TEXT })).child(format!("{name}  {count}")))
                     .tooltip(move |_, cx| tooltip_view(name, help, "", cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.stash.group = name.to_owned();
@@ -1247,9 +1265,7 @@ impl AppWindow {
 
         let picture_mode = !self.stash.listing_mode && self.stash.tab != ALL && self.stash.tab_render.is_some();
         let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
-
-        let floating_card = if picture_mode { self.render_floating_card(cx) } else { None };
-        let side_card = if !picture_mode { self.render_stash_detail_card(cx) } else { None };
+        let right_panel = self.render_stash_right_panel(cx);
 
         div()
             .size_full()
@@ -1268,8 +1284,7 @@ impl AppWindow {
                     .flex_row()
                     .overflow_hidden()
                     .child(div().flex_1().h_full().overflow_hidden().child(main_view))
-                    .when_some(side_card, |el, panel| el.child(panel))
-                    .when_some(floating_card, |el, card_el| el.child(card_el)),
+                    .child(right_panel),
             )
             .into_any_element()
     }
@@ -1281,8 +1296,11 @@ impl AppWindow {
         let (plate_el, _) = render_item_plate(&d.item.text, sent.as_ref(), &pob_dir, 400.0, None, &std::collections::HashSet::new(), &self.plate_assets);
         let worth_str =
             d.item.worth.map_or_else(|| "No price".into(), |w| format!("{}{}", money(Some(w), &self.stash.rates, false), if unsure(&d.item) { "?" } else { "" }));
-        let verdict = d.item.verdict.as_deref().unwrap_or("");
-        let says = SAYS.iter().find(|(k, _)| *k == Some(verdict)).map_or(verdict, |(_, v)| *v);
+        let verdict = d.item.verdict.as_deref();
+        let v_str = verdict.unwrap_or("");
+        let says = SAYS.iter().find(|(k, _)| *k == verdict).map_or(v_str, |(_, v)| *v);
+        let v_col = self.stash.color_u32_for(verdict);
+        let why_text = d.item.why.clone();
         let plan_text = self.stash.plans.get(&d.item.text).cloned();
         let item_text = d.item.text.clone();
         let item_title = d.item.title.clone();
@@ -1295,14 +1313,18 @@ impl AppWindow {
                 .gap(px(8.0))
                 .child(plate_el)
                 .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(price_inline(&worth_str, &self.stash.icons, 15.0, GOLD, true))
-                        .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(verdict_color(verdict))).child(says.to_owned())),
+                    div().flex().flex_row().items_center().justify_between().child(price_inline(&worth_str, &self.stash.icons, 15.0, GOLD, true)).child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(div().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(hex(v_col)))
+                            .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(v_col)).child(says.to_owned())),
+                    ),
                 )
+                .when(!why_text.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(why_text)))
+                .when(!pinned, |el| el.child(div().text_size(px(11.5)).text_color(hex(MUTED)).child("Click the item in the stash to pin it and show actions.")))
                 .when_some(plan_text, |el, plan| {
                     el.child(div().p(px(6.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).text_size(px(11.5)).text_color(hex(TEXT)).child(plan))
                 })
@@ -1422,70 +1444,201 @@ impl AppWindow {
         )
     }
 
-    fn render_stash_detail_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let idx = self.stash.pinned.or(self.stash.hovered)?;
-        let body = self.render_stash_detail_body(idx, self.stash.pinned.is_some(), cx)?;
-        Some(
-            div()
-                .id("stash-side-card")
-                .w(px(384.0))
-                .h_full()
-                .overflow_y_scroll()
-                .bg(hex(PANEL))
-                .border_l_1()
-                .border_color(hex(EDGE))
-                .p(px(10.0))
-                .child(body)
-                .into_any_element(),
-        )
-    }
-
-    /// Floating non-overlapping Card positioned via `card::spot` over the Stash picture (`poe2/app/card.py`).
-    fn render_floating_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.context_menu.is_some() {
-            return None;
-        }
+    /// Dedicated right-hand Stash inspector panel: shows hovered/pinned item details (Plate + actions),
+    /// or the interactive Color Coding editor / tab summary when toggled or when no item is selected.
+    fn render_stash_right_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        const SWATCHES: &[&str] = &["#7fd97f", "#c58bff", "#5fb8ff", "#ffb454", "#f06a6a", "#3dd6c6", "#e8d858", "#e68ac3", "#a8806a", "#8d929c"];
+        let showing_colors = self.stash.legend_open;
+        let idx = self.stash.pinned.or(self.stash.hovered);
         let pinned = self.stash.pinned.is_some();
-        let idx = self.stash.pinned.or(self.stash.hovered)?;
-        let d = self.stash.items.get(idx)?;
-        let grid = self.stash.tab_grid?;
-        let img_b = self.stash_img_bounds.get();
-        let can_b = self.stash_canvas_bounds.get();
-        let img_w = f32::from(img_b.size.width);
-        let img_h = f32::from(img_b.size.height);
-        let (x0, y0, x1, y1) = stash_paint::box_of(d.item.cell, grid, self.stash.tab_scale, self.stash.tab_at);
-        let (anchor, room) = if img_w > 1.0 && img_h > 1.0 && f32::from(can_b.size.width) > 1.0 {
-            let sx = img_w / 900.0;
-            let sy = img_h / 900.0;
-            let ox = f32::from(img_b.origin.x) - f32::from(can_b.origin.x);
-            let oy = f32::from(img_b.origin.y) - f32::from(can_b.origin.y);
-            let ax = (ox + x0 as f32 * sx).round() as i32;
-            let ay = (oy + y0 as f32 * sy).round() as i32;
-            let aw = ((x1 - x0) as f32 * sx).round().max(20.0) as i32;
-            let ah = ((y1 - y0) as f32 * sy).round().max(20.0) as i32;
-            (Rect::new(ax, ay, aw, ah), Rect::new(8, 8, f32::from(can_b.size.width).round() as i32 - 16, f32::from(can_b.size.height).round() as i32 - 16))
+
+        let title = if showing_colors {
+            "Color coding"
+        } else if pinned {
+            "Pinned item"
+        } else if idx.is_some() {
+            "Item details"
         } else {
-            (Rect::new(x0, y0, (x1 - x0).max(20), (y1 - y0).max(20)), Rect::new(8, 8, 1020, 620))
+            "Stash info"
         };
-        let put = card::spot(anchor, 384, if pinned { 430 } else { 300 }, room);
-        let body = self.render_stash_detail_body(idx, pinned, cx)?;
-        Some(
+
+        let header = div()
+            .w_full()
+            .pb(px(8.0))
+            .mb(px(8.0))
+            .border_b_1()
+            .border_color(hex(EDGE))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(6.0))
+            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child(title))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when(pinned && !showing_colors, |el| {
+                        el.child(render_button_visual("Unpin", false, false, true).id("panel-unpin").on_click(cx.listener(|this, _, _, cx| {
+                            this.stash.pinned = None;
+                            this.stash.rebuild_tab_picture();
+                            cx.notify();
+                        })))
+                    })
+                    .child(
+                        render_button_visual(if showing_colors { "Done" } else { "Colors" }, false, showing_colors, true)
+                            .id("panel-colors")
+                            .tooltip(|_, cx| tooltip_view("Color coding", "Customize the border and tint color of each stash verdict.", "", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stash.legend_open = !this.stash.legend_open;
+                                cx.notify();
+                            })),
+                    ),
+            );
+
+        let content: AnyElement = if showing_colors {
+            let mut rows = div().flex().flex_col().gap(px(8.0)).child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(hex(MUTED))
+                    .child("Pick a colour for each verdict. Changes apply live to the stash picture, list, and filter chips."),
+            );
+            for &(key, label) in stash_paint::COLOR_CATEGORIES {
+                let verdict_opt = if key == "PENDING" { None } else { Some(key) };
+                let current_hex = self.stash.color_hex_for(verdict_opt);
+                let current_u32 = self.stash.color_u32_for(verdict_opt);
+                let mut sw_row = div().flex().flex_row().items_center().gap(px(5.0));
+                for (si, &sw) in SWATCHES.iter().enumerate() {
+                    let sw_u32 = hex_u32(sw);
+                    let selected = current_hex.eq_ignore_ascii_case(sw);
+                    let k_owned = key.to_owned();
+                    let sw_owned = sw.to_owned();
+                    sw_row = sw_row.child(
+                        div()
+                            .id(gpui::SharedString::from(format!("col-{key}-{si}")))
+                            .w(px(18.0))
+                            .h(px(18.0))
+                            .rounded(px(4.0))
+                            .bg(hex(sw_u32))
+                            .border_2()
+                            .border_color(hex(if selected { 0xffffff } else { 0x1a1c22 }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.stash.set_color(&k_owned, &sw_owned);
+                                cx.notify();
+                            })),
+                    );
+                }
+                rows = rows.child(
+                    div()
+                        .p(px(7.0))
+                        .bg(hex(BACK))
+                        .border_1()
+                        .border_color(hex(EDGE))
+                        .rounded(px(4.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(7.0))
+                                        .child(div().w(px(10.0)).h(px(10.0)).rounded(px(5.0)).bg(hex(current_u32)))
+                                        .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child(label)),
+                                )
+                                .child(div().font_family("Consolas").text_size(px(11.0)).text_color(hex(MUTED)).child(current_hex)),
+                        )
+                        .child(sw_row),
+                );
+            }
+            rows = rows.child(div().pt(px(4.0)).child(render_button_visual("Reset defaults", false, false, !self.stash.colors.is_empty()).id("col-reset").on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.stash.reset_colors();
+                    cx.notify();
+                }),
+            )));
+            rows.into_any_element()
+        } else if let Some(body) = idx.and_then(|i| self.render_stash_detail_body(i, pinned, cx)) {
+            body
+        } else {
+            let mut legend = div().flex().flex_col().gap(px(5.0));
+            for &(key, label) in stash_paint::COLOR_CATEGORIES {
+                let verdict_opt = if key == "PENDING" { None } else { Some(key) };
+                let col = self.stash.color_u32_for(verdict_opt);
+                let count = self.stash.items.iter().filter(|d| d.item.verdict.as_deref() == verdict_opt).count();
+                legend = legend.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px(px(6.0))
+                        .py(px(4.0))
+                        .bg(hex(BACK))
+                        .rounded(px(4.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(div().w(px(10.0)).h(px(10.0)).rounded(px(5.0)).bg(hex(col)))
+                                .child(div().text_size(px(12.5)).text_color(hex(TEXT)).child(label)),
+                        )
+                        .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(count.to_string())),
+                );
+            }
+            let summary = self.stash.tab_summary();
             div()
-                .id("stash-float-card")
-                .absolute()
-                .left(px(put.x as f32))
-                .top(px(put.y as f32))
-                .w(px(put.w as f32))
-                .max_h(px(put.h as f32))
-                .overflow_y_scroll()
-                .bg(hex_alpha(PANEL, 245))
-                .border_1()
-                .border_color(hex(GOLD))
-                .rounded(px(6.0))
-                .p(px(10.0))
-                .child(body)
-                .into_any_element(),
-        )
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child("Point at an item to inspect it, or click an item to pin it here for actions."))
+                .when(!summary.is_empty(), |el| {
+                    el.child(div().p(px(8.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).child(price_inline(
+                        &summary,
+                        &self.stash.icons,
+                        13.0,
+                        GOLD,
+                        false,
+                    )))
+                })
+                .child(section_head("Color coding"))
+                .child(legend)
+                .child(div().pt(px(2.0)).child(render_button_visual("Edit colors", false, false, true).id("panel-edit-colors").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.stash.legend_open = true;
+                        cx.notify();
+                    },
+                ))))
+                .into_any_element()
+        };
+
+        div()
+            .id("stash-right-panel")
+            .w(px(428.0))
+            .flex_shrink_0()
+            .h_full()
+            .overflow_y_scroll()
+            .bg(hex(PANEL))
+            .border_l_1()
+            .border_color(hex(EDGE))
+            .p(px(12.0))
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(content)
+            .into_any_element()
     }
 
     fn render_stash_list(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1522,8 +1675,9 @@ impl AppWindow {
             let price_str =
                 d.item.worth.map_or_else(|| "no price".into(), |v| format!("{}{}", money(Some(v), &self.stash.rates, true), if unsure(&d.item) { "?" } else { "" }));
             let listed_str = listed_price(&d.item).map_or_else(String::new, |v| money(Some(v), &self.stash.rates, true));
-            let verdict = d.item.verdict.as_deref().unwrap_or("");
-            let says = SAYS.iter().find(|(k, _)| *k == Some(verdict)).map_or(verdict, |(_, v)| *v);
+            let verdict = d.item.verdict.as_deref();
+            let says = SAYS.iter().find(|(k, _)| *k == verdict).map_or(verdict.unwrap_or(""), |(_, v)| *v);
+            let v_col = self.stash.color_u32_for(verdict);
             rows = rows.child(
                 div()
                     .id(gpui::SharedString::from(format!("item-row-{idx}")))
@@ -1541,7 +1695,7 @@ impl AppWindow {
                     .child(div().w(px(300.0)).text_size(px(12.5)).text_color(hex(rarity_color(&d.item.rarity))).child(d.item.title.clone()))
                     .child(div().w(px(110.0)).text_size(px(12.0)).text_color(hex(MUTED)).child(d.tab.clone()))
                     .child(div().w(px(130.0)).text_size(px(12.0)).text_color(hex(MUTED)).child(d.item.class.clone()))
-                    .child(div().w(px(170.0)).text_size(px(12.0)).text_color(hex(verdict_color(verdict))).child(says.to_owned()))
+                    .child(div().w(px(170.0)).text_size(px(12.0)).text_color(hex(v_col)).child(says.to_owned()))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -1584,8 +1738,9 @@ impl AppWindow {
         };
         let side_w = if self.narrow { NARROW } else { WIDE };
         let banner_h = if self.pob_installed { 0.0 } else { 46.0 } + if self.version_banner.is_some() { 44.0 } else { 0.0 };
-        let avail_w = (self.viewport_w - side_w - 20.0).max(360.0);
-        let avail_h = (self.viewport_h - banner_h - 132.0).max(360.0);
+        let inspector_w = 428.0;
+        let avail_w = (self.viewport_w - side_w - inspector_w - 24.0).max(320.0);
+        let avail_h = (self.viewport_h - banner_h - 136.0).max(320.0);
         let pic_side = avail_w.min(avail_h);
         let display_scale = pic_side / 900.0;
 
@@ -1671,9 +1826,11 @@ impl AppWindow {
             .size_full()
             .bg(hex(BACK))
             .relative()
+            .pl(px(10.0))
+            .pt(px(6.0))
             .flex()
-            .items_center()
-            .justify_center()
+            .items_start()
+            .justify_start()
             .child(
                 canvas(
                     move |bounds, _, _| {

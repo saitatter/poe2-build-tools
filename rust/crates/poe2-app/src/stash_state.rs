@@ -110,6 +110,7 @@ pub struct StashState {
     pub hovered: Option<usize>,
     pub pinned: Option<usize>,
     pub legend_open: bool,
+    pub colors: stash_paint::ColorMap,
     pub tab_picture: Option<RgbImage>,
     pub tab_grid: Option<Grid>,
     pub tab_render: Option<Arc<RenderImage>>,
@@ -160,6 +161,17 @@ impl StashState {
         let key_vks = overlay::parse_keys(&key_label);
         let (ev_tx, ev_rx) = mpsc::channel();
 
+        let mut colors = stash_paint::ColorMap::new();
+        if let Some(obj) = opts.extra.get("colors").and_then(Value::as_object) {
+            for (k, v) in obj {
+                if let Some(s) = v.as_str()
+                    && s.starts_with('#')
+                    && s.len() == 7
+                {
+                    colors.insert(k.clone(), s.to_owned());
+                }
+            }
+        }
         let mut st = StashState {
             settings,
             data_dir: data_dir.clone(),
@@ -182,6 +194,7 @@ impl StashState {
             hovered: None,
             pinned: None,
             legend_open: false,
+            colors,
             tab_picture: None,
             tab_grid: None,
             tab_render: None,
@@ -446,12 +459,40 @@ impl StashState {
         let group = self.group.clone();
         let search = self.search.clone();
         let shown = move |item: &StashItem| stash_tab::in_group(item, &group) && stash_tab::matches(item, &search);
-        let (painted, scale, at) = stash_paint::paint_frames(&pic, grid, &raw_items, &self.rates, (900, 900), shown, self.pinned, &[]);
+        let (painted, scale, at) = stash_paint::paint_frames_colored(&pic, grid, &raw_items, &self.rates, (900, 900), shown, self.pinned, &[], &self.colors);
         self.tab_picture = Some(pic);
         self.tab_grid = Some(grid);
         self.tab_scale = scale;
         self.tab_at = at;
         self.tab_render = Some(to_render_image(DynamicImage::ImageRgb8(painted).to_rgba8()));
+    }
+
+    pub fn color_hex_for(&self, verdict: Option<&str>) -> String {
+        stash_paint::colour_hex_custom(verdict, &self.colors).to_owned()
+    }
+
+    pub fn color_u32_for(&self, verdict: Option<&str>) -> u32 {
+        let hex_s = stash_paint::colour_hex_custom(verdict, &self.colors).trim_start_matches('#');
+        u32::from_str_radix(hex_s, 16).unwrap_or(0x8d929c)
+    }
+
+    pub fn set_color(&mut self, key: &str, hex_col: &str) {
+        if !hex_col.starts_with('#') || hex_col.len() != 7 {
+            return;
+        }
+        self.colors.insert(key.to_owned(), hex_col.to_owned());
+        let mut m = Map::new();
+        m.insert("colors".into(), json!(self.colors));
+        let _ = stash_jobs::remember(&options_path(&self.data_dir), &m);
+        self.rebuild_tab_picture();
+    }
+
+    pub fn reset_colors(&mut self) {
+        self.colors.clear();
+        let mut m = Map::new();
+        m.insert("colors".into(), json!(self.colors));
+        let _ = stash_jobs::remember(&options_path(&self.data_dir), &m);
+        self.rebuild_tab_picture();
     }
 
     pub fn shown_indices(&self) -> Vec<usize> {

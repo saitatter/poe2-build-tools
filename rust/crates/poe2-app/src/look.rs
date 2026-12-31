@@ -380,44 +380,42 @@ pub fn section_head(title: &str) -> AnyElement {
     div().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).pt(px(8.0)).pb(px(3.0)).child(title.to_uppercase()).into_any_element()
 }
 
-/// Standard floating hover tooltip matching `QToolTip` in `poe2/app/look.py`.
+/// Compact, cleanly wrapped floating hover tooltip (never overflows its box).
 struct TooltipCard {
-    title: String,
     text: String,
     keys: String,
 }
 
 impl Render for TooltipCard {
     fn render(&mut self, _window: &mut Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        div()
-            .max_w(px(320.0))
-            .px(px(9.0))
-            .py(px(7.0))
-            .bg(hex(0x2f333c))
+        let wide = self.text.len() > 38;
+        let mut card = div()
+            .px(px(8.0))
+            .py(px(5.0))
+            .bg(hex(0x232730))
             .border_1()
-            .border_color(hex(0x5b6170))
+            .border_color(hex(0x4b5160))
             .rounded(px(4.0))
+            .overflow_hidden()
             .flex()
-            .flex_col()
-            .gap(px(3.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child(self.title.clone()))
-                    .when(!self.keys.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(GOLD)).child(self.keys.clone()))),
-            )
-            .when(!self.text.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(TEXT)).child(self.text.clone())))
+            .flex_row()
+            .items_start()
+            .gap(px(6.0));
+        if wide {
+            card = card.w(px(260.0));
+        }
+        card.child(div().flex_1().min_w_0().text_size(px(11.5)).line_height(px(15.0)).text_color(hex(TEXT)).child(self.text.clone())).when(!self.keys.is_empty(), |el| {
+            el.child(div().flex_shrink_0().px(px(4.0)).py(px(1.0)).rounded(px(3.0)).bg(hex(FIELD)).text_size(px(10.5)).text_color(hex(GOLD)).child(self.keys.clone()))
+        })
     }
 }
 
 pub fn tooltip_view(title: impl Into<String>, text: impl Into<String>, keys: impl Into<String>, cx: &mut App) -> AnyView {
     let title = title.into();
     let text = text.into();
+    let body = if text.is_empty() { title } else { text };
     let keys = keys.into();
-    cx.new(|_| TooltipCard { title, text, keys }).into()
+    cx.new(|_| TooltipCard { text: body, keys }).into()
 }
 
 /// Custom checkbox matching `QCheckBox::indicator` in `poe2/app/look.py` (gold center dot when checked).

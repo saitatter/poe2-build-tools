@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- Left-aligned the Stash tab canvas with a permanent right-hand inspector panel (showing hovered/pinned item `Plate`, verdict, crafting plan, actions, and tab overview) and added customizable per-verdict Stash color coding (borders, subtle cell tints, list labels, and filter dots) editable live from the right-hand panel and persisted in `data/poe2.db`.
 - A **Waystones** page makes the words to paste in the stash search: tier, revives, rarity, corruption, the totals of a waystone and modifiers to want or avoid, each with a least roll. It keeps profiles, can copy on every change and opens the same search on the trade site.
 - Stash, Expedition and Waystones have the game's own pictures in the menu.
 - The price check key can be changed in the Settings; Alt+E stays the usual one.
@@ -35,6 +36,7 @@
 - Replaced the Python application, CLI, MCP server, and test suite with the Rust workspace (`poe2`, `poe2-cli`, `poe2-app`) as the single implementation; moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers (`.mcp.json`, `poe2-tools.bat`, `triage-items.bat`), Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- Made hover tooltips compact and properly wrapped so text never overflows the tooltip box.
 - Upgraded the Alt+E `PricePanel` overlay and Stash hover `Plate` to match PoE 2 in-game rendering 1:1 with Path of Building tiled headers (`itemsheader{rare,magic,unique,foil,gem,white}`), `itemsseparator*`, Fontin SmallCaps centered text, clickable modifier highlights with inline `min` roll fields directly on the plate, ornate double-bordered Search button with side diamonds, and dynamic content-fitted popup height.
 - Hid the automatic red wall shading on Expedition (keeping walls enforced silently when **Keep out of walls** is checked so only user paint-brush strokes are shown), vertically centered sidebar icon labels, and aligned the **Sales** page 1:1 with a clean monospace ledger report.
 - The Rust app now resolves the source checkout root when built inside the repository, detects Path of Building 2 in `%APPDATA%` and `pob_dir`, and matches the Python desktop UI styling 1:1 (top hamburger sidebar toggle with Settings pinned at bottom and left-accent active bar, Fluent icon glyphs, inline action-row status bar, rounded pill group chips, Fontin SmallCaps tab strip with crisp vector close buttons and right-aligned orb total summary, dynamically centered stash picture with crisp DirectWrite badges and exact hit-testing, 1:1 Expedition toolbar with Explosives/Most remnants inputs, gold-dot checkbox and draggable sliders, full-height Wealth chart with 5 gridlines and point dots, and native floating hover tooltips instead of a bottom status bar).

@@ -21,6 +21,21 @@ pub const ITEM_EDGE: [u8; 3] = [0x3a, 0x35, 0x50];
 
 static PRICE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d[\d.]*) (ex|chaos|div)\b").unwrap());
 
+pub type ColorMap = BTreeMap<String, String>;
+
+/// All stash color-coding categories in display order: `(verdict_key, user_label)`.
+pub const COLOR_CATEGORIES: &[(&str, &str)] = &[
+    ("SELL", "Sell"),
+    ("CRAFT", "Craft first"),
+    ("EQUIP", "For you"),
+    ("CHECK", "Not known yet"),
+    ("BASE", "Keep as base"),
+    ("SALVAGE", "Salvage"),
+    ("DISENCHANT", "Disenchant"),
+    ("KEEP", "Little value"),
+    ("PENDING", "Not done"),
+];
+
 pub fn colour_hex(verdict: Option<&str>) -> &'static str {
     match verdict {
         Some("CRAFT") => "#c58bff",
@@ -28,9 +43,17 @@ pub fn colour_hex(verdict: Option<&str>) -> &'static str {
         Some("EQUIP") => "#5fb8ff",
         Some("CHECK") => "#ffb454",
         Some("BASE") => "#9fb4c8",
-        Some("SALVAGE" | "DISENCHANT") => "#a8806a",
+        Some("SALVAGE") => "#c49a6c",
+        Some("DISENCHANT") => "#a8806a",
+        Some("KEEP") => "#78808e",
         _ => MUTED,
     }
+}
+
+/// Resolve a verdict's hex colour, honoring user overrides stored in `custom` (`"PENDING"` for `None`).
+pub fn colour_hex_custom<'a>(verdict: Option<&str>, custom: &'a ColorMap) -> &'a str {
+    let key = verdict.unwrap_or("PENDING");
+    custom.get(key).map(String::as_str).filter(|s| s.starts_with('#') && s.len() == 7).unwrap_or_else(|| colour_hex(verdict))
 }
 
 pub fn parse_hex(hex: &str) -> [u8; 3] {
@@ -329,7 +352,8 @@ pub fn paint(
     empty: &[Cell],
     icons: &HashMap<String, RgbaImage>,
 ) -> (RgbImage, f64, (i32, i32)) {
-    paint_inner(picture, grid, items, rates, size, shown, marked, empty, icons, true)
+    let empty_colors = ColorMap::new();
+    paint_inner(picture, grid, items, rates, size, shown, marked, empty, icons, &empty_colors, true)
 }
 
 /// Paints the stash grid, item artwork, dimming, and verdict borders without bitmap text badges
@@ -345,8 +369,25 @@ pub fn paint_frames(
     marked: Option<usize>,
     empty: &[Cell],
 ) -> (RgbImage, f64, (i32, i32)) {
+    let empty_colors = ColorMap::new();
+    paint_frames_colored(picture, grid, items, rates, size, shown, marked, empty, &empty_colors)
+}
+
+/// Same as `paint_frames`, applying user-customized verdict colours and subtle cell tints.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_frames_colored(
+    picture: &RgbImage,
+    grid: Grid,
+    items: &[StashItem],
+    rates: &BTreeMap<String, f64>,
+    size: (u32, u32),
+    shown: impl Fn(&StashItem) -> bool,
+    marked: Option<usize>,
+    empty: &[Cell],
+    colors: &ColorMap,
+) -> (RgbImage, f64, (i32, i32)) {
     let none = HashMap::new();
-    paint_inner(picture, grid, items, rates, size, shown, marked, empty, &none, false)
+    paint_inner(picture, grid, items, rates, size, shown, marked, empty, &none, colors, false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -360,6 +401,7 @@ fn paint_inner(
     marked: Option<usize>,
     empty: &[Cell],
     icons: &HashMap<String, RgbaImage>,
+    colors: &ColorMap,
     draw_badges: bool,
 ) -> (RgbImage, f64, (i32, i32)) {
     let scale = (size.0 as f64 / picture.width().max(1) as f64).min(size.1 as f64 / picture.height().max(1) as f64);
@@ -387,7 +429,10 @@ fn paint_inner(
             continue;
         }
         let working = item.state == "working";
-        let color = if working { [255, 255, 255] } else { parse_hex(colour_hex(item.verdict.as_deref())) };
+        let color = if working { [255, 255, 255] } else { parse_hex(colour_hex_custom(item.verdict.as_deref(), colors)) };
+        if !working && item.verdict.is_some() {
+            blend_rect(&mut view, x0 + 2, y0 + 2, x1 - 2, y1 - 2, [color[0], color[1], color[2], 24]);
+        }
         let w = if marked == Some(idx) || working { 4 } else { 2 };
         stroke_rect(&mut view, x0, y0, x1, y1, w, color);
         if !draw_badges {

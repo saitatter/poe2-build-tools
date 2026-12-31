@@ -473,6 +473,15 @@ fn stash_todo_wealth_settings_and_instance_ipc() {
     assert_eq!(st.tab, "Rings");
     st.open_tab("Tab 1");
 
+    // Customizable stash color coding persisted in poe2::store
+    st.set_color("SELL", "#3dd6c6");
+    assert_eq!(st.color_hex_for(Some("SELL")), "#3dd6c6");
+    assert_eq!(st.color_u32_for(Some("SELL")), 0x3dd6c6);
+    let reloaded_st = StashState::open(st.settings.clone());
+    assert_eq!(reloaded_st.color_hex_for(Some("SELL")), "#3dd6c6");
+    st.reset_colors();
+    assert_eq!(st.color_hex_for(Some("SELL")), "#7fd97f");
+
     // ToDo confirm sold + Wealth chart series
     let sold_text = RING.replace("Dire", "Sold");
     store::save(
