@@ -17,17 +17,17 @@
 - Every `.rs` source file must start with `// SPDX-License-Identifier: AGPL-3.0-only`.
 - When advice or a number turns out wrong, fix the cause: a test, or a check or warning in the tool that gave it. A note alone is
   not enough, and the same mistake must not need a second correction from the user.
-- Save what programs remember with `poe2::store` (`crates/poe2/src/store.rs`), not in files of their own.
+- Save what programs remember with `exilekit::store` (`crates/exilekit/src/store.rs`), not in files of their own.
 - Never commit `config.json`, `data/`, `builds/`, logs or login tokens.
 
 ## Path of Exile rules
 
-The workflow is in [.claude/skills/poe2-build-trade/SKILL.md](.claude/skills/poe2-build-trade/SKILL.md).
+The workflow is in [.claude/skills/exilekit-build-trade/SKILL.md](.claude/skills/exilekit-build-trade/SKILL.md).
 
 - Never buy, sell, list, whisper or travel for the user. Give links; the user buys.
 - No gameplay automation, and no input of any kind to the game: no mouse moves, clicks or key presses, also not on request.
   One exception, allowed by the user on 2026-12-30: one Alt+E of the user in the game (or one press of the key they chose instead in the Settings, allowed on 2026-12-30) sends one Ctrl+C to copy the item under the mouse
-  (`send_copy` in `crates/poe2-app/src/overlay.rs`), never repeated and never from a timer, a job or a tool. Programs
+  (`send_copy` in `crates/exilekit-app/src/overlay.rs`), never repeated and never from a timer, a job or a tool. Programs
   may read what the user copied (one read per key press) and where the mouse is, and while the
   price panel is open whether a mouse button is down (a click beside the panel closes it). When the user presses that key in the game they may also take one picture of the game's window,
   while the prices of a remnant's

@@ -17,9 +17,9 @@ cargo test
 And if you changed anything in `tools/`, run `python -m ruff check .`.
 
 ## Layout
-- `crates/poe2/`: core Rust library and offline integration tests.
-- `crates/poe2-cli/`: 41-tool MCP server and CLI binary (`poe2-cli`).
-- `crates/poe2-app/`: GPUI desktop app and Windows overlays (`poe2-app`).
+- `crates/exilekit/`: core Rust library and offline integration tests.
+- `crates/exilekit-cli/`: 41-tool MCP server and CLI binary (`exilekit-cli`).
+- `crates/exilekit-app/`: GPUI desktop app and Windows overlays (`exilekit-app`).
 - `lua/`: Lua scripts executed inside Path of Building's embedded LuaJIT runtime.
 - `packaging/`, `tools/`: Windows installer (`installer.iss`), release script (`release.py`), package smoke check (`smoke_package.py`), and RePoE waystone mod exporter (`waystone_mods.py`).
 - `.claude/skills/`: instructions for AI assistants using the MCP tools.
@@ -27,11 +27,11 @@ And if you changed anything in `tools/`, run `python -m ruff check .`.
 
 ## Desktop features
 
-In `crates/poe2-app/src`, the `expedition`, `waystones` and `stash_state` modules own
+In `crates/exilekit-app/src`, the `expedition`, `waystones` and `stash_state` modules own
 their state and a child `view.rs` with GPUI rendering and page-specific handlers.
 `stash_state/remnants.rs` owns the OCR worker and price updates. The `pages/` directory holds separate To Do, Wealth, Sales and Settings modules.
 The window owns navigation, focus, shared dialogs and event routing. Keep algorithms that
-can run without GPUI in `crates/poe2`.
+can run without GPUI in `crates/exilekit`.
 
 The [offline benchmarks](docs/feature-benchmarks.md) cover the Waystone catalog,
 modifier filtering and Expedition wall tracing.

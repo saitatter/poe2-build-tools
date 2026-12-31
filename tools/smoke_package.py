@@ -3,7 +3,7 @@ Usage: python tools/smoke_package.py ["dist/ExileKit"]"""
 import json, os, subprocess, sys, tempfile, time
 
 FOLDER = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join("dist", "ExileKit"))
-CLI, WINDOW = os.path.join(FOLDER, "poe2-cli.exe"), os.path.join(FOLDER, "ExileKit.exe")
+CLI, WINDOW = os.path.join(FOLDER, "exilekit-cli.exe"), os.path.join(FOLDER, "ExileKit.exe")
 RING = "Item Class: Rings\nRarity: Normal\nRuby Ring\n--------\nItem Level: 80\n"
 STAYS = 12  # seconds the window has to live
 
@@ -15,7 +15,7 @@ def say(name, fine, why=""):
 
 def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
-        known = dict(os.environ, POE2_TOOLS_HOME=home, TEMP=home, TMP=home, POB_DIR=os.path.join(home, "none"))
+        known = dict(os.environ, EXILEKIT_HOME=home, TEMP=home, TMP=home, POB_DIR=os.path.join(home, "none"))
         known.pop("PYTHONPATH", None)
         window = subprocess.Popen([WINDOW], env=known, cwd=home)
 

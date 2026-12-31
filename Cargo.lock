@@ -1159,6 +1159,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "exilekit"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "image",
+ "libloading 0.9.1",
+ "png",
+ "regex",
+ "rusqlite",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "exilekit-app"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "exilekit",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "regex",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "swash",
+ "tempfile",
+ "tiny-skia",
+ "webview2-com",
+ "windows-core 0.62.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "exilekit-cli"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "exilekit",
+ "image",
+ "regex",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3567,58 +3619,6 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
-]
-
-[[package]]
-name = "poe2"
-version = "0.0.0"
-dependencies = [
- "chrono",
- "flate2",
- "image",
- "libloading 0.9.1",
- "png",
- "regex",
- "rusqlite",
- "rustfft",
- "serde",
- "serde_json",
- "sha1",
- "tempfile",
- "ureq",
-]
-
-[[package]]
-name = "poe2-app"
-version = "0.0.0"
-dependencies = [
- "chrono",
- "gpui",
- "gpui_platform",
- "image",
- "poe2",
- "regex",
- "serde",
- "serde_json",
- "smallvec",
- "swash",
- "tempfile",
- "tiny-skia",
- "webview2-com",
- "windows-core 0.62.2",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "poe2-cli"
-version = "0.0.0"
-dependencies = [
- "chrono",
- "image",
- "poe2",
- "regex",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

@@ -110,7 +110,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page |
 | Sales page | your listings, sales and what they say about your prices |
 | Plan crafting | what to improve on the kept item before selling it |
-| Train price models (Settings) | built-in pure-Rust Gradient Boosted Decision Trees trained automatically from your saved searches, downloaded listings, and sales in `data/poe2.db` (no Python required) |
+| Train price models (Settings) | built-in pure-Rust Gradient Boosted Decision Trees trained automatically from your saved searches, downloaded listings, and sales in `data/exilekit.db` (no Python required) |
 | Settings page | `config.json` and the pricing options, and a button to import the character again |
 
 <p align="center">
@@ -231,12 +231,12 @@ that is measured on your character.
 2. Open **ExileKit** and fill in the **Settings**: league, account, character, build, skills.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
 4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
-   `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `skills/`.
+   `exilekit-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `skills/`.
 
 **From the source** (Rust toolchain):
 
-1. `cargo build --release --bins` builds both `poe2-app.exe` and `poe2-cli.exe`.
-2. Run `ExileKit.bat` (or `target/release/poe2-app.exe`) to open the app.
+1. `cargo build --release --bins` builds both `exilekit-app.exe` and `exilekit-cli.exe`.
+2. Run `ExileKit.bat` (or `target/release/exilekit-app.exe`) to open the app.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
 
 | Without Path of Building | |
@@ -249,7 +249,7 @@ that is measured on your character.
 
 - **Compare with a Maxroll guide:** export its `.build` files into `builds/` and set `planner`.
 - **Another Path of Building folder:** name it in the Settings (`pob_dir` in `config.json`), or set the environment variable `POB_DIR`.
-- **Another folder for settings and data:** set `POE2_TOOLS_HOME`. New installations use `%LOCALAPPDATA%\ExileKit`. Existing installations keep using `%LOCALAPPDATA%\PoE2 Tools` unless the new folder already exists. Source builds use the repository folder.
+- **Another folder for settings and data:** set `EXILEKIT_HOME`. New installations use `%LOCALAPPDATA%\ExileKit`. Existing installations keep using `%LOCALAPPDATA%\PoE2 Tools` unless the new folder already exists. Source builds use the repository folder. The previous home variable and existing SQLite databases are still recognized.
 - **Search with your login:** set `"trade_login": true`. Without a login the trade site refuses searches by total value, so
   `find_upgrades` makes several searches by single modifiers. With it, one per price limit is enough. Path of Building's own code sends
   them with the token in its settings; the token is not printed or stored elsewhere. The searches are then made as your account, so a
@@ -334,18 +334,18 @@ that is measured on your character.
 
 ## Command Line
 
-Most tools also run without an MCP client via `poe2-cli.exe`. Add `--help` for the options.
+Most tools also run without an MCP client via `exilekit-cli.exe`. Add `--help` for the options.
 
 ```
-poe2-cli mcp                                start the MCP server over stdio
-poe2-cli triage items.txt                   triage a tab of copied items
-poe2-cli prices "divine,chaos"              poe.ninja prices
-poe2-cli search "Inscribed Ultimatum"       search listings on the trade site
-poe2-cli one item.txt                       price check a single item
-poe2-cli public-tabs                        import public stash tabs
-poe2-cli expedition screenshot.png          plan explosives on a map screenshot
-poe2-cli build-to-pob                       convert Maxroll .build files to PoB XML
-poe2-cli stash todo                         inspect stash tabs or to-do items
+exilekit-cli mcp                                start the MCP server over stdio
+exilekit-cli triage items.txt                   triage a tab of copied items
+exilekit-cli prices "divine,chaos"              poe.ninja prices
+exilekit-cli search "Inscribed Ultimatum"       search listings on the trade site
+exilekit-cli one item.txt                       price check a single item
+exilekit-cli public-tabs                        import public stash tabs
+exilekit-cli expedition screenshot.png          plan explosives on a map screenshot
+exilekit-cli build-to-pob                       convert Maxroll .build files to PoB XML
+exilekit-cli stash todo                         inspect stash tabs or to-do items
 ```
 
 ---
@@ -354,7 +354,7 @@ poe2-cli stash todo                         inspect stash tabs or to-do items
 
 - **Searches take minutes.** The trade site limits requests, and the tools stay well below the limit.
 - **New versions are announced, not installed.** The app asks GitHub once a day when it starts, and sends nothing about you. Settings > The app turns it off.
-- **Your data stays with you.** What the tools remember is in `data/poe2.db`, an SQLite database, and your settings are in `config.json`. To make a backup, close the app and copy both.
+- **Your data stays with you.** What the tools remember is in `data/exilekit.db`, an SQLite database, and your settings are in `config.json`. To make a backup, close the app and copy both.
 - **Numbers are for comparing.** Path of Building's damage is not your exact in-game damage, and some triggers and buffs are not counted. The tools say so where they can.
 - **Crafting odds are rough.** They use community estimates of the spawn weights, because the game does not publish them.
 - **One item at a time.** `find_upgrades` measures each listing alone. Use `check_set` before you buy several.

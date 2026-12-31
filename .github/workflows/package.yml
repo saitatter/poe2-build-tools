@@ -50,8 +50,8 @@ jobs:
           $stage = "dist\ExileKit"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item "target\release\poe2-app.exe" "$stage\ExileKit.exe"
-          Copy-Item "target\release\poe2-cli.exe" "$stage\poe2-cli.exe"
+          Copy-Item "target\release\exilekit-app.exe" "$stage\ExileKit.exe"
+          Copy-Item "target\release\exilekit-cli.exe" "$stage\exilekit-cli.exe"
           Copy-Item -Recurse "lua" "$stage\lua"
           if (Test-Path ".claude\skills") { Copy-Item -Recurse ".claude\skills" "$stage\skills" }
           Copy-Item "config.example.json" "$stage\config.example.json"

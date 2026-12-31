@@ -1,17 +1,17 @@
-"""Writes crates/poe2/src/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
+"""Writes crates/exilekit/src/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
 Usage: python tools/waystone_mods.py [mods.min.json]      run it again after a patch of the game
 """
 import json, os, re, sys, urllib.request
 
 SOURCE = "https://repoe-fork.github.io/poe2/mods.min.json"
 STATS_URL = "https://www.pathofexile.com/api/trade2/data/stats"
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "crates", "poe2", "src", "waystone_mods.json")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "crates", "exilekit", "src", "waystone_mods.json")
 # what a modifier adds to the waystone, which the item shows as totals at its top, and not among its modifiers
 YIELD = re.compile(r"found in (this )?Area|Pack size|Magic and Rare|Rare Monsters have .*Monster Modifiers|Monsters have .*% more Effectiveness")
 
 
 def fetch_stat_ids():
-    req = urllib.request.Request(STATS_URL, headers={"User-Agent": "poe2-tools"})
+    req = urllib.request.Request(STATS_URL, headers={"User-Agent": "exilekit"})
     with urllib.request.urlopen(req, timeout=60) as answer:
         data = json.load(answer)
     stats = {}
@@ -60,7 +60,7 @@ if __name__ == "__main__":
         with open(sys.argv[1], encoding="utf-8") as f:
             data = json.load(f)
     else:
-        with urllib.request.urlopen(urllib.request.Request(SOURCE, headers={"User-Agent": "poe2-tools"}), timeout=120) as answer:
+        with urllib.request.urlopen(urllib.request.Request(SOURCE, headers={"User-Agent": "exilekit"}), timeout=120) as answer:
             data = json.load(answer)
     made = read(data, fetch_stat_ids())
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:

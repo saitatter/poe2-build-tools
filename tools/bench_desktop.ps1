@@ -1,12 +1,12 @@
-param([string]$Binary = "target/debug/poe2-app.exe", [int]$Runs = 5, [int]$Seconds = 5)
+param([string]$Binary = "target/debug/exilekit-app.exe", [int]$Runs = 5, [int]$Seconds = 5)
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $Binary).Path
-$previous = $env:POE2_TOOLS_HOME
+$previous = $env:EXILEKIT_HOME
 $oldPob = $env:POB_DIR
 try {
     foreach ($i in 1..$Runs) {
         $profileDir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
-        $env:POE2_TOOLS_HOME = $profileDir.FullName
+        $env:EXILEKIT_HOME = $profileDir.FullName
         $env:POB_DIR = Join-Path $profileDir.FullName "none"
         $info = [Diagnostics.ProcessStartInfo]::new($exe)
         $info.WorkingDirectory = $profileDir.FullName
@@ -43,6 +43,6 @@ try {
         }
     }
 } finally {
-    $env:POE2_TOOLS_HOME = $previous
+    $env:EXILEKIT_HOME = $previous
     $env:POB_DIR = $oldPob
 }

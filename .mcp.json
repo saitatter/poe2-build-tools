@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "pob": {
-      "command": "target/release/poe2-cli.exe",
+      "command": "target/release/exilekit-cli.exe",
       "args": ["mcp"]
     }
   }

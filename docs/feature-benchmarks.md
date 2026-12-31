@@ -1,6 +1,6 @@
 # Desktop feature benchmarks
 
-Run `cargo run --locked -p poe2-app --example features` from the workspace root.
+Run `cargo run --locked -p exilekit-app --example features` from the workspace root.
 The example uses bundled data, a temporary profile and synthetic map inputs. It
 does not need the game, network access or a user profile.
 

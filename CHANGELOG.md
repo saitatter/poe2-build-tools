@@ -4,7 +4,7 @@
 
 ### Features
 - Renamed the desktop app and Windows packages to ExileKit while retaining the installer identity and access to existing profiles.
-- Left-aligned the Stash tab canvas with a permanent right-hand inspector panel (showing hovered/pinned item `Plate`, verdict, crafting plan, actions, and tab overview) and added customizable per-verdict Stash color coding (borders, subtle cell tints, list labels, and filter dots) editable live from the right-hand panel and persisted in `data/poe2.db`.
+- Left-aligned the Stash tab canvas with a permanent right-hand inspector panel (showing hovered/pinned item `Plate`, verdict, crafting plan, actions, and tab overview) and added customizable per-verdict Stash color coding (borders, subtle cell tints, list labels, and filter dots) editable live from the right-hand panel and persisted in `data/exilekit.db`.
 - A **Waystones** page makes the words to paste in the stash search: tier, revives, rarity, corruption, the totals of a waystone and modifiers to want or avoid, each with a least roll. It keeps profiles, can copy on every change and opens the same search on the trade site.
 - Stash, Expedition and Waystones have the game's own pictures in the menu.
 - The price check key can be changed in the Settings; Alt+E stays the usual one.
@@ -41,9 +41,10 @@
 - Grouped the Stash, Expedition and Waystones views with their page state. Waystones reuses normalized modifier text and Expedition skips weak pixels when tracing walls.
 
 ### CI & Build
+- Renamed Rust packages, binaries, scripts and configuration paths to ExileKit. New profiles use `exilekit.db` and existing databases remain in place.
 - Desktop benchmarks now isolate the single-instance port file for each launch.
 - Added repeatable Windows startup, memory, idle CPU and offline repaint benchmarks.
-- Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
+- Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
 - Moving the Expedition detonator with Shift+click now preserves brush history for Ctrl+Z.
@@ -56,7 +57,7 @@
 - The Rust app now resolves the source checkout root when built inside the repository, detects Path of Building 2 in `%APPDATA%` and `pob_dir`, and matches the Python desktop UI styling 1:1 (top hamburger sidebar toggle with Settings pinned at bottom and left-accent active bar, Fluent icon glyphs, inline action-row status bar, rounded pill group chips, Fontin SmallCaps tab strip with crisp vector close buttons and right-aligned orb total summary, dynamically centered stash picture with crisp DirectWrite badges and exact hit-testing, 1:1 Expedition toolbar with Explosives/Most remnants inputs, gold-dot checkbox and draggable sliders, full-height Wealth chart with 5 gridlines and point dots, and native floating hover tooltips instead of a bottom status bar).
 - Expedition sliders (`Lines`, `Numbers`, `Icon frames`, `Brush`) now composite cached GPU texture layers via `.opacity(...)` with zero re-rasterization or disk I/O during drag; wall shading now uses `reach = 60` with the detonator included and is decoupled from `Icon frames`; left-drag paints a semi-transparent green priority brush and right-drag paints a semi-transparent red avoid brush with live cursor preview, undo, and automatic re-planning.
 - Rust overlays (`PriceTags`, `MapMarks`, Expedition `marks_layer`, and `PricePanel`) now use anti-aliased `tiny-skia` vector drawing + TrueType (`swash`) outlined fonts, choice and orb PNG icons, per-kind Expedition icon colors, PoE bronze double-bordered `PricePanel` with `Plate` and diamond roll toggles, matching Python 1:1.
-- Replaced the external Python StashSage dependency in `poe2::estimates` with a built-in pure-Rust Gradient Boosted Decision Tree (GBDT) price estimator trained automatically from searches, downloaded listings, combinations, and sales in `data/poe2.db` (stored in `poe2::store`, self-validated with group holdout Spearman order and median error, zero Python runtime).
+- Replaced the external Python StashSage dependency in `exilekit::estimates` with a built-in pure-Rust Gradient Boosted Decision Tree (GBDT) price estimator trained automatically from searches, downloaded listings, combinations, and sales in `data/exilekit.db` (stored in `exilekit::store`, self-validated with group holdout Spearman order and median error, zero Python runtime).
 - The list of a remnant with a single priced choice below a skill or support is recognised.
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.
