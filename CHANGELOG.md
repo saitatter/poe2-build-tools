@@ -32,12 +32,17 @@
 - The Expedition plan keeps explosives out of walls, which are read from the outlines on the map and shaded red on the page.
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
+### Refactors
+- Grouped the Stash, Expedition and Waystones views with their page state. Waystones reuses normalized modifier text and Expedition skips weak pixels when tracing walls.
+
 ### CI & Build
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- Moving the Expedition detonator with Shift+click now preserves brush history for Ctrl+Z.
 - Late remnant prices no longer reopen a dismissed list. A trade rate limit stops the remaining lookups and clears pending indicators.
 - Fixed remnant choice detection when `Skill Level ...` / `Support: ...` rows appear above a single poe.ninja-priced item on the same right edge, and wired live trade-site gem price lookup and icon fetching (with per-row spinners) into the remnant overlay.
+- Added a distinct gold `DETONATOR` target reticle cursor when holding Shift on the Expedition map canvas.
 - Made hover tooltips compact and properly wrapped so text never overflows the tooltip box.
 - Upgraded the Alt+E `PricePanel` overlay and Stash hover `Plate` to match PoE 2 in-game rendering 1:1 with Path of Building tiled headers (`itemsheader{rare,magic,unique,foil,gem,white}`), `itemsseparator*`, Fontin SmallCaps centered text, clickable modifier highlights with inline `min` roll fields directly on the plate, ornate double-bordered Search button with side diamonds, and dynamic content-fitted popup height.
 - Hid the automatic red wall shading on Expedition (keeping walls enforced silently when **Keep out of walls** is checked so only user paint-brush strokes are shown), vertically centered sidebar icon labels, and aligned the **Sales** page 1:1 with a clean monospace ledger report.

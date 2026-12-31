@@ -94,18 +94,38 @@ impl Known {
             })
             .collect();
         let yields = texts(&data["yields"]);
-        let pieces = mods.iter().map(|m| (m.id.clone(), pieces(m, &mods, &yields))).collect();
+        // Only the excluded modifier changes between searches. Normalize the catalog once.
+        let mut others = yields
+            .iter()
+            .map(String::as_str)
+            .chain(OTHER)
+            .chain(TOTALS.iter().map(|t| t.name))
+            .map(str::to_lowercase)
+            .chain(mods.iter().map(|m| format!("a {} b", m.name.to_lowercase())))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let shared_len = others.len();
+        let lines: Vec<_> = mods.iter().map(|m| m.lines.join("\n").to_lowercase()).collect();
+        let pieces = mods
+            .iter()
+            .map(|own| {
+                others.truncate(shared_len);
+                for (m, text) in mods.iter().zip(&lines) {
+                    if m.id != own.id {
+                        others.push('\n');
+                        others.push_str(text);
+                    }
+                }
+                (own.id.clone(), pieces(own, &others))
+            })
+            .collect();
         Known { mods, yields, pieces }
     }
 }
 
-fn pieces(own: &Mod, mods: &[Mod], yields: &[String]) -> Pieces {
-    let shared = yields.iter().map(String::as_str).chain(OTHER).chain(TOTALS.iter().map(|t| t.name)).map(str::to_lowercase);
-    let named = mods.iter().map(|m| format!("a {} b", m.name.to_lowercase())); // in the name of a magic one, with words around it
-    let lines = mods.iter().filter(|m| m.id != own.id).flat_map(|m| &m.lines).map(|l| l.to_lowercase());
-    let others = shared.chain(named).chain(lines).collect::<Vec<_>>().join("\n");
+fn pieces(own: &Mod, others: &str) -> Pieces {
     let line = own.lines[0].to_lowercase();
-    let behind = line.split_once('#').map(|(_, rest)| match shortest(&[rest.into()], &others) {
+    let behind = line.split_once('#').map(|(_, rest)| match shortest(&[rest.into()], others) {
         Some(piece) => format!(".*{piece}"),
         None => {
             // no piece is its own, but what comes right behind the number is
@@ -114,7 +134,7 @@ fn pieces(own: &Mod, mods: &[Mod], yields: &[String]) -> Pieces {
             format!("[^ ]*{}", regex::escape(own.unwrap_or(after)))
         }
     });
-    Pieces { alone: shortest(&own.lines, &others).unwrap_or(line), behind }
+    Pieces { alone: shortest(&own.lines, others).unwrap_or(line), behind }
 }
 
 /// Numbers and signs are no part of a piece: they differ or mean something else in a search.

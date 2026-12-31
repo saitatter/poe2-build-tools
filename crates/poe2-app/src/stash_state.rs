@@ -2,6 +2,7 @@
 //! Full Stash page state: tabs, items, filtering, sorting, picture painting, marks, undo,
 //! Alt+E price check + remnant choice reader, background workers, and `Upkeep` integration.
 mod remnants;
+mod view;
 use crate::{
     look::{AppClock, IconBank, LocalRates, ProgressBar, Rates, options_path, pob_install_dir, to_render_image},
     overlay::{self, ScreenBox},
@@ -35,6 +36,8 @@ use std::sync::{
     mpsc::{self, Receiver, Sender},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
+pub use view::StashContextMenu;
+pub(crate) use view::StashView;
 
 pub const STASH_BUTTONS: &[(&str, &str)] = &[
     ("Import public tabs", "Reads every item in your public stash tabs from the trade site."),

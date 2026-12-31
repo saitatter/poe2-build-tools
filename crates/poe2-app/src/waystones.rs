@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Waystones search builder page matching `poe2/app/waystones.py`.
+//! Waystones search builder page.
+mod view;
 use crate::overlay;
 use poe2::{
     store,
@@ -128,6 +129,7 @@ impl WaystoneProfile {
 pub struct WaystonesState {
     pub store_path: PathBuf,
     pub known: Known,
+    filter_terms: Vec<Vec<String>>,
     pub current: WaystoneProfile,
     pub profiles: BTreeMap<String, WaystoneProfile>,
     pub selected_profile: Option<String>,
@@ -151,6 +153,7 @@ impl WaystonesState {
         let current = if saved["current"].is_object() { WaystoneProfile::from_json(&saved["current"]) } else { WaystoneProfile::default() };
         WaystonesState {
             store_path,
+            filter_terms: known.mods.iter().map(|m| std::iter::once(&m.name).chain(&m.lines).map(|s| s.to_ascii_lowercase()).collect()).collect(),
             known,
             current,
             profiles,
@@ -312,13 +315,7 @@ impl WaystonesState {
 
     pub fn filtered_mods(&self) -> Vec<usize> {
         let needle = self.filter_text.trim().to_ascii_lowercase();
-        self.known
-            .mods
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| needle.is_empty() || m.name.to_ascii_lowercase().contains(&needle) || m.lines.iter().any(|l| l.to_ascii_lowercase().contains(&needle)))
-            .map(|(i, _)| i)
-            .collect()
+        self.filter_terms.iter().enumerate().filter(|(_, terms)| needle.is_empty() || terms.iter().any(|s| s.contains(&needle))).map(|(i, _)| i).collect()
     }
 }
 
@@ -336,4 +333,23 @@ fn percent_encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[test]
+fn filter_matches_names_and_individual_lines_in_catalog_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = WaystonesState::load(profile_path(dir.path()));
+    for query in ["", " DaMaGe ", "monsters", "  ", "absent term", "fire\ncold"] {
+        state.filter_text = query.to_string();
+        let needle = query.trim().to_ascii_lowercase();
+        let expected: Vec<_> = state
+            .known
+            .mods
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.name.to_ascii_lowercase().contains(&needle) || m.lines.iter().any(|l| l.to_ascii_lowercase().contains(&needle)))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(state.filtered_mods(), expected);
+    }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Expedition page state, reach learning, map canvas math, and live game overlay control matching `poe2/app/expedition.py`.
+//! Expedition page state, reach learning, map canvas math, and live game overlay control.
+mod view;
 use crate::{
     look::{BAD, BUSY, GOLD, GOOD, ProgressBar, to_render_image},
     map_marks::{MapMarks, SeenMap, Watch, WatchNews},
@@ -23,6 +24,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, Sender},
 };
+pub(crate) use view::MapView;
 
 pub const DRAG: f64 = 8.0;
 pub const REACH: &str = "reach";
@@ -484,8 +486,10 @@ impl ExpeditionState {
     /// Finalize a mouse-up after either a click or a paint-brush drag.
     pub fn finish_stroke(&mut self, start: Point, left: bool, shift: bool, dragged: bool) {
         if !dragged {
-            // Undo empty snapshot pushed on mouse_down
-            self.brush_history.pop();
+            // Shift-click never began a brush stroke. Keep the previous stroke for Undo.
+            if !(left && shift) {
+                self.brush_history.pop();
+            }
             if !left && self.brush_at(start) != 0 {
                 // Quick right-click on painted mask erases a spot around cursor
                 self.begin_stroke();
@@ -552,8 +556,12 @@ impl ExpeditionState {
     }
 
     pub fn mark(&mut self, x: f64, y: f64, r: f64, left: bool, shift: bool) {
+        if left && shift && self.marks.is_some() {
+            self.begin_stroke();
+        }
         let Some(marks) = self.marks.as_mut() else { return };
         if left && shift {
+            marks.remember();
             marks.start = Some((x.round(), y.round()));
             self.guessed = false;
             self.marks_changed();
@@ -1040,7 +1048,7 @@ fn paint_separate_layers(w: u32, h: u32, m: &Marks, chain: &[Spot], radius: f64)
     (c_frames.into_rgba(), c_lines.into_rgba(), c_nums.into_rgba(), c_marks.into_rgba())
 }
 
-/// Exact icon-kind border colors from `poe2/items/expedition.py::KINDS`.
+/// Exact icon-kind border colors.
 pub fn kind_color(kind: &str) -> &'static str {
     match kind {
         "golden chest" => "#ffe600",
@@ -1063,7 +1071,7 @@ pub fn kind_color(kind: &str) -> &'static str {
     }
 }
 
-/// Paint `poe2/items/expedition_marks.py::marks_layer` onto `canvas` in map-pixel coordinates.
+/// Paint the app onto `canvas` in map-pixel coordinates.
 pub fn paint_marks_onto(c: &mut crate::canvas2d::Canvas2D, m: &Marks, chain: &[Spot], radius: f64, shown: &ShownSliders, use_walls: bool, reach: f64) {
     use crate::canvas2d::parse_hex_rgba;
 
@@ -1198,4 +1206,21 @@ fn restore_marks_json(m: &mut Marks, v: &Value) {
         avoid: v["avoid"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_f64()?, x[2].as_f64()?))).collect(),
     };
     m.restore(&st);
+}
+
+#[test]
+fn undo_detonator_then_previous_brush_stroke() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = ExpeditionState::new(dir.path().into(), 1, None, 110., 38., Values::default(), true);
+    let old = (30., 40.);
+    state.show_map(RgbImage::new(120, 100), Some(Marks::new(vec![], Some(old))), dir.path().join("marks"));
+    state.begin_stroke();
+    state.brush[0] = 1;
+    state.finish_stroke((60., 40.), true, true, false);
+    assert_eq!(state.marks.as_ref().unwrap().start, Some((60., 40.)));
+    state.undo();
+    assert_eq!(state.marks.as_ref().unwrap().start, Some(old));
+    assert_eq!(state.brush[0], 1);
+    state.undo();
+    assert_eq!(state.brush[0], 0);
 }

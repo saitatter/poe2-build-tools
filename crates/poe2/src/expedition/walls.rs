@@ -395,9 +395,38 @@ fn haze(light: &[f32], lines: &[bool], h: usize, w: usize) -> Vec<f32> {
     out
 }
 
+// A weak pixel cannot be a line, so skip its neighborhood and avoid a full-size maximum buffer.
+fn line_candidates(clear: &[f32], h: usize, w: usize) -> Vec<bool> {
+    (0..h * w)
+        .map(|i| {
+            let value = clear[i];
+            if value <= LINE {
+                return false;
+            }
+            let (y, x) = (i / w, i % w);
+            let mut peak = value;
+            for row in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                for &v in &clear[row * w + x.saturating_sub(1)..=row * w + (x + 1).min(w - 1)] {
+                    peak = peak.max(v);
+                }
+            }
+            value >= peak * 0.75
+        })
+        .collect()
+}
+
+#[test]
+fn candidates_match_full_peak_filter() {
+    for (h, w) in [(1, 1), (1, 17), (12, 1), (19, 23), (128, 96)] {
+        let values: Vec<_> = (0..h * w).map(|i| [0., LINE, 3.01, 6., 8., 12., -1.][(i * 31 + i / 5) % 7]).collect();
+        let peaks = maximum_filter_3(&values, h, w);
+        let expected: Vec<_> = values.iter().zip(peaks).map(|(&v, m)| v > LINE && v >= 0.75 * m).collect();
+        assert_eq!(line_candidates(&values, h, w), expected);
+    }
+}
+
 pub fn trace(clear: &[f32], blue: &[f32], light: &[f32], h: usize, w: usize) -> Outline {
-    let max3 = maximum_filter_3(clear, h, w);
-    let mut lines: Vec<bool> = (0..h * w).map(|i| clear[i] > LINE && clear[i] >= max3[i] * 0.75).collect();
+    let mut lines = line_candidates(clear, h, w);
     let (named, lengths) = pieces_8(&lines, h, w);
     let mut max_clear = vec![f32::NEG_INFINITY; lengths.len()];
     for i in 0..h * w {
