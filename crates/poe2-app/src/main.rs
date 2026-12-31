@@ -63,7 +63,7 @@ fn main() {
         let rect = saved_rect.unwrap_or_else(|| Bounds::centered(None, size(px(1560.0), px(1040.0)), cx));
         let win_opts = WindowOptions {
             window_bounds: Some(if whole { WindowBounds::Maximized(rect) } else { WindowBounds::Windowed(rect) }),
-            titlebar: Some(gpui::TitlebarOptions { title: Some("PoE2 tools".into()), ..Default::default() }),
+            titlebar: Some(gpui::TitlebarOptions { title: Some(poe2::program::NAME.into()), ..Default::default() }),
             ..WindowOptions::default()
         };
         let page = initial_page.clone();

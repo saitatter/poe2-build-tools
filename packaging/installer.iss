@@ -1,23 +1,23 @@
-; Usage: iscc /DVersion=1.2.3 packaging\installer.iss      after staging dist\PoE2 Tools. Installs for the user alone, so no administrator is needed.
+; Usage: iscc /DVersion=1.2.3 packaging\installer.iss      after staging dist\ExileKit. Installs for the user alone, so no administrator is needed.
 #ifndef Version
   #define Version "0.0.0"
 #endif
 
 [Setup]
 AppId=com.saitatter.poe2-tools
-AppName=PoE2 Tools
+AppName=ExileKit
 AppVersion={#Version}
 AppPublisher=saitatter
 AppPublisherURL=https://github.com/saitatter/poe2-tools
-DefaultDirName={localappdata}\Programs\PoE2 Tools
+DefaultDirName={localappdata}\Programs\ExileKit
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
-UninstallDisplayIcon={app}\PoE2 Tools.exe
+UninstallDisplayIcon={app}\ExileKit.exe
 SetupIconFile=icon.ico
 LicenseFile=..\LICENSE
 SourceDir=.
 OutputDir=..\dist
-OutputBaseFilename=poe2-tools-windows-x64-installer
+OutputBaseFilename=exilekit-windows-x64-installer
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -29,15 +29,19 @@ WizardStyle=modern
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 
 [InstallDelete]
+; Keep the original AppId for upgrades and retire the previous launcher and shortcuts.
+Type: files; Name: "{app}\PoE2 Tools.exe"
+Type: files; Name: "{autoprograms}\PoE2 Tools.lnk"
+Type: files; Name: "{autodesktop}\PoE2 Tools.lnk"
 ; files of an older version must not be loaded beside the new ones
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
-Source: "..\dist\PoE2 Tools\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\ExileKit\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\PoE2 Tools"; Filename: "{app}\PoE2 Tools.exe"
-Name: "{autodesktop}\PoE2 Tools"; Filename: "{app}\PoE2 Tools.exe"; Tasks: desktopicon
+Name: "{autoprograms}\ExileKit"; Filename: "{app}\ExileKit.exe"
+Name: "{autodesktop}\ExileKit"; Filename: "{app}\ExileKit.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\PoE2 Tools.exe"; Description: "{cm:LaunchProgram,PoE2 Tools}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ExileKit.exe"; Description: "{cm:LaunchProgram,ExileKit}"; Flags: nowait postinstall skipifsilent

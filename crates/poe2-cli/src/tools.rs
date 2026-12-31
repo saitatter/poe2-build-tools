@@ -1189,14 +1189,20 @@ pub fn registry(settings: Settings) -> HashMap<String, ToolSpec> {
     {
         add(
             "stash_map",
-            "Opens the PoE2 Tools desktop window on its stash page.",
+            "Opens the ExileKit desktop window on its stash page.",
             schema(json!({}), &[]),
             Arc::new(|_| {
-                let exe = env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("poe2-app.exe")));
-                if let Some(bin) = exe.filter(|p| p.is_file()) {
-                    let _ = std::process::Command::new(bin).spawn();
-                }
-                Ok("The window \"PoE2 Tools\" is open on its stash page: prices on the picture of the tab, details of the item under the mouse.".into())
+                let exe = env::current_exe().map_err(|e| e.to_string())?;
+                let dir = exe.parent().ok_or("Cannot locate the CLI folder")?;
+                let bin = ["ExileKit.exe", "poe2-app.exe"].iter().map(|name| dir.join(name)).find(|file| file.is_file()).ok_or("Cannot find ExileKit beside the CLI")?;
+                std::process::Command::new(bin)
+                    .arg("stash")
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|e| format!("Cannot start ExileKit: {e}"))?;
+                Ok("Requested the Stash page in ExileKit.".into())
             }),
         );
     }

@@ -5,7 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const NAME: &str = "PoE2 Tools";
+pub const NAME: &str = "ExileKit";
+const LEGACY_NAME: &str = "PoE2 Tools";
 /// Beside the program: keep config.json, data and builds there too.
 pub const PORTABLE: &str = "portable.txt";
 
@@ -40,6 +41,10 @@ pub fn home_of(chosen: Option<&Path>, program: &Path, local: &Path) -> PathBuf {
     match chosen {
         Some(chosen) => std::path::absolute(chosen).unwrap_or_else(|_| chosen.into()),
         None if program.join(PORTABLE).exists() => program.into(),
-        None => local.join(NAME),
+        None => {
+            let current = local.join(NAME);
+            let legacy = local.join(LEGACY_NAME);
+            if !current.exists() && legacy.is_dir() { legacy } else { current }
+        }
     }
 }

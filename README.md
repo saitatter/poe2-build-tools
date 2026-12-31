@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/branding/icon.svg" alt="poe2-tools" width="120">
+  <img src="docs/branding/icon.svg" alt="ExileKit" width="120">
 </p>
 
-<h1 align="center">poe2-tools</h1>
+<h1 align="center">ExileKit</h1>
 
 <p align="center">
   <strong>Know what your items are worth and what to improve next in Path of Exile 2.</strong><br>
@@ -228,7 +228,7 @@ that is measured on your character.
 
 1. Get the installer from the [releases](https://github.com/saitatter/poe2-tools/releases), or the portable zip, which keeps its data in its own
    folder. The programs are not signed, so Windows may ask before the first start.
-2. Open **PoE2 Tools** and fill in the **Settings**: league, account, character, build, skills.
+2. Open **ExileKit** and fill in the **Settings**: league, account, character, build, skills.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
 4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
    `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `skills/`.
@@ -236,7 +236,7 @@ that is measured on your character.
 **From the source** (Rust toolchain):
 
 1. `cargo build --release --bins` builds both `poe2-app.exe` and `poe2-cli.exe`.
-2. Run `poe2-tools.bat` (or `target/release/poe2-app.exe`) to open the app.
+2. Run `ExileKit.bat` (or `target/release/poe2-app.exe`) to open the app.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
 
 | Without Path of Building | |
@@ -249,7 +249,7 @@ that is measured on your character.
 
 - **Compare with a Maxroll guide:** export its `.build` files into `builds/` and set `planner`.
 - **Another Path of Building folder:** name it in the Settings (`pob_dir` in `config.json`), or set the environment variable `POB_DIR`.
-- **Another folder for settings and data:** set `POE2_TOOLS_HOME`. An installed app uses `%LOCALAPPDATA%\PoE2 Tools`, the source its own folder.
+- **Another folder for settings and data:** set `POE2_TOOLS_HOME`. New installations use `%LOCALAPPDATA%\ExileKit`. Existing installations keep using `%LOCALAPPDATA%\PoE2 Tools` unless the new folder already exists. Source builds use the repository folder.
 - **Search with your login:** set `"trade_login": true`. Without a login the trade site refuses searches by total value, so
   `find_upgrades` makes several searches by single modifiers. With it, one per price limit is enough. Path of Building's own code sends
   them with the token in its settings; the token is not printed or stored elsewhere. The searches are then made as your account, so a

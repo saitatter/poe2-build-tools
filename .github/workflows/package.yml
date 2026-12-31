@@ -47,10 +47,10 @@ jobs:
       - name: Stage the release folder
         shell: pwsh
         run: |
-          $stage = "dist\PoE2 Tools"
+          $stage = "dist\ExileKit"
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item "target\release\poe2-app.exe" "$stage\PoE2 Tools.exe"
+          Copy-Item "target\release\poe2-app.exe" "$stage\ExileKit.exe"
           Copy-Item "target\release\poe2-cli.exe" "$stage\poe2-cli.exe"
           Copy-Item -Recurse "lua" "$stage\lua"
           if (Test-Path ".claude\skills") { Copy-Item -Recurse ".claude\skills" "$stage\skills" }
@@ -77,22 +77,22 @@ jobs:
         shell: pwsh
         run: |
           $to = Join-Path $env:RUNNER_TEMP "installed"
-          Start-Process dist\poe2-tools-windows-x64-installer.exe "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$to`"" -Wait
+          Start-Process dist\exilekit-windows-x64-installer.exe "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$to`"" -Wait
           python tools/smoke_package.py $to
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Start-Process "$to\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
-          if (Test-Path "$to\PoE2 Tools.exe") { throw "the uninstaller left the app" }
+          if (Test-Path "$to\ExileKit.exe") { throw "the uninstaller left the app" }
 
       - name: Pack the portable version
         shell: pwsh
         run: |
-          Set-Content "dist\PoE2 Tools\portable.txt" "While this file is here, settings and data are kept in this folder."
-          Compress-Archive -Path "dist\PoE2 Tools" -DestinationPath dist\poe2-tools-windows-x64-portable.zip
+          Set-Content "dist\ExileKit\portable.txt" "While this file is here, settings and data are kept in this folder."
+          Compress-Archive -Path "dist\ExileKit" -DestinationPath dist\exilekit-windows-x64-portable.zip
 
       - uses: actions/upload-artifact@v7
         with:
-          name: poe2-tools-windows-x64
+          name: exilekit-windows-x64
           path: |
-            dist/poe2-tools-windows-x64-installer.exe
-            dist/poe2-tools-windows-x64-portable.zip
+            dist/exilekit-windows-x64-installer.exe
+            dist/exilekit-windows-x64-portable.zip
           if-no-files-found: error

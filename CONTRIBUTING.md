@@ -1,4 +1,4 @@
-# Contributing to poe2-tools
+# Contributing to ExileKit
 
 Read [AGENTS.md](AGENTS.md) for working rules and [README.md](README.md) for setup.
 
@@ -29,8 +29,8 @@ And if you changed anything in `tools/`, run `python -m ruff check .`.
 
 In `crates/poe2-app/src`, the `expedition`, `waystones` and `stash_state` modules own
 their state and a child `view.rs` with GPUI rendering and page-specific handlers.
-`stash_state/remnants.rs` owns the OCR worker and price updates. The window still
-owns navigation, focus, shared dialogs and event routing. Keep algorithms that
+`stash_state/remnants.rs` owns the OCR worker and price updates. The `pages/` directory holds separate To Do, Wealth, Sales and Settings modules.
+The window owns navigation, focus, shared dialogs and event routing. Keep algorithms that
 can run without GPUI in `crates/poe2`.
 
 The [offline benchmarks](docs/feature-benchmarks.md) cover the Waystone catalog,

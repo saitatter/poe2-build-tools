@@ -307,7 +307,7 @@ impl ExpeditionState {
         } else {
             self.say("The detonator was not found: Shift+click on it, the plan then starts by itself.", "ask", None);
             if self.over_on {
-                self.over.tell("The detonator was not found: Shift+click it in PoE2 Tools");
+                self.over.tell("The detonator was not found: Shift+click it in ExileKit");
             }
         }
     }

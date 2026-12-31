@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          name: poe2-tools-windows-x64
+          name: exilekit-windows-x64
           path: dist
       - name: Publish the release with its files
         env:

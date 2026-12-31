@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- Renamed the desktop app and Windows packages to ExileKit while retaining the installer identity and access to existing profiles.
 - Left-aligned the Stash tab canvas with a permanent right-hand inspector panel (showing hovered/pinned item `Plate`, verdict, crafting plan, actions, and tab overview) and added customizable per-verdict Stash color coding (borders, subtle cell tints, list labels, and filter dots) editable live from the right-hand panel and persisted in `data/poe2.db`.
 - A **Waystones** page makes the words to paste in the stash search: tier, revives, rarity, corruption, the totals of a waystone and modifiers to want or avoid, each with a least roll. It keeps profiles, can copy on every change and opens the same search on the trade site.
 - Stash, Expedition and Waystones have the game's own pictures in the menu.

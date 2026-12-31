@@ -619,7 +619,7 @@ impl AppWindow {
                     .h(px(24.0))
                     .flex()
                     .items_center()
-                    .child(div().text_size(px(15.0)).line_height(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("PoE2 tools")),
+                    .child(div().text_size(px(15.0)).line_height(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child(poe2::program::NAME)),
             )
         });
 

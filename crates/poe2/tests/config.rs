@@ -52,7 +52,13 @@ fn where_the_data_are() {
     let app = folder.path().join("app");
     fs::create_dir(&app).unwrap();
     let home = |chosen: Option<&Path>| program::home_of(chosen, &app, folder.path());
-    assert_eq!(home(None), folder.path().join("PoE2 Tools")); // an installed app keeps them for the user
+    let current = folder.path().join("ExileKit");
+    let legacy = folder.path().join("PoE2 Tools");
+    assert_eq!(home(None), current);
+    fs::create_dir(&legacy).unwrap();
+    assert_eq!(home(None), legacy);
+    fs::create_dir(&current).unwrap();
+    assert_eq!(home(None), current);
     fs::write(app.join(program::PORTABLE), "").unwrap();
     assert_eq!(home(None), app); // a portable one beside itself
     assert_eq!(home(Some(folder.path())), folder.path()); // unless a folder is named

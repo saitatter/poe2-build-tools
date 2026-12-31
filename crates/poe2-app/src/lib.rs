@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! PoE2 Tools desktop application in GPUI with native Windows overlays.
+//! ExileKit desktop application in GPUI with native Windows overlays.
 pub mod canvas2d;
 pub mod card;
 pub mod expedition;
