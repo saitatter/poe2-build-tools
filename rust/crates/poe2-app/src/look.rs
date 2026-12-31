@@ -1,5 +1,5 @@
 //! Visual constants, color palette, icons, image conversion, and GPUI widgets matching `poe2/app/look.py`.
-use gpui::{AnyElement, FontWeight, Hsla, RenderImage, Rgba, div, img, prelude::*, px, rgb, rgba};
+use gpui::{AnyElement, AnyView, App, FontWeight, Hsla, Render, RenderImage, Rgba, Window, div, img, prelude::*, px, rgb, rgba};
 use image::{Frame, RgbaImage};
 use smallvec::smallvec;
 use std::collections::{BTreeMap, HashMap};
@@ -377,6 +377,87 @@ pub fn render_button_visual(label: &str, primary: bool, active: bool, enabled: b
 
 pub fn section_head(title: &str) -> AnyElement {
     div().text_size(px(11.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).pt(px(8.0)).pb(px(3.0)).child(title.to_uppercase()).into_any_element()
+}
+
+/// Standard floating hover tooltip matching `QToolTip` in `poe2/app/look.py`.
+struct TooltipCard {
+    title: String,
+    text: String,
+    keys: String,
+}
+
+impl Render for TooltipCard {
+    fn render(&mut self, _window: &mut Window, _cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(320.0))
+            .px(px(9.0))
+            .py(px(7.0))
+            .bg(hex(0x2f333c))
+            .border_1()
+            .border_color(hex(0x5b6170))
+            .rounded(px(4.0))
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child(self.title.clone()))
+                    .when(!self.keys.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(GOLD)).child(self.keys.clone()))),
+            )
+            .when(!self.text.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(TEXT)).child(self.text.clone())))
+    }
+}
+
+pub fn tooltip_view(title: impl Into<String>, text: impl Into<String>, keys: impl Into<String>, cx: &mut App) -> AnyView {
+    let title = title.into();
+    let text = text.into();
+    let keys = keys.into();
+    cx.new(|_| TooltipCard { title, text, keys }).into()
+}
+
+/// Custom checkbox matching `QCheckBox::indicator` in `poe2/app/look.py` (gold center dot when checked).
+pub fn checkbox_visual(label: &str, checked: bool) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .cursor_pointer()
+        .child(
+            div()
+                .w(px(16.0))
+                .h(px(16.0))
+                .rounded(px(3.0))
+                .bg(hex(FIELD))
+                .border_1()
+                .border_color(hex(if checked { GOLD } else { 0x5b6170 }))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(checked, |el| el.child(div().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(hex(GOLD)))),
+        )
+        .child(div().text_size(px(13.0)).text_color(hex(TEXT)).child(label.to_owned()))
+}
+
+/// Horizontal slider matching `QSlider` in `poe2/app/look.py` (5px groove, DONE fill, 14px GOLD circle handle).
+pub fn slider_visual(value: u8, width: f32) -> gpui::Div {
+    let share = (f32::from(value.min(100)) / 100.0).clamp(0.0, 1.0);
+    let handle_x = (share * (width - 14.0)).clamp(0.0, width - 14.0);
+    let fill_w = (handle_x + 7.0).clamp(0.0, width);
+    div()
+        .w(px(width))
+        .h(px(20.0))
+        .relative()
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .child(div().w_full().h(px(5.0)).rounded(px(2.5)).bg(hex(FIELD)))
+        .child(div().absolute().left_0().w(px(fill_w)).h(px(5.0)).rounded(px(2.5)).bg(hex(DONE)))
+        .child(div().absolute().left(px(handle_x)).w(px(14.0)).h(px(14.0)).rounded(px(7.0)).bg(hex(GOLD)))
 }
 
 pub fn load_fontin_font(cx: &mut gpui::App, home: &Path) {

@@ -36,7 +36,7 @@
 - Python 3.13 or newer is needed from the source; 3.8 is no longer tested.
 
 ### Fixes
-- The Rust app now resolves the source checkout root when built inside the repository, detects Path of Building 2 in `%APPDATA%` and `pob_dir`, and matches the Python desktop UI styling 1:1 (top hamburger sidebar toggle with Settings pinned at bottom and left-accent active bar, Fluent icon glyphs, inline action-row status bar, rounded pill group chips, Fontin SmallCaps tab strip with right-aligned orb total summary, dynamically centered stash picture with crisp DirectWrite badges and exact hit-testing, and hover status-bar explanations).
+- The Rust app now resolves the source checkout root when built inside the repository, detects Path of Building 2 in `%APPDATA%` and `pob_dir`, and matches the Python desktop UI styling 1:1 (top hamburger sidebar toggle with Settings pinned at bottom and left-accent active bar, Fluent icon glyphs, inline action-row status bar, rounded pill group chips, Fontin SmallCaps tab strip with crisp vector close buttons and right-aligned orb total summary, dynamically centered stash picture with crisp DirectWrite badges and exact hit-testing, 1:1 Expedition toolbar with Explosives/Most remnants inputs, gold-dot checkbox and draggable sliders, full-height Wealth chart with 5 gridlines and point dots, and native floating hover tooltips instead of a bottom status bar).
 - The list of a remnant with a single priced choice below a skill or support is recognised.
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.

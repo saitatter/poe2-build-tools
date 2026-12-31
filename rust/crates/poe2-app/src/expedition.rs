@@ -98,6 +98,19 @@ pub struct ExpeditionState {
 impl ExpeditionState {
     pub fn new(folder: PathBuf, count: usize, most_remnants: Option<usize>, reach: f64, radius: f64, values: Values, measured: bool) -> Self {
         let (reply_tx, reply_rx) = mpsc::channel();
+        let saved_view = store::load(folder.join("view")).ok();
+        let mut shown = ShownSliders::default();
+        if let Some(v) = saved_view {
+            if let Some(n) = v["lines"].as_u64() {
+                shown.lines = n.min(100) as u8;
+            }
+            if let Some(n) = v["numbers"].as_u64() {
+                shown.numbers = n.min(100) as u8;
+            }
+            if let Some(n) = v["frames"].as_u64() {
+                shown.frames = n.min(100) as u8;
+            }
+        }
         ExpeditionState {
             folder,
             reach,
@@ -118,7 +131,7 @@ impl ExpeditionState {
             score: 0.0,
             run_id: 0,
             loaded_id: 0,
-            shown: ShownSliders::default(),
+            shown,
             hidden: false,
             centre: (0.0, 0.0),
             zoomed: 0.0,

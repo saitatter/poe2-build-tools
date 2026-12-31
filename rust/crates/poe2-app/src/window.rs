@@ -6,8 +6,8 @@ use crate::{
     expedition::{DRAG, EXPEDITION_BUTTONS, ExpeditionState, HINT as EXP_HINT},
     look::{
         AppClock, BACK, BAD, DONE, EDGE, FIELD, FIELD_HOVER, GOLD, GOOD, INK, MUTED, NAV_ACTIVE, NAV_ACTIVE_TEXT, NAV_HOVER, NAV_TEXT, PANEL, SIDE, TAB_ACTIVE_BG,
-        TAB_ACTIVE_TEXT, TAB_BG, TAB_HOVER, TAB_TEXT, TEXT, badge_inline, glyph, hex, hex_alpha, options_path, pob_install_dir, price_inline, render_button_visual,
-        render_icon_button, section_head, verdict_color,
+        TAB_ACTIVE_TEXT, TAB_BG, TAB_HOVER, TAB_TEXT, TEXT, badge_inline, checkbox_visual, glyph, hex, hex_alpha, options_path, pob_install_dir, price_inline,
+        render_button_visual, render_icon_button, section_head, slider_visual, tooltip_view, verdict_color,
     },
     overlay,
     pages::{
@@ -46,7 +46,6 @@ pub const WIDE: f32 = 186.0;
 pub const NARROW: f32 = 54.0;
 const CANVAS_W: f32 = 900.0;
 const CANVAS_H: f32 = 640.0;
-const DEFAULT_STATUS: &str = "Point at a button to read what it does.";
 
 fn group_help(name: &str) -> &'static str {
     match name {
@@ -105,6 +104,8 @@ pub enum TextFieldFocus {
     WaystoneRevLow,
     WaystoneRevHigh,
     WaystoneModRoll(String),
+    ExpCount,
+    ExpMost,
     DialogAmount,
     DialogInput,
     Setting(&'static str),
@@ -159,6 +160,9 @@ pub struct AppWindow {
     panel_action_tx: Sender<PanelAction>,
     panel_action_rx: Receiver<PanelAction>,
     exp_drag: Option<ExpDrag>,
+    exp_slider_drag: Option<&'static str>,
+    exp_slider_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
+    exp_canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     num_edit_buf: String,
     viewport_w: f32,
     viewport_h: f32,
@@ -282,6 +286,9 @@ impl AppWindow {
             panel_action_tx,
             panel_action_rx,
             exp_drag: None,
+            exp_slider_drag: None,
+            exp_slider_bounds: [Rc::new(Cell::new(Bounds::default())), Rc::new(Cell::new(Bounds::default())), Rc::new(Cell::new(Bounds::default()))],
+            exp_canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             num_edit_buf: String::new(),
             viewport_w: 1560.0,
             viewport_h: 960.0,
@@ -528,6 +535,18 @@ impl AppWindow {
                 self.waystones.on_changed();
             }
             TextFieldFocus::WaystoneModRoll(id) => self.waystones.set_mod_roll(&id, val),
+            TextFieldFocus::ExpCount => {
+                if !self.num_edit_buf.trim().is_empty() {
+                    self.expedition.count = (val as usize).clamp(1, 40);
+                }
+            }
+            TextFieldFocus::ExpMost => {
+                if self.num_edit_buf.trim().is_empty() {
+                    self.expedition.most_remnants = None;
+                } else {
+                    self.expedition.most_remnants = Some((val as usize).min(40));
+                }
+            }
             _ => {}
         }
     }
@@ -628,7 +647,7 @@ impl AppWindow {
             }
         }
 
-        // Numeric waystone fields
+        // Numeric fields (waystones & expedition)
         if matches!(
             self.focused_field,
             TextFieldFocus::WaystoneTotal(_)
@@ -637,6 +656,8 @@ impl AppWindow {
                 | TextFieldFocus::WaystoneRevLow
                 | TextFieldFocus::WaystoneRevHigh
                 | TextFieldFocus::WaystoneModRoll(_)
+                | TextFieldFocus::ExpCount
+                | TextFieldFocus::ExpMost
         ) {
             if key == "backspace" {
                 self.num_edit_buf.pop();
@@ -712,11 +733,12 @@ impl AppWindow {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let w = if self.narrow { NARROW } else { WIDE };
-        let make_nav_item = |id: &'static str, title: &'static str, icon_name: Option<&'static str>, help: &'static str, cx: &mut Context<Self>| {
+        let make_nav_item = |n: usize, id: &'static str, title: &'static str, icon_name: Option<&'static str>, help: &'static str, cx: &mut Context<Self>| {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
             let fg = if active { NAV_ACTIVE_TEXT } else { NAV_TEXT };
             let icon_el: AnyElement = if let Some(pic) = ic { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 18.0, fg) };
+            let shortcut = format!("Ctrl+{}", n + 1);
             div()
                 .id(gpui::SharedString::from(format!("nav-{id}")))
                 .w_full()
@@ -734,10 +756,7 @@ impl AppWindow {
                 .gap(px(11.0))
                 .child(div().w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
                 .when(!self.narrow, |el| el.child(div().text_size(px(14.0)).text_color(hex(fg)).child(title)))
-                .on_hover(cx.listener(move |this, hovering, _, cx| {
-                    this.status_hint = if *hovering { help.to_owned() } else { String::new() };
-                    cx.notify();
-                }))
+                .tooltip(move |_, cx| tooltip_view(title, help, shortcut.clone(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.go(id);
                     cx.notify();
@@ -755,10 +774,7 @@ impl AppWindow {
             .items_center()
             .justify_center()
             .child(glyph("menu", 15.0, TEXT))
-            .on_hover(cx.listener(|this, hovering, _, cx| {
-                this.status_hint = if *hovering { "Folds the menu to its icons, and back.".into() } else { String::new() };
-                cx.notify();
-            }))
+            .tooltip(|_, cx| tooltip_view("Menu", "Folds the menu to its icons, and back.", "", cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.fold(!this.narrow);
                 cx.notify();
@@ -778,8 +794,8 @@ impl AppWindow {
 
         let mut top_nav = div().flex().flex_col().gap(px(2.0)).w_full();
         let mut settings_item: Option<AnyElement> = None;
-        for &(id, title, icon_name, help) in PAGES {
-            let item = make_nav_item(id, title, icon_name, help, cx);
+        for (n, &(id, title, icon_name, help)) in PAGES.iter().enumerate() {
+            let item = make_nav_item(n, id, title, icon_name, help, cx);
             if id == "settings" {
                 settings_item = Some(item.into_any_element());
             } else {
@@ -883,6 +899,7 @@ impl AppWindow {
         );
         let idle_words = self.stash.idle_bar_text();
 
+        let check_title = format!("Price on {}", self.stash.key_label);
         let action_bar = div()
             .w_full()
             .px(px(10.0))
@@ -895,10 +912,7 @@ impl AppWindow {
             .child(
                 render_icon_button("Import public tabs", Some("import"), false, false, free && !collecting)
                     .id("btn-import")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h { "Reads the items and prices of your public tabs from the trade site.".into() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Import public tabs", "Reads the items and prices of your public tabs from the trade site. Nothing to copy; takes minutes, because the site allows few requests.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let acc = poe2::config::read(&this.home.join("config.json")).ok().and_then(|m| m.get("account")?.as_str().map(str::to_owned)).unwrap_or_default();
                         if acc.is_empty() {
@@ -918,14 +932,7 @@ impl AppWindow {
             .child(
                 render_icon_button(if collecting { "Done collecting" } else { "Collect a tab" }, Some("collect"), collecting, false, free)
                     .id("btn-collect")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h {
-                            "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item.".into()
-                        } else {
-                            String::new()
-                        };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Collect a tab", "For a tab that is not public: press PrintScreen in the game with the stash open, then Ctrl+C on each item. Press the button again when done.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.stash.toggle_collect();
                         cx.notify();
@@ -934,14 +941,7 @@ impl AppWindow {
             .child(
                 render_icon_button("Price this tab", Some("price"), true, false, free && !collecting)
                     .id("btn-price-tab")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h {
-                            "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop.".into()
-                        } else {
-                            String::new()
-                        };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Price this tab", "Looks up every item of the open tab on the trade site, one after the other. What was priced is kept when you stop.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.stash.start_price_tab();
                         cx.notify();
@@ -950,10 +950,7 @@ impl AppWindow {
             .child(
                 render_icon_button("Price all tabs", Some("all"), false, false, free && !collecting)
                     .id("btn-price-all")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h { "Prices what has no price yet in every tab, the most promising items first.".into() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Price all tabs", "Prices what has no price yet in every tab, the most promising items first. You can look through the tabs meanwhile.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let prev = this.stash.tab.clone();
                         this.stash.tab = ALL.to_owned();
@@ -966,10 +963,7 @@ impl AppWindow {
             .child(
                 render_icon_button(&check_label, Some("copy"), false, false, !collecting)
                     .id("btn-price-check")
-                    .on_hover(cx.listener(move |this, h, _, cx| {
-                        this.status_hint = if *h { check_help.clone() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(move |_, cx| tooltip_view(check_title.clone(), check_help.clone(), "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.stash.toggle_price_check();
                         cx.notify();
@@ -978,10 +972,7 @@ impl AppWindow {
             .child(
                 render_icon_button("Stop", Some("stop"), false, false, !free)
                     .id("btn-stop")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h { "Ends what runs now. Everything done so far is kept.".into() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("Stop", "Ends what runs now. Everything done so far is kept.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.stash.stop_work();
                         cx.notify();
@@ -1005,10 +996,7 @@ impl AppWindow {
                     .text_size(px(12.5))
                     .text_color(hex(if active { INK } else { TEXT }))
                     .child(format!("{name}  {count}"))
-                    .on_hover(cx.listener(move |this, h, _, cx| {
-                        this.status_hint = if *h { help.to_owned() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(move |_, cx| tooltip_view(name, help, "", cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.stash.group = name.to_owned();
                         this.stash.rebuild_tab_picture();
@@ -1040,11 +1028,7 @@ impl AppWindow {
             } else {
                 self.stash.search.clone()
             }))
-            .on_hover(cx.listener(|this, h, _, cx| {
-                this.status_hint =
-                    if *h { "Shows only items with these words in the name, class or modifiers. Enter searches in all tabs.   (Ctrl+F)".into() } else { String::new() };
-                cx.notify();
-            }))
+            .tooltip(|_, cx| tooltip_view("Search", "Shows only items with these words in the name, class or modifiers. Enter searches in all tabs.", "Ctrl+F", cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.focused_field = TextFieldFocus::StashSearch;
                 cx.notify();
@@ -1067,10 +1051,7 @@ impl AppWindow {
                             self.stash.tab != ALL,
                         )
                         .id("btn-view-mode")
-                        .on_hover(cx.listener(|this, h, _, cx| {
-                            this.status_hint = if *h { "Switches between the picture of the tab and a list that can be sorted.".into() } else { String::new() };
-                            cx.notify();
-                        }))
+                        .tooltip(|_, cx| tooltip_view("List / Picture", "Switches between the picture of the tab and a list that can be sorted.", "", cx))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.stash.listing_mode = !this.stash.listing_mode;
                             cx.notify();
@@ -1079,10 +1060,7 @@ impl AppWindow {
                     .child(
                         render_icon_button("", Some("help"), false, self.stash.legend_open, true)
                             .id("btn-legend")
-                            .on_hover(cx.listener(|this, h, _, cx| {
-                                this.status_hint = if *h { "What the colours and marks on the items mean.".into() } else { String::new() };
-                                cx.notify();
-                            }))
+                            .tooltip(|_, cx| tooltip_view("Legend", "What the colours and marks on the items mean.", "", cx))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.stash.legend_open = !this.stash.legend_open;
                                 cx.notify();
@@ -1099,6 +1077,7 @@ impl AppWindow {
             let tab_close = name.clone();
             let raw_label = if let Some(rest) = name.strip_prefix("public ") { format!("{rest} (public)") } else { name.clone() };
             let label = raw_label.to_uppercase();
+            let tab_title = raw_label.clone();
             let tab_help = if name == ALL {
                 "The items of every tab in one list."
             } else if name.starts_with("public ") {
@@ -1106,12 +1085,14 @@ impl AppWindow {
             } else {
                 "Collected by hand with Ctrl+C."
             };
+            let has_close = can_close && name != ALL;
             let mut pill = div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
-                .px(px(14.0))
+                .gap(px(8.0))
+                .pl(px(14.0))
+                .pr(px(if has_close { 6.0 } else { 14.0 }))
                 .py(px(5.0))
                 .rounded_t(px(4.0))
                 .bg(hex(if active { TAB_ACTIVE_BG } else { TAB_BG }))
@@ -1124,34 +1105,26 @@ impl AppWindow {
                         .text_size(px(14.0))
                         .text_color(hex(if active { TAB_ACTIVE_TEXT } else { TAB_TEXT }))
                         .child(label)
-                        .on_hover(cx.listener(move |this, h, _, cx| {
-                            this.status_hint = if *h { tab_help.to_owned() } else { String::new() };
-                            cx.notify();
-                        }))
+                        .tooltip(move |_, cx| tooltip_view(tab_title.clone(), tab_help, "", cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.stash.open_tab(&tab_open);
                             cx.notify();
                         })),
                 );
-            if can_close && name != ALL {
+            if has_close {
                 pill = pill.child(
                     div()
                         .id(gpui::SharedString::from(format!("tab-x-{name}")))
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .rounded(px(8.0))
+                        .w(px(20.0))
+                        .h(px(20.0))
+                        .rounded(px(10.0))
                         .hover(|s| s.bg(hex(0xa33a2c)))
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(11.0))
-                        .text_color(hex(if active { TAB_ACTIVE_TEXT } else { TAB_TEXT }))
-                        .child("×")
-                        .on_hover(cx.listener(|this, h, _, cx| {
-                            this.status_hint = if *h { "Takes the tab away. A right click on the tabs brings it back.".into() } else { String::new() };
-                            cx.notify();
-                        }))
+                        .child(glyph("withdrawn", 11.5, if active { TAB_ACTIVE_TEXT } else { TAB_TEXT }))
+                        .tooltip(|_, cx| tooltip_view("Remove tab", "Takes the tab away. Click Bring back tab to restore it.", "", cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.stash.remove_tab(&tab_close);
                             cx.notify();
@@ -1164,10 +1137,7 @@ impl AppWindow {
             div().pl(px(4.0)).child(
                 render_icon_button("", Some("add"), false, false, true)
                     .id("btn-new-tab")
-                    .on_hover(cx.listener(|this, h, _, cx| {
-                        this.status_hint = if *h { "Makes an empty tab to collect items in.".into() } else { String::new() };
-                        cx.notify();
-                    }))
+                    .tooltip(|_, cx| tooltip_view("New tab", "Makes an empty tab to collect items in.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.dialog = Some(ActiveDialog::Input {
                             title: "New stash tab".into(),
@@ -1541,7 +1511,7 @@ impl AppWindow {
         let side_w = if self.narrow { NARROW } else { WIDE };
         let banner_h = if self.pob_installed { 0.0 } else { 46.0 } + if self.version_banner.is_some() { 44.0 } else { 0.0 };
         let avail_w = (self.viewport_w - side_w - 20.0).max(360.0);
-        let avail_h = (self.viewport_h - banner_h - 156.0).max(360.0);
+        let avail_h = (self.viewport_h - banner_h - 132.0).max(360.0);
         let pic_side = avail_w.min(avail_h);
         let display_scale = pic_side / 900.0;
 
@@ -1875,131 +1845,296 @@ impl AppWindow {
     }
 
     fn exp_local_pos(&self, pos: gpui::Point<gpui::Pixels>) -> (f64, f64) {
-        let side_w = if self.narrow { NARROW } else { WIDE };
-        let top_h = 84.0;
-        ((f32::from(pos.x) - side_w - 8.0).max(0.0) as f64, (f32::from(pos.y) - top_h).max(0.0) as f64)
+        let b = self.exp_canvas_bounds.get();
+        if f32::from(b.size.width) > 1.0 {
+            ((f32::from(pos.x) - f32::from(b.origin.x)).max(0.0) as f64, (f32::from(pos.y) - f32::from(b.origin.y)).max(0.0) as f64)
+        } else {
+            let side_w = if self.narrow { NARROW } else { WIDE };
+            ((f32::from(pos.x) - side_w).max(0.0) as f64, (f32::from(pos.y) - 80.0).max(0.0) as f64)
+        }
+    }
+
+    fn slider_pct_from_x(&self, idx: usize, x: Pixels) -> u8 {
+        let b = self.exp_slider_bounds[idx].get();
+        let w = f32::from(b.size.width).max(1.0);
+        let share = ((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0);
+        (share * 100.0).round() as u8
     }
 
     fn render_expedition(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_marks = self.expedition.marks.is_some();
-        let next_pct = |v: u8| match v {
-            0 => 25,
-            1..=25 => 50,
-            26..=50 => 75,
-            51..=75 => 100,
-            _ => 0,
+        let count_focused = self.focused_field == TextFieldFocus::ExpCount;
+        let most_focused = self.focused_field == TextFieldFocus::ExpMost;
+        let count_text = if count_focused { format!("{}|", self.num_edit_buf) } else { self.expedition.count.to_string() };
+        let most_text = if most_focused {
+            if self.num_edit_buf.is_empty() { "|".into() } else { format!("{}|", self.num_edit_buf) }
+        } else {
+            self.expedition.most_remnants.map_or_else(|| "any".into(), |n| n.to_string())
         };
+
+        let make_slider = |idx: usize, key: &'static str, title: &'static str, val: u8, cx: &mut Context<Self>| {
+            let bounds_cell = self.exp_slider_bounds[idx].clone();
+            let help = format!("How strongly the {} are drawn on the map.", title.to_lowercase());
+            div().flex().flex_row().items_center().gap(px(6.0)).child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(title)).child(
+                slider_visual(val, 90.0)
+                    .id(gpui::SharedString::from(format!("exp-sl-{key}")))
+                    .tooltip(move |_, cx| tooltip_view(title, help.clone(), "", cx))
+                    .child(
+                        canvas(
+                            move |bounds, _, _| {
+                                bounds_cell.set(bounds);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            this.exp_slider_drag = Some(key);
+                            let pct = this.slider_pct_from_x(idx, ev.position.x);
+                            this.expedition.fade(key, pct);
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                        if this.exp_slider_drag == Some(key) {
+                            let pct = this.slider_pct_from_x(idx, ev.position.x);
+                            this.expedition.fade(key, pct);
+                            cx.notify();
+                        }
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| {
+                            this.exp_slider_drag = None;
+                        }),
+                    ),
+            )
+        };
+
         let bar = div()
             .w_full()
             .px(px(10.0))
             .py(px(8.0))
             .bg(hex(PANEL))
-            .border_b_1()
-            .border_color(hex(EDGE))
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(4.0))
             .child(
                 div()
+                    .w_full()
                     .flex()
                     .flex_row()
-                    .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
-                    .child(render_button_visual("Copied screenshot", false, false, true).id("exp-paste").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.paste_clipboard();
-                        cx.notify();
-                    })))
-                    .child(render_button_visual("Open file", false, false, true).id("exp-open").on_click(cx.listener(|_this, _, _, cx| {
-                        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
-                            files: true,
-                            directories: false,
-                            multiple: false,
-                            prompt: Some("Screenshot with the map overlay open".into()),
-                        });
-                        cx.spawn(async move |this, cx| {
-                            if let Ok(Ok(Some(paths))) = rx.await
-                                && let Some(path) = paths.first()
-                            {
-                                let path = path.clone();
-                                let _ = this.update(cx, |win, cx| {
-                                    win.expedition.open_file(&path);
-                                    cx.notify();
-                                });
-                            }
-                        })
-                        .detach();
-                    })))
-                    .child(render_button_visual("Keep out of walls", false, self.expedition.use_walls, true).id("exp-walls").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.toggle_walls(!this.expedition.use_walls);
-                        cx.notify();
-                    })))
-                    .child(render_button_visual("Plan", true, false, has_marks).id("exp-plan").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.start_plan(vec![]);
-                        cx.notify();
-                    })))
-                    .child(render_button_visual("Undo", false, false, has_marks).id("exp-undo").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.undo();
-                        cx.notify();
-                    })))
-                    .child(render_button_visual("Clear marks", false, false, has_marks).id("exp-clear").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.clear_marks();
-                        cx.notify();
-                    })))
                     .child(
-                        render_button_visual(if self.expedition.over_on { "Hide from the game" } else { "On the game's map" }, false, self.expedition.over_on, true)
-                            .id("exp-over")
+                        render_icon_button("Copied screenshot", Some("paste"), false, false, true)
+                            .id("exp-paste")
+                            .tooltip(|_, cx| tooltip_view("Copied screenshot", "Uses the picture you copied last: take it with the map overlay open.", "Ctrl+V", cx))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.expedition.toggle_on_game();
-                                cx.notify();
-                            })),
-                    )
-                    .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(format!("Explosives: {}", self.expedition.count)))
-                    .child(render_button_visual("-", false, false, self.expedition.count > 1).id("exp-cdec").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.count = this.expedition.count.saturating_sub(1).max(1);
-                        cx.notify();
-                    })))
-                    .child(render_button_visual("+", false, false, self.expedition.count < 40).id("exp-cinc").on_click(cx.listener(|this, _, _, cx| {
-                        this.expedition.count = (this.expedition.count + 1).min(40);
-                        cx.notify();
-                    })))
-                    .child(
-                        render_button_visual(&format!("Lines {}%", self.expedition.shown.lines), false, self.expedition.shown.lines > 0, true)
-                            .id("exp-sl-lines")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let next = next_pct(this.expedition.shown.lines);
-                                this.expedition.fade("lines", next);
+                                this.expedition.paste_clipboard();
                                 cx.notify();
                             })),
                     )
                     .child(
-                        render_button_visual(&format!("Numbers {}%", self.expedition.shown.numbers), false, self.expedition.shown.numbers > 0, true)
-                            .id("exp-sl-num")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let next = next_pct(this.expedition.shown.numbers);
-                                this.expedition.fade("numbers", next);
+                        render_icon_button("Open file", Some("open"), false, false, true)
+                            .id("exp-open")
+                            .tooltip(|_, cx| tooltip_view("Open file", "Chooses a screenshot from a file.", "", cx))
+                            .on_click(cx.listener(|_this, _, _, cx| {
+                                let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: Some("Screenshot with the map overlay open".into()),
+                                });
+                                cx.spawn(async move |this, cx| {
+                                    if let Ok(Ok(Some(paths))) = rx.await
+                                        && let Some(path) = paths.first()
+                                    {
+                                        let path = path.clone();
+                                        let _ = this.update(cx, |win, cx| {
+                                            win.expedition.open_file(&path);
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                                .detach();
+                            })),
+                    )
+                    .child(div().w(px(6.0)))
+                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child("Explosives"))
+                    .child(
+                        div()
+                            .id("exp-count-box")
+                            .w(px(44.0))
+                            .px(px(8.0))
+                            .py(px(4.5))
+                            .rounded(px(4.0))
+                            .bg(hex(FIELD))
+                            .border_1()
+                            .border_color(hex(if count_focused { GOLD } else { EDGE }))
+                            .cursor_text()
+                            .text_size(px(13.0))
+                            .text_color(hex(TEXT))
+                            .child(count_text)
+                            .tooltip(|_, cx| {
+                                tooltip_view("Explosives", "How many explosives you have in the game, with those already placed. Scroll or type to change.", "", cx)
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.focused_field = TextFieldFocus::ExpCount;
+                                this.num_edit_buf = this.expedition.count.to_string();
+                                cx.notify();
+                            }))
+                            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                                let dy = match ev.delta {
+                                    ScrollDelta::Lines(pt) => pt.y,
+                                    ScrollDelta::Pixels(pt) => f32::from(pt.y),
+                                };
+                                if dy > 0.0 {
+                                    this.expedition.count = (this.expedition.count + 1).min(40);
+                                } else if dy < 0.0 {
+                                    this.expedition.count = this.expedition.count.saturating_sub(1).max(1);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child("Most remnants"))
+                    .child(
+                        div()
+                            .id("exp-most-box")
+                            .w(px(48.0))
+                            .px(px(8.0))
+                            .py(px(4.5))
+                            .rounded(px(4.0))
+                            .bg(hex(FIELD))
+                            .border_1()
+                            .border_color(hex(if most_focused { GOLD } else { EDGE }))
+                            .cursor_text()
+                            .text_size(px(13.0))
+                            .text_color(hex(if self.expedition.most_remnants.is_none() && !most_focused { MUTED } else { TEXT }))
+                            .child(most_text)
+                            .tooltip(|_, cx| tooltip_view("Most remnants", "Every remnant makes the monsters harder. The plan sets off no more than this many.", "", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.focused_field = TextFieldFocus::ExpMost;
+                                this.num_edit_buf = this.expedition.most_remnants.map_or_else(String::new, |n| n.to_string());
+                                cx.notify();
+                            }))
+                            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                                let dy = match ev.delta {
+                                    ScrollDelta::Lines(pt) => pt.y,
+                                    ScrollDelta::Pixels(pt) => f32::from(pt.y),
+                                };
+                                let cur = this.expedition.most_remnants.map_or(-1_i32, |n| n as i32);
+                                let next = if dy > 0.0 {
+                                    (cur + 1).min(40)
+                                } else if dy < 0.0 {
+                                    (cur - 1).max(-1)
+                                } else {
+                                    cur
+                                };
+                                this.expedition.most_remnants = if next < 0 { None } else { Some(next as usize) };
                                 cx.notify();
                             })),
                     )
                     .child(
-                        render_button_visual(&format!("Frames {}%", self.expedition.shown.frames), false, self.expedition.shown.frames > 0, true)
-                            .id("exp-sl-fr")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let next = next_pct(this.expedition.shown.frames);
-                                this.expedition.fade("frames", next);
+                        checkbox_visual("Keep out of walls", self.expedition.use_walls)
+                            .id("exp-walls")
+                            .px(px(4.0))
+                            .tooltip(|_, cx| {
+                                tooltip_view(
+                                    "Keep out of walls",
+                                    "Places no explosive in the red shaded parts, read from the outlines of the walls on the map. If open ground is red, click on it.",
+                                    "",
+                                    cx,
+                                )
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.expedition.toggle_walls(!this.expedition.use_walls);
                                 cx.notify();
                             })),
-                    ),
+                    )
+                    .child(div().w(px(6.0)))
+                    .child(
+                        render_icon_button("Plan", Some("plan"), true, false, has_marks)
+                            .id("exp-plan")
+                            .tooltip(|_, cx| tooltip_view("Plan", "Looks for the chain of explosives that uncovers the most, around your marks.", "Enter", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.expedition.start_plan(vec![]);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        render_icon_button("Undo", Some("undo"), false, false, has_marks)
+                            .id("exp-undo")
+                            .tooltip(|_, cx| tooltip_view("Undo", "Takes back the last mark.", "Ctrl+Z", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.expedition.undo();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        render_icon_button("Clear marks", Some("clear"), false, false, has_marks)
+                            .id("exp-clear")
+                            .tooltip(|_, cx| tooltip_view("Clear marks", "Removes every mark you made. Undo brings them back.", "", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.expedition.clear_marks();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        render_icon_button(
+                            if self.expedition.over_on { "Hide from the game" } else { "On the game's map" },
+                            Some("place"),
+                            false,
+                            self.expedition.over_on,
+                            true,
+                        )
+                        .id("exp-over")
+                        .tooltip(|_, cx| {
+                            tooltip_view(
+                                "On the game's map",
+                                "Draws the planned explosives over the map in the game. Open the map there: a map without a plan is read and planned first.",
+                                "",
+                                cx,
+                            )
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.expedition.toggle_on_game();
+                            cx.notify();
+                        })),
+                    )
+                    .child(div().flex_1())
+                    .child(make_slider(0, "lines", "Lines", self.expedition.shown.lines, cx))
+                    .child(div().w(px(6.0)))
+                    .child(make_slider(1, "numbers", "Numbers", self.expedition.shown.numbers, cx))
+                    .child(div().w(px(6.0)))
+                    .child(make_slider(2, "frames", "Icon frames", self.expedition.shown.frames, cx)),
             )
-            .child(self.expedition.bar.render());
+            .when(!self.expedition.status.is_empty() || self.expedition.bar.share > 0.0, |el| {
+                el.child(div().w_full().h(px(28.0)).flex().items_center().child(self.expedition.bar.render_inline("")))
+            });
 
+        let exp_canvas_tracker = self.exp_canvas_bounds.clone();
         let body: AnyElement = if let Some(pic) = self.expedition.rendered.clone() {
             div()
                 .id("exp-map-canvas")
                 .flex_1()
                 .w_full()
-                .p(px(8.0))
+                .relative()
+                .bg(hex(BACK))
                 .cursor_crosshair()
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            exp_canvas_tracker.set(bounds);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, ev: &MouseDownEvent, _, _| {
@@ -2075,66 +2210,68 @@ impl AppWindow {
                         cx.notify();
                     }
                 }))
-                .child(img(pic).max_w_full().max_h_full())
+                .child(img(pic).size_full())
                 .into_any_element()
         } else {
             div()
                 .flex_1()
                 .w_full()
+                .bg(hex(BACK))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(px(10.0))
-                .child(div().text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("Plan where the explosives go"))
+                .child(div().text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child("Plan where the explosives go"))
                 .child(
                     div()
                         .text_size(px(13.0))
                         .text_color(hex(MUTED))
-                        .child("Open the map overlay in the game, press PrintScreen, then click Use the copied screenshot (Ctrl+V)."),
+                        .text_center()
+                        .child("Open the map overlay in the game, press PrintScreen, then come back here.\nThe icons are found, and a chain that uncovers the most is drawn on the map."),
                 )
-                .child(render_button_visual("Use the copied screenshot", true, false, true).id("exp-paste-hero").on_click(cx.listener(|this, _, _, cx| {
-                    this.expedition.paste_clipboard();
-                    cx.notify();
-                })))
+                .child(
+                    div().pt(px(6.0)).child(
+                        render_icon_button("Use the copied screenshot", Some("paste"), true, false, true)
+                            .id("exp-paste-hero")
+                            .tooltip(|_, cx| tooltip_view("Use the copied screenshot", "Uses the picture you copied last.", "Ctrl+V", cx))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.expedition.paste_clipboard();
+                                cx.notify();
+                            })),
+                    ),
+                )
                 .into_any_element()
         };
 
         div()
             .size_full()
+            .bg(hex(BACK))
             .flex()
             .flex_col()
             .child(bar)
             .child(body)
-            .child(div().px(px(12.0)).py(px(5.0)).bg(hex(SIDE)).border_t_1().border_color(hex(EDGE)).text_size(px(11.5)).text_color(hex(MUTED)).child(EXP_HINT))
+            .child(div().px(px(12.0)).py(px(5.0)).bg(hex(BACK)).text_size(px(12.0)).text_color(hex(MUTED)).child(EXP_HINT))
             .into_any_element()
     }
 
     fn render_wealth(&self, _cx: &mut Context<Self>) -> AnyElement {
         div()
             .size_full()
-            .p(px(16.0))
+            .bg(hex(BACK))
+            .px(px(20.0))
+            .pt(px(16.0))
+            .pb(px(14.0))
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("Wealth over time"))
+            .gap(px(10.0))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(20.0))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(hex(GOLD))
-                            .child(format!("Listed now: {}", money(Some(self.wealth.current_listed), &self.wealth.rates, false))),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(hex(GOOD))
-                            .child(format!("Cumulative sold: {}", money(Some(self.wealth.total_sold), &self.wealth.rates, false))),
-                    ),
+                div().flex().flex_col().gap(px(4.0)).child(div().text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child("Wealth")).child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(hex(MUTED))
+                        .child("What your priced tabs ask together over time, and what you have sold. Asking prices, not money you have."),
+                ),
             )
             .child(self.wealth.render_chart())
             .into_any_element()
@@ -2842,6 +2979,14 @@ impl Render for AppWindow {
         let vp = window.viewport_size();
         self.viewport_w = f32::from(vp.width).max(600.0);
         self.viewport_h = f32::from(vp.height).max(400.0);
+        let side_w = if self.narrow { NARROW } else { WIDE };
+        let exp_vp = ((self.viewport_w - side_w).max(400.0) as f64, (self.viewport_h - 108.0).max(300.0) as f64);
+        if (self.expedition.viewport.0 - exp_vp.0).abs() > 4.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 4.0 {
+            self.expedition.viewport = exp_vp;
+            if self.expedition.image.is_some() {
+                self.expedition.rebuild_preview();
+            }
+        }
 
         let content: AnyElement = match self.page.as_str() {
             "todo" => self.render_todo(cx),
@@ -2852,7 +2997,6 @@ impl Render for AppWindow {
             "settings" => self.render_settings(cx),
             _ => self.render_stash(cx),
         };
-        let status_text = if !self.status_hint.is_empty() { self.status_hint.clone() } else { DEFAULT_STATUS.to_owned() };
 
         div()
             .track_focus(&self.focus_handle)
@@ -2873,21 +3017,7 @@ impl Render for AppWindow {
                     .flex_col()
                     .overflow_hidden()
                     .child(self.render_banners(cx))
-                    .child(div().flex_1().w_full().overflow_hidden().child(content))
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(24.0))
-                            .px(px(10.0))
-                            .bg(hex(SIDE))
-                            .border_t_1()
-                            .border_color(hex(EDGE))
-                            .flex()
-                            .items_center()
-                            .text_size(px(11.5))
-                            .text_color(hex(MUTED))
-                            .child(status_text),
-                    ),
+                    .child(div().flex_1().w_full().overflow_hidden().child(content)),
             )
             .when_some(self.render_context_menu(cx), |el, m| el.child(m))
             .when_some(self.render_dialog(cx), |el, dlg| el.child(dlg))
