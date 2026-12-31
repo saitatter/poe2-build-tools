@@ -12,4 +12,5 @@ pub mod session;
 pub mod stash_state;
 pub mod upkeep;
 pub mod waystones;
+pub mod webview;
 pub mod window;

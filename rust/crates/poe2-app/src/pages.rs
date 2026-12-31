@@ -208,52 +208,131 @@ impl WealthState {
         self.total_sold = self.sold_series.last().map_or(0.0, |p| p.1);
     }
 
-    /// Render the Wealth chart using GPUI's GPU-accelerated `canvas` + `PathBuilder`.
+    /// Render the Wealth chart using GPUI's GPU-accelerated `canvas` + `PathBuilder`,
+    /// complete with horizontal gridlines, Y-axis values (in ex/div), X-axis dates, and legend.
     pub fn render_chart(&self) -> AnyElement {
         let listed = self.listed_series.clone();
         let sold = self.sold_series.clone();
+        let all_t = listed.iter().chain(&sold).map(|p| p.0);
+        let all_v = listed.iter().chain(&sold).map(|p| p.1);
+        let t_min = all_t.clone().fold(f64::INFINITY, f64::min);
+        let t_max = all_t.fold(f64::NEG_INFINITY, f64::max);
+        let v_max = all_v.fold(1.0_f64, f64::max);
+
+        let fmt_date = |ts: f64| -> String {
+            if !ts.is_finite() || ts <= 0.0 {
+                return String::new();
+            }
+            chrono::DateTime::<chrono::Utc>::from_timestamp(ts as i64, 0).map(|dt| dt.format("%Y-%m-%d").to_string()).unwrap_or_default()
+        };
+        let y_top = money(Some(v_max), &self.rates, true);
+        let y_mid = money(Some(v_max * 0.5), &self.rates, true);
+        let x_start = fmt_date(t_min);
+        let x_end = fmt_date(t_max);
+
         div()
             .w_full()
-            .h(px(300.0))
             .bg(hex(PANEL))
             .border_1()
             .border_color(hex(EDGE))
             .rounded(px(6.0))
             .p(px(12.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
             .child(
-                canvas(
-                    move |bounds, _, _| bounds,
-                    move |bounds: Bounds<Pixels>, _, window, _| {
-                        let w = f32::from(bounds.size.width).max(1.0);
-                        let h = f32::from(bounds.size.height).max(1.0);
-                        let x0 = f32::from(bounds.origin.x);
-                        let y0 = f32::from(bounds.origin.y);
-                        let all_t = listed.iter().chain(&sold).map(|p| p.0);
-                        let all_v = listed.iter().chain(&sold).map(|p| p.1);
-                        let t_min = all_t.clone().fold(f64::INFINITY, f64::min);
-                        let t_max = all_t.fold(f64::NEG_INFINITY, f64::max);
-                        let v_max = all_v.fold(1.0_f64, f64::max);
-                        let t_span = (t_max - t_min).max(1.0);
-                        let map_pt = |(t, v): (f64, f64)| -> Point<Pixels> {
-                            let fx = ((t - t_min) / t_span) as f32;
-                            let fy = (v / v_max).clamp(0.0, 1.0) as f32;
-                            Point::new(px(x0 + 16.0 + fx * (w - 32.0)), px(y0 + h - 16.0 - fy * (h - 32.0)))
-                        };
-                        for (series, color) in [(&listed, hex(GOLD)), (&sold, hex(GOOD))] {
-                            if series.len() >= 2 {
-                                let mut pb = PathBuilder::stroke(px(2.0));
-                                pb.move_to(map_pt(series[0]));
-                                for &p in &series[1..] {
-                                    pb.line_to(map_pt(p));
-                                }
-                                if let Ok(path) = pb.build() {
-                                    window.paint_path(path, color);
-                                }
-                            }
-                        }
-                    },
-                )
-                .size_full(),
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(14.0))
+                            .child(div().text_size(px(11.5)).text_color(hex(GOLD)).child("Listed value"))
+                            .child(div().text_size(px(11.5)).text_color(hex(GOOD)).child("Cumulative sales")),
+                    )
+                    .child(div().text_size(px(11.5)).text_color(hex(MUTED)).child(format!("Max: {y_top}"))),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(280.0))
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .w(px(64.0))
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .justify_between()
+                            .items_end()
+                            .child(div().text_size(px(11.0)).text_color(hex(MUTED)).child(y_top))
+                            .child(div().text_size(px(11.0)).text_color(hex(MUTED)).child(y_mid))
+                            .child(div().text_size(px(11.0)).text_color(hex(MUTED)).child("0")),
+                    )
+                    .child(
+                        div().flex_1().h_full().bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).child(
+                            canvas(
+                                move |bounds, _, _| bounds,
+                                move |bounds: Bounds<Pixels>, _, window, _| {
+                                    let w = f32::from(bounds.size.width).max(1.0);
+                                    let h = f32::from(bounds.size.height).max(1.0);
+                                    let x0 = f32::from(bounds.origin.x);
+                                    let y0 = f32::from(bounds.origin.y);
+                                    let t_span = (t_max - t_min).max(1.0);
+                                    for frac in [0.25_f32, 0.5, 0.75] {
+                                        let gy = y0 + 12.0 + frac * (h - 24.0);
+                                        let mut pb = PathBuilder::stroke(px(1.0));
+                                        pb.move_to(Point::new(px(x0 + 8.0), px(gy)));
+                                        pb.line_to(Point::new(px(x0 + w - 8.0), px(gy)));
+                                        if let Ok(path) = pb.build() {
+                                            window.paint_path(path, hex(EDGE));
+                                        }
+                                    }
+                                    let map_pt = |(t, v): (f64, f64)| -> Point<Pixels> {
+                                        let fx = if t_max > t_min { ((t - t_min) / t_span) as f32 } else { 0.5 };
+                                        let fy = (v / v_max).clamp(0.0, 1.0) as f32;
+                                        Point::new(px(x0 + 12.0 + fx * (w - 24.0)), px(y0 + h - 12.0 - fy * (h - 24.0)))
+                                    };
+                                    for (series, color) in [(&listed, hex(GOLD)), (&sold, hex(GOOD))] {
+                                        if series.len() >= 2 {
+                                            let mut pb = PathBuilder::stroke(px(2.0));
+                                            pb.move_to(map_pt(series[0]));
+                                            for &p in &series[1..] {
+                                                pb.line_to(map_pt(p));
+                                            }
+                                            if let Ok(path) = pb.build() {
+                                                window.paint_path(path, color);
+                                            }
+                                        } else if let Some(&only) = series.first() {
+                                            let pt = map_pt(only);
+                                            let mut pb = PathBuilder::stroke(px(3.0));
+                                            pb.move_to(Point::new(pt.x - px(4.0), pt.y));
+                                            pb.line_to(Point::new(pt.x + px(4.0), pt.y));
+                                            if let Ok(path) = pb.build() {
+                                                window.paint_path(path, color);
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                            .size_full(),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .pl(px(72.0))
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .child(div().text_size(px(11.0)).text_color(hex(MUTED)).child(x_start))
+                    .child(div().text_size(px(11.0)).text_color(hex(MUTED)).child(x_end)),
             )
             .into_any_element()
     }
@@ -405,6 +484,7 @@ pub enum ActiveDialog {
     Price { title: String, action: String, item_idx: usize, leaves: bool, amount: String, currency: String },
     Input { title: String, prompt: String, value: String, kind: String },
     Text { title: String, body: String },
+    Mods { title: String, item_text: String, choices: Vec<(String, Option<f64>, bool)> },
 }
 
 pub fn render_dialog_backdrop(title: &str, body: AnyElement, footer: AnyElement) -> AnyElement {

@@ -283,6 +283,47 @@ impl ExpeditionState {
         ((x - l) * sc, (y - t) * sc)
     }
 
+    pub fn pulled(&self, start: Point, x: f64, y: f64) -> f64 {
+        apart(start, self.on_map(x, y))
+    }
+
+    pub fn move_view(&mut self, dx: f64, dy: f64) {
+        let (l, t) = self.corner();
+        let sc = self.scale();
+        self.centre = (l + self.viewport.0 / sc / 2.0 + dx, t + self.viewport.1 / sc / 2.0 + dy);
+        self.rebuild_preview();
+    }
+
+    pub fn zoom(&mut self, x: f64, y: f64, closer: bool) {
+        if self.image.is_none() {
+            return;
+        }
+        let at = self.on_map(x, y);
+        self.zoomed = self.scale() * if closer { 1.25 } else { 0.8 };
+        self.zoomed = self.scale();
+        self.centre = (at.0 + (self.viewport.0 / 2.0 - x) / self.zoomed, at.1 + (self.viewport.1 / 2.0 - y) / self.zoomed);
+        self.rebuild_preview();
+    }
+
+    pub fn fade(&mut self, which: &str, value: u8) {
+        let v = value.min(100);
+        match which {
+            "lines" => self.shown.lines = v,
+            "numbers" => self.shown.numbers = v,
+            "frames" => self.shown.frames = v,
+            _ => return,
+        }
+        let _ = store::save(self.folder.join("view"), &json!({"lines": self.shown.lines, "numbers": self.shown.numbers, "frames": self.shown.frames}));
+        self.rebuild_preview();
+    }
+
+    pub fn hide_marks(&mut self, hidden: bool) {
+        if self.hidden != hidden {
+            self.hidden = hidden;
+            self.rebuild_preview();
+        }
+    }
+
     pub fn mark(&mut self, x: f64, y: f64, r: f64, left: bool, shift: bool) {
         let Some(marks) = self.marks.as_mut() else { return };
         if left && shift {

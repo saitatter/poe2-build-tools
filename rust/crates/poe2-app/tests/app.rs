@@ -560,4 +560,52 @@ fn expedition_marks_reach_learning_and_map_marks() {
     assert!((gx - 1052.0).abs() < 0.5 && (gy - 479.0).abs() < 0.5);
     let painted = over.paint(box_, Some((52, -21)));
     assert_eq!(painted.dimensions(), (2560, 1440));
+
+    // Zoom, pan, fade sliders persistence, and Spacebar hide
+    let s0 = exp.scale();
+    exp.zoom(300.0, 200.0, true);
+    assert!(exp.scale() > s0);
+    exp.move_view(20.0, -10.0);
+    exp.fade("lines", 50);
+    assert_eq!(exp.shown.lines, 50);
+    assert!(store::exists(folder.join("view")).unwrap());
+    exp.hide_marks(true);
+    assert!(exp.hidden);
+    exp.hide_marks(false);
+    assert!(!exp.hidden);
+}
+
+#[test]
+fn stash_paint_draws_orb_icons_and_plate_assets_load() {
+    use image::{Rgba, RgbaImage};
+    use poe2::{stash_grid::Grid, stash_paint, stash_tab::StashItem};
+    use std::collections::HashMap;
+
+    let mut icons = HashMap::new();
+    icons.insert("chaos".to_owned(), RgbaImage::from_pixel(32, 32, Rgba([0, 255, 255, 255])));
+    let rates: Rates = BTreeMap::from([("divine".into(), 300.0), ("chaos".into(), 15.0)]);
+    let grid = Grid { x: 12.0, y: 12.0, cell: 70.0, columns: 12, rows: 12 };
+    let pic = stash_paint::empty_stash(grid);
+    let item = StashItem {
+        text: RING.into(),
+        title: "Dire Loop, Ruby Ring".into(),
+        class: "Rings".into(),
+        rarity: "Rare".into(),
+        verdict: Some("SELL".into()),
+        worth: Some(30.0),
+        state: "done".into(),
+        cell: (0, 0, 2, 2),
+        ..StashItem::default()
+    };
+    let (painted, _, _) = stash_paint::paint(&pic, grid, &[item], &rates, (900, 900), |_| true, None, &[], &icons);
+    assert!(painted.pixels().any(|p| p.0 == [0, 255, 255]), "painted stash image must draw the orb icon pixels");
+
+    let tmp = tempdir().unwrap();
+    let assets_dir = tmp.path().join("Assets");
+    std::fs::create_dir_all(&assets_dir).unwrap();
+    for part in ["left", "middle", "right"] {
+        RgbaImage::from_pixel(8, 8, Rgba([200, 150, 50, 255])).save(assets_dir.join(format!("itemsheaderrare{part}.png"))).unwrap();
+    }
+    let loaded = plate::PlateAssets::load(tmp.path());
+    assert!(loaded.header_for("Rare", true).is_some(), "falls back from missing runic header to rarity header");
 }

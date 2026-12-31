@@ -1,34 +1,48 @@
 //! Main GPUI desktop window bringing all 7 pages, collapsible sidebar, banners, keyboard shortcuts,
-//! status bar, dialogs, and overlays together 1:1 with `poe2/app/window.py`.
+//! status bar, interactive canvases, context menus, modal dialogs, embedded WebView2 sales login,
+//! and live `PricePanel` popup overlay together 1:1 with `poe2/app/window.py`.
 use crate::{
-    expedition::{EXPEDITION_BUTTONS, ExpeditionState, HINT as EXP_HINT},
+    card::{self, Rect},
+    expedition::{DRAG, EXPEDITION_BUTTONS, ExpeditionState, HINT as EXP_HINT},
     look::{
-        BACK, BAD, DONE, EDGE, FIELD, GOLD, GOOD, INK, MUTED, PANEL, SIDE, TEXT, hex, hex_alpha, options_path, pob_install_dir, price_inline, render_button_visual,
-        section_head, verdict_color,
+        AppClock, BACK, BAD, DONE, EDGE, FIELD, GOLD, GOOD, INK, MUTED, PANEL, SIDE, TEXT, hex, hex_alpha, options_path, pob_install_dir, price_inline,
+        render_button_visual, section_head, verdict_color,
     },
     overlay,
     pages::{
         ActiveDialog, SALES_BUTTONS, SETTINGS_BUTTONS, SalesState, SettingsForm, TODO_BUTTONS, ToDoState, WealthState, assistant_command, format_settings_status,
         render_dialog_backdrop, text_box,
     },
-    plate::{rarity_color, render_plate},
+    plate::{PlateAssets, rarity_color, render_plate_with_assets},
+    price_panel::PricePanelView,
     stash_state::{LIST_COLUMNS, STASH_BUTTONS, StashState, now_secs},
     waystones::{self, WAYSTONE_BUTTONS, WaystonesState},
+    webview::{self, WebEvent},
 };
-use gpui::{AnyElement, Context, FocusHandle, FontWeight, KeyDownEvent, Render, Window, div, img, prelude::*, px};
+use gpui::{
+    AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollDelta,
+    ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img, point, prelude::*, px, size,
+};
 use poe2::{
     config::Settings,
-    expedition as exp_core, pob_engine,
+    expedition as exp_core, pob_engine, public_tabs, sold,
     stash_jobs::{self, ALL},
+    stash_paint,
     stash_tab::{SAYS, listed_price, money, unsure},
-    waystone::{LIMIT, RARITIES, TOTALS},
+    waystone::{LIMIT, RARITIES, REVIVES, TIERS, TOTALS},
 };
+use serde_json::{Map, json};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::{
+    Arc,
+    mpsc::{self, Receiver, Sender},
+};
 use std::time::Duration;
 
 pub const WIDE: f32 = 186.0;
 pub const NARROW: f32 = 54.0;
+const CANVAS_W: f32 = 900.0;
+const CANVAS_H: f32 = 640.0;
 
 pub const PAGES: &[(&str, &str, Option<&str>, &str)] = &[
     ("stash", "Stash", Some("page_stash"), "View, collect, import, and price your stash tabs (Ctrl+1)."),
@@ -62,9 +76,37 @@ pub enum TextFieldFocus {
     WaystoneFilter,
     WaystoneAlso,
     WaystoneProfile,
+    WaystoneTotal(&'static str),
+    WaystoneTierLow,
+    WaystoneTierHigh,
+    WaystoneRevLow,
+    WaystoneRevHigh,
+    WaystoneModRoll(String),
     DialogAmount,
     DialogInput,
     Setting(&'static str),
+}
+
+#[derive(Debug, Clone)]
+pub struct StashContextMenu {
+    pub x: f32,
+    pub y: f32,
+    pub item_idx: Option<usize>,
+}
+
+enum PanelAction {
+    Search(String, Vec<(String, Option<f64>)>),
+    Open(String, Vec<(String, Option<f64>)>),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ExpDrag {
+    button: MouseButton,
+    from_x: f64,
+    from_y: f64,
+    map_x: f64,
+    map_y: f64,
+    shift: bool,
 }
 
 pub struct AppWindow {
@@ -75,6 +117,7 @@ pub struct AppWindow {
     pub focused_field: TextFieldFocus,
     pub status_hint: String,
     pub pob_installed: bool,
+    pub plate_assets: PlateAssets,
     pub version_banner: Option<(String, String)>,
     pub stash: StashState,
     pub todo: ToDoState,
@@ -84,7 +127,16 @@ pub struct AppWindow {
     pub waystones: WaystonesState,
     pub settings_form: SettingsForm,
     pub dialog: Option<ActiveDialog>,
+    pub context_menu: Option<StashContextMenu>,
     pub ipc_rx: Option<Receiver<String>>,
+    pub web_tx: Sender<WebEvent>,
+    pub web_rx: Receiver<WebEvent>,
+    pub import_rx: Option<Receiver<Result<String, String>>>,
+    panel_window: Option<WindowHandle<PricePanelView>>,
+    panel_action_tx: Sender<PanelAction>,
+    panel_action_rx: Receiver<PanelAction>,
+    exp_drag: Option<ExpDrag>,
+    num_edit_buf: String,
 }
 
 impl AppWindow {
@@ -93,8 +145,10 @@ impl AppWindow {
         let data_dir = home.join("data");
         let opts = stash_jobs::options(&options_path(&data_dir));
         let narrow = opts.extra.get("narrow").and_then(|v| v.as_bool()).unwrap_or(false);
-        let pob_installed = pob_engine::installed(&pob_install_dir(&home));
-        let stash = StashState::open(settings.clone());
+        let pob_dir = pob_install_dir(&home);
+        let pob_installed = pob_engine::installed(&pob_dir);
+        let plate_assets = PlateAssets::load(&pob_dir);
+        let stash = StashState::open_with_overlay(settings.clone());
         let mut todo = ToDoState::default();
         todo.refresh(&stash);
         let mut wealth = WealthState::default();
@@ -103,17 +157,24 @@ impl AppWindow {
         sales.refresh(&stash);
         let waystones = WaystonesState::load(waystones::profile_path(&data_dir));
         let exp_vals = exp_core::parse_values("").unwrap_or_default();
-        let expedition = ExpeditionState::new(data_dir.join("expedition"), 15, None, 195.0, 95.0, exp_vals, false);
+        let mut expedition = ExpeditionState::new(data_dir.join("expedition"), 15, None, 195.0, 95.0, exp_vals, false);
+        expedition.viewport = (f64::from(CANVAS_W), f64::from(CANVAS_H));
         let settings_form = SettingsForm::load(home.join("config.json"), data_dir.clone());
         let focus_handle = cx.focus_handle();
+        let (web_tx, web_rx) = mpsc::channel();
+        let (panel_action_tx, panel_action_rx) = mpsc::channel();
 
-        // Start background periodic tick for worker channels, Alt+E polling, Expedition Watch, and IPC.
+        // Background 40ms tick: drains stash/expedition/IPC/WebView2/character-import channels & manages live PricePanel popup.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(40)).await;
                 let keep_going = this.update(cx, |win, cx| {
                     let mut dirty = win.stash.tick();
                     dirty |= win.expedition.poll();
+                    dirty |= win.poll_price_panel(cx);
+                    dirty |= win.poll_web_events();
+                    dirty |= win.poll_character_import();
+
                     let mut ipc_msgs = vec![];
                     if let Some(rx) = &win.ipc_rx {
                         while let Ok(msg) = rx.try_recv() {
@@ -143,7 +204,6 @@ impl AppWindow {
         })
         .detach();
 
-        // Optional version check (respecting check_version option).
         if opts.check_version {
             let (vtx, vrx) = mpsc::channel::<Option<(String, String)>>();
             let version_file = data_dir.join("version");
@@ -176,6 +236,7 @@ impl AppWindow {
             focused_field: TextFieldFocus::None,
             status_hint: String::new(),
             pob_installed,
+            plate_assets,
             version_banner: None,
             stash,
             todo,
@@ -185,8 +246,209 @@ impl AppWindow {
             waystones,
             settings_form,
             dialog: None,
+            context_menu: None,
             ipc_rx,
+            web_tx,
+            web_rx,
+            import_rx: None,
+            panel_window: None,
+            panel_action_tx,
+            panel_action_rx,
+            exp_drag: None,
+            num_edit_buf: String::new(),
         }
+    }
+
+    pub fn shutdown(&mut self) {
+        self.stash.close();
+        self.expedition.end_over();
+    }
+
+    fn poll_price_panel(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut dirty = false;
+        while let Ok(act) = self.panel_action_rx.try_recv() {
+            dirty = true;
+            match act {
+                PanelAction::Search(text, chosen) => {
+                    self.stash.panel.lock().unwrap().set_searching("Searching the trade site...");
+                    self.stash.price_one(text, Some(chosen), true, true);
+                }
+                PanelAction::Open(text, chosen) => {
+                    self.stash.open_trade_page(&text, Some(&chosen));
+                }
+            }
+        }
+
+        if self.stash.panel_open_requested {
+            self.stash.panel_open_requested = false;
+            dirty = true;
+            let open_already = self.panel_window.as_ref().is_some_and(|h| h.update(cx, |_, _, cx| cx.notify()).is_ok());
+            if !open_already {
+                let (cx_pos, cy_pos) = overlay::cursor_pos();
+                let x = (cx_pos + 18).max(20);
+                let y = (cy_pos - 40).max(20);
+                {
+                    let mut p = self.stash.panel.lock().unwrap();
+                    p.frame = Rect::new(x, y, 520, 440);
+                }
+                let state = self.stash.panel.clone();
+                let icons = self.stash.icons.clone();
+                let data_dir = self.stash.data_dir.clone();
+                let tx_s = self.panel_action_tx.clone();
+                let tx_o = self.panel_action_tx.clone();
+                let opts = WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x as f32), px(y as f32)), size(px(520.0), px(440.0))))),
+                    titlebar: None,
+                    focus: false,
+                    show: true,
+                    kind: WindowKind::PopUp,
+                    ..WindowOptions::default()
+                };
+                let task = cx.open_window(opts, move |_, cx| {
+                    cx.new(|_| PricePanelView {
+                        state,
+                        icons,
+                        data_dir,
+                        on_search: Arc::new(move |t, c| {
+                            let _ = tx_s.send(PanelAction::Search(t, c));
+                        }),
+                        on_open: Arc::new(move |t, c| {
+                            let _ = tx_o.send(PanelAction::Open(t, c));
+                        }),
+                    })
+                });
+                cx.spawn(async move |this, cx| {
+                    if let Ok(handle) = task.await {
+                        let _ = this.update(cx, |win, _| {
+                            win.panel_window = Some(handle);
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
+
+        if let Some(handle) = self.panel_window {
+            let still_vis = self.stash.panel.lock().unwrap().look_around(self.stash.panel_game_hwnd, 0);
+            if !still_vis {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+                self.panel_window = None;
+                dirty = true;
+            }
+        }
+        dirty
+    }
+
+    fn poll_web_events(&mut self) -> bool {
+        let mut dirty = false;
+        while let Ok(ev) = self.web_rx.try_recv() {
+            dirty = true;
+            match ev {
+                WebEvent::Note(msg) => {
+                    self.sales.session.words = msg;
+                }
+                WebEvent::LoginClosed => {
+                    self.sales.session.window_open = false;
+                    self.start_sales_fetch();
+                }
+                WebEvent::History(ans) => {
+                    self.sales.session.busy = false;
+                    let now = now_secs();
+                    if let Some(found) = self.sales.session.take(&ans, now) {
+                        let pob_dir = pob_install_dir(&self.home);
+                        let known = public_tabs::bases(&pob_dir);
+                        match sold::record(
+                            &self.stash.data_dir,
+                            &self.stash.settings.league,
+                            &pob_dir,
+                            &self.stash.base_scan,
+                            &self.stash.rates,
+                            &found,
+                            &known,
+                            Arc::new(AppClock),
+                        ) {
+                            Ok(rec) => {
+                                self.sales.session.words = if rec.new.is_empty() { "no new sales".into() } else { format!("{} new sale(s) recorded", rec.new.len()) };
+                                self.sales.refresh(&self.stash);
+                            }
+                            Err(err) => {
+                                self.sales.session.words = format!("recording sales failed: {err}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if self.sales.session.is_due(now_secs()) {
+            self.start_sales_fetch();
+            dirty = true;
+        }
+        dirty
+    }
+
+    fn poll_character_import(&mut self) -> bool {
+        let Some(rx) = &self.import_rx else { return false };
+        let Ok(res) = rx.try_recv() else { return false };
+        self.import_rx = None;
+        let body = match res {
+            Ok(txt) => txt,
+            Err(err) => format!("Import failed: {err}"),
+        };
+        self.dialog = Some(ActiveDialog::Text { title: "Import character".into(), body });
+        true
+    }
+
+    fn start_sales_login(&mut self) {
+        if self.sales.session.window_open {
+            return;
+        }
+        self.sales.session.window_open = true;
+        self.sales.session.words = "Log in to pathofexile.com in the popup window...".into();
+        webview::open_login(self.home.join("data").join("site_session"), self.web_tx.clone());
+    }
+
+    fn start_sales_fetch(&mut self) {
+        let now = now_secs();
+        if self.sales.session.busy {
+            return;
+        }
+        let w = self.sales.session.wait(now);
+        if w > 0.0 {
+            self.sales.session.words = format!("the site allows the next reading in {}", stash_jobs::clock(w));
+            return;
+        }
+        self.sales.session.busy = true;
+        self.sales.session.note_asked(now);
+        self.sales.session.words = "reading your sales...".into();
+        webview::fetch_history(self.home.join("data").join("site_session"), self.stash.settings.league.clone(), self.web_tx.clone());
+    }
+
+    fn start_character_import(&mut self) {
+        if self.import_rx.is_some() {
+            return;
+        }
+        let pob_dir = pob_install_dir(&self.home);
+        if !pob_engine::installed(&pob_dir) {
+            self.settings_form.said = "Path of Building 2 is not installed.".into();
+            self.settings_form.error = true;
+            return;
+        }
+        self.settings_form.said = "Importing character...".into();
+        self.settings_form.error = false;
+        let (tx, rx) = mpsc::channel();
+        let settings = self.stash.settings.clone();
+        let build = self.settings_form.build.clone();
+        let character = self.settings_form.character.clone();
+        let _ = std::thread::Builder::new().name("import-character".into()).spawn(move || {
+            let res = (|| -> Result<String, String> {
+                let lua_dir = settings.home.join("lua");
+                let cache_dir = settings.home.join("data").join("pob_cache");
+                let mut eng = pob_engine::Engine::open(&pob_dir, &lua_dir, &cache_dir)?;
+                poe2::character::pob_sync::sync(&mut eng, &build, &character, &settings)
+            })();
+            let _ = tx.send(res);
+        });
+        self.import_rx = Some(rx);
     }
 
     pub fn go(&mut self, target: &str) {
@@ -194,7 +456,9 @@ impl AppWindow {
             return;
         }
         self.page = target.to_owned();
-        self.pob_installed = pob_engine::installed(&pob_install_dir(&self.home));
+        self.context_menu = None;
+        let pob_dir = pob_install_dir(&self.home);
+        self.pob_installed = pob_engine::installed(&pob_dir);
         match target {
             "todo" => self.todo.refresh(&self.stash),
             "wealth" => self.wealth.refresh(&self.stash),
@@ -207,16 +471,40 @@ impl AppWindow {
     pub fn fold(&mut self, narrow: bool) {
         self.narrow = narrow;
         let data_dir = self.home.join("data");
-        let mut m = serde_json::Map::new();
-        m.insert("narrow".into(), serde_json::json!(narrow));
+        let mut m = Map::new();
+        m.insert("narrow".into(), json!(narrow));
         let _ = stash_jobs::remember(&options_path(&data_dir), &m);
+    }
+
+    fn apply_numeric_field(&mut self) {
+        let val = self.num_edit_buf.trim().parse::<u32>().unwrap_or(0);
+        match self.focused_field.clone() {
+            TextFieldFocus::WaystoneTotal(key) => self.waystones.set_total(key, val),
+            TextFieldFocus::WaystoneTierLow => {
+                self.waystones.current.tier_low = val.clamp(TIERS.0, self.waystones.current.tier_high);
+                self.waystones.on_changed();
+            }
+            TextFieldFocus::WaystoneTierHigh => {
+                self.waystones.current.tier_high = val.clamp(self.waystones.current.tier_low, TIERS.1);
+                self.waystones.on_changed();
+            }
+            TextFieldFocus::WaystoneRevLow => {
+                self.waystones.current.revives_low = val.clamp(REVIVES.0, self.waystones.current.revives_high);
+                self.waystones.on_changed();
+            }
+            TextFieldFocus::WaystoneRevHigh => {
+                self.waystones.current.revives_high = val.clamp(self.waystones.current.revives_low, REVIVES.1);
+                self.waystones.on_changed();
+            }
+            TextFieldFocus::WaystoneModRoll(id) => self.waystones.set_mod_roll(&id, val),
+            _ => {}
+        }
     }
 
     fn handle_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let ctrl = event.keystroke.modifiers.control;
 
-        // Global Ctrl+1..7 page shortcuts
         if ctrl {
             match key {
                 "1" => return self.go_notify("stash", cx),
@@ -250,8 +538,16 @@ impl AppWindow {
             }
         }
 
+        if key == "space" && self.page == "expedition" && self.focused_field == TextFieldFocus::None {
+            self.expedition.hide_marks(true);
+            cx.notify();
+            return;
+        }
+
         if key == "escape" {
-            if self.dialog.is_some() {
+            if self.context_menu.is_some() {
+                self.context_menu = None;
+            } else if self.dialog.is_some() {
                 self.dialog = None;
             } else if self.focused_field != TextFieldFocus::None {
                 self.focused_field = TextFieldFocus::None;
@@ -301,7 +597,30 @@ impl AppWindow {
             }
         }
 
-        // Editable text input dispatch for the currently focused field
+        // Numeric waystone fields
+        if matches!(
+            self.focused_field,
+            TextFieldFocus::WaystoneTotal(_)
+                | TextFieldFocus::WaystoneTierLow
+                | TextFieldFocus::WaystoneTierHigh
+                | TextFieldFocus::WaystoneRevLow
+                | TextFieldFocus::WaystoneRevHigh
+                | TextFieldFocus::WaystoneModRoll(_)
+        ) {
+            if key == "backspace" {
+                self.num_edit_buf.pop();
+                self.apply_numeric_field();
+                cx.notify();
+            } else if let Some(ch) = &event.keystroke.key_char
+                && ch.chars().all(|c| c.is_ascii_digit())
+            {
+                self.num_edit_buf.push_str(ch);
+                self.apply_numeric_field();
+                cx.notify();
+            }
+            return;
+        }
+
         let target: Option<&mut String> = match self.focused_field {
             TextFieldFocus::StashSearch => Some(&mut self.stash.search),
             TextFieldFocus::WaystoneFilter => Some(&mut self.waystones.filter_text),
@@ -328,7 +647,7 @@ impl AppWindow {
                 "price_key" => Some(&mut self.settings_form.price_key),
                 _ => None,
             },
-            TextFieldFocus::None => None,
+            _ => None,
         };
         if let Some(buf) = target {
             if key == "backspace" {
@@ -348,6 +667,13 @@ impl AppWindow {
         }
     }
 
+    fn handle_key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "space" && self.expedition.hidden {
+            self.expedition.hide_marks(false);
+            cx.notify();
+        }
+    }
+
     fn go_notify(&mut self, target: &str, cx: &mut Context<Self>) {
         self.go(target);
         cx.notify();
@@ -360,37 +686,38 @@ impl AppWindow {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
             let label = if self.narrow { title.chars().next().unwrap_or(' ').to_string() } else { title.to_owned() };
-            let btn = div()
-                .id(gpui::SharedString::from(format!("nav-{id}")))
-                .w_full()
-                .px(px(8.0))
-                .py(px(8.0))
-                .rounded(px(4.0))
-                .bg(hex(if active { PANEL } else { SIDE }))
-                .border_1()
-                .border_color(hex(if active { GOLD } else { SIDE }))
-                .cursor_pointer()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .when_some(ic, |el, pic| el.child(img(pic).w(px(18.0)).h(px(18.0))))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                        .text_color(hex(if active { GOLD } else { TEXT }))
-                        .child(label),
-                )
-                .on_hover(cx.listener(move |this, hovering, _, cx| {
-                    this.status_hint = if *hovering { help.to_owned() } else { String::new() };
-                    cx.notify();
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.go(id);
-                    cx.notify();
-                }));
-            nav = nav.child(btn);
+            nav = nav.child(
+                div()
+                    .id(gpui::SharedString::from(format!("nav-{id}")))
+                    .w_full()
+                    .px(px(8.0))
+                    .py(px(8.0))
+                    .rounded(px(4.0))
+                    .bg(hex(if active { PANEL } else { SIDE }))
+                    .border_1()
+                    .border_color(hex(if active { GOLD } else { SIDE }))
+                    .cursor_pointer()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .when_some(ic, |el, pic| el.child(img(pic).w(px(18.0)).h(px(18.0))))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                            .text_color(hex(if active { GOLD } else { TEXT }))
+                            .child(label),
+                    )
+                    .on_hover(cx.listener(move |this, hovering, _, cx| {
+                        this.status_hint = if *hovering { help.to_owned() } else { String::new() };
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.go(id);
+                        cx.notify();
+                    })),
+            );
         }
 
         let fold_btn = div()
@@ -487,7 +814,6 @@ impl AppWindow {
         let free = self.stash.running_kind.is_none();
         let collecting = self.stash.collector.is_some();
 
-        // Action bar
         let action_bar = div()
             .w_full()
             .px(px(10.0))
@@ -560,7 +886,6 @@ impl AppWindow {
             )
             .child(self.stash.bar.render());
 
-        // Filter bar: group chips, search box, List/Picture toggle, Legend
         let mut chips = div().flex().flex_row().flex_wrap().items_center().gap(px(4.0));
         for (name, count) in self.stash.group_counts() {
             let active = self.stash.group == name;
@@ -617,30 +942,73 @@ impl AppWindow {
                     }))),
             );
 
-        // Tab strip
-        let mut strip = div().w_full().px(px(10.0)).py(px(4.0)).bg(hex(SIDE)).border_b_1().border_color(hex(EDGE)).flex().flex_row().items_center().gap(px(4.0));
-        for name in &self.stash.tab_names {
+        // Tab strip with close (`x`) and reorder (`<`/`>`) buttons
+        let mut strip =
+            div().w_full().px(px(10.0)).py(px(4.0)).bg(hex(SIDE)).border_b_1().border_color(hex(EDGE)).flex().flex_row().flex_wrap().items_center().gap(px(4.0));
+        let can_close = self.stash.tab_names.len() > 2;
+        for (pos, name) in self.stash.tab_names.iter().enumerate() {
             let active = &self.stash.tab == name;
-            let tab_id = name.clone();
+            let tab_open = name.clone();
+            let tab_close = name.clone();
             let label = if let Some(rest) = name.strip_prefix("public ") { format!("{rest} (public)") } else { name.clone() };
-            strip = strip.child(
-                div()
-                    .id(gpui::SharedString::from(format!("tab-{name}")))
-                    .px(px(10.0))
-                    .py(px(4.0))
-                    .rounded(px(4.0))
-                    .bg(hex(if active { PANEL } else { SIDE }))
-                    .border_1()
-                    .border_color(hex(if active { GOLD } else { EDGE }))
-                    .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(hex(if active { GOLD } else { TEXT }))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.stash.open_tab(&tab_id);
-                        cx.notify();
-                    })),
-            );
+            let mut pill = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(4.0))
+                .bg(hex(if active { PANEL } else { SIDE }))
+                .border_1()
+                .border_color(hex(if active { GOLD } else { EDGE }))
+                .child(
+                    div()
+                        .id(gpui::SharedString::from(format!("tab-{name}")))
+                        .cursor_pointer()
+                        .text_size(px(12.0))
+                        .text_color(hex(if active { GOLD } else { TEXT }))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.stash.open_tab(&tab_open);
+                            cx.notify();
+                        })),
+                );
+            if active && name != ALL && pos > 1 {
+                pill = pill.child(
+                    div().id(gpui::SharedString::from(format!("tab-ml-{pos}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child("<").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            let mut names = this.stash.tab_names.clone();
+                            names.swap(pos, pos - 1);
+                            this.stash.arrange_tabs(names);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            if active && name != ALL && pos + 1 < self.stash.tab_names.len() {
+                pill = pill.child(
+                    div().id(gpui::SharedString::from(format!("tab-mr-{pos}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child(">").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            let mut names = this.stash.tab_names.clone();
+                            names.swap(pos, pos + 1);
+                            this.stash.arrange_tabs(names);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            if can_close && name != ALL {
+                pill = pill.child(
+                    div().id(gpui::SharedString::from(format!("tab-x-{name}"))).cursor_pointer().text_size(px(11.0)).text_color(hex(MUTED)).child("x").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.stash.remove_tab(&tab_close);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            strip = strip.child(pill);
         }
         strip = strip.child(render_button_visual("+", false, false, true).id("btn-new-tab").on_click(cx.listener(|this, _, _, cx| {
             this.dialog =
@@ -655,107 +1023,11 @@ impl AppWindow {
             })));
         }
 
-        // Main area: List view or Picture view + right detail Card when an item is selected
-        let main_view: AnyElement =
-            if self.stash.listing_mode || self.stash.tab == ALL || self.stash.tab_render.is_none() { self.render_stash_list(cx) } else { self.render_stash_picture(cx) };
+        let picture_mode = !self.stash.listing_mode && self.stash.tab != ALL && self.stash.tab_render.is_some();
+        let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
 
-        let detail_panel: Option<AnyElement> = self.stash.current_item().map(|d| {
-            let idx = self.stash.pinned.or(self.stash.hovered).unwrap_or(0);
-            let rows = self.stash.plate_rows_for(&d.item);
-            let worth_str =
-                d.item.worth.map_or_else(|| "No price".into(), |w| format!("{}{}", money(Some(w), &self.stash.rates, false), if unsure(&d.item) { "?" } else { "" }));
-            let verdict = d.item.verdict.as_deref().unwrap_or("");
-            div()
-                .w(px(380.0))
-                .h_full()
-                .bg(hex(PANEL))
-                .border_l_1()
-                .border_color(hex(EDGE))
-                .p(px(10.0))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(render_plate(&d.item.title, Some(&d.item.class), &d.item.rarity, &rows, 356.0))
-                .child(
-                    div().flex().flex_row().items_center().justify_between().child(price_inline(&worth_str, &self.stash.icons, 15.0, GOLD, true)).child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(hex(verdict_color(verdict)))
-                            .child(SAYS.iter().find(|(k, _)| *k == Some(verdict)).map_or(verdict, |(_, v)| *v).to_owned()),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(px(6.0))
-                        .child(render_button_visual("Copy price", false, false, d.item.worth.is_some()).id("card-copy").on_click(cx.listener(move |this, _, _, cx| {
-                            this.stash.copy_price_note(idx);
-                            cx.notify();
-                        })))
-                        .child(render_button_visual("Search again", false, false, !d.item.unidentified).id("card-again").on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(it) = this.stash.items.get(idx) {
-                                this.stash.price_one(it.item.text.clone(), None, true, false);
-                                cx.notify();
-                            }
-                        })))
-                        .child(render_button_visual("Listed for...", false, false, true).id("card-listed").on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(it) = this.stash.items.get(idx) {
-                                let amt = it.item.worth.map_or_else(String::new, |v| format!("{v:.0}"));
-                                this.dialog = Some(ActiveDialog::Price {
-                                    title: format!("Listed: {}", it.item.title),
-                                    action: "listed".into(),
-                                    item_idx: idx,
-                                    leaves: false,
-                                    amount: amt,
-                                    currency: "exalted".into(),
-                                });
-                                this.focused_field = TextFieldFocus::DialogAmount;
-                                cx.notify();
-                            }
-                        })))
-                        .child(render_button_visual("Sold for...", false, false, true).id("card-sold").on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(it) = this.stash.items.get(idx) {
-                                let amt = it.item.worth.map_or_else(String::new, |v| format!("{v:.0}"));
-                                this.dialog = Some(ActiveDialog::Price {
-                                    title: format!("Sold: {}", it.item.title),
-                                    action: "sold".into(),
-                                    item_idx: idx,
-                                    leaves: true,
-                                    amount: amt,
-                                    currency: "exalted".into(),
-                                });
-                                this.focused_field = TextFieldFocus::DialogAmount;
-                                cx.notify();
-                            }
-                        })))
-                        .when(d.item.mark.is_some(), |el| {
-                            el.child(render_button_visual("Withdrawn", false, false, true).id("card-withdrawn").on_click(cx.listener(move |this, _, _, cx| {
-                                this.stash.mark_item(idx, "withdrawn", None, false);
-                                cx.notify();
-                            })))
-                            .child(render_button_visual("Undo mark", false, false, true).id("card-undo").on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.stash.mark_item(idx, "undo", None, false);
-                                    cx.notify();
-                                },
-                            )))
-                        })
-                        .child(render_button_visual("Salvaged", false, false, true).id("card-salvage").on_click(cx.listener(move |this, _, _, cx| {
-                            this.stash.take_off_tab(idx, "salvaged");
-                            cx.notify();
-                        })))
-                        .when(!self.stash.taken_off.is_empty(), |el| {
-                            el.child(render_button_visual("Bring back", false, false, true).id("card-back").on_click(cx.listener(|this, _, _, cx| {
-                                this.stash.bring_back();
-                                cx.notify();
-                            })))
-                        }),
-                )
-                .into_any_element()
-        });
+        let floating_card = if picture_mode { self.render_floating_card(cx) } else { None };
+        let side_card = if !picture_mode { self.render_stash_detail_card(cx) } else { None };
 
         div()
             .size_full()
@@ -768,13 +1040,212 @@ impl AppWindow {
                 div()
                     .flex_1()
                     .w_full()
+                    .relative()
                     .flex()
                     .flex_row()
                     .overflow_hidden()
                     .child(div().flex_1().h_full().overflow_hidden().child(main_view))
-                    .when_some(detail_panel, |el, panel| el.child(panel)),
+                    .when_some(side_card, |el, panel| el.child(panel))
+                    .when_some(floating_card, |el, card_el| el.child(card_el)),
             )
             .into_any_element()
+    }
+
+    fn render_stash_detail_body(&self, idx: usize, pinned: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.stash.items.get(idx)?;
+        let rows = self.stash.plate_rows_for(&d.item);
+        let worth_str =
+            d.item.worth.map_or_else(|| "No price".into(), |w| format!("{}{}", money(Some(w), &self.stash.rates, false), if unsure(&d.item) { "?" } else { "" }));
+        let verdict = d.item.verdict.as_deref().unwrap_or("");
+        let says = SAYS.iter().find(|(k, _)| *k == Some(verdict)).map_or(verdict, |(_, v)| *v);
+        let plan_text = self.stash.plans.get(&d.item.text).cloned();
+        let item_text = d.item.text.clone();
+        let item_title = d.item.title.clone();
+        let tab_of = d.tab.clone();
+
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(render_plate_with_assets(&d.item.title, Some(&d.item.class), &d.item.rarity, false, &rows, 356.0, Some(&self.plate_assets)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(price_inline(&worth_str, &self.stash.icons, 15.0, GOLD, true))
+                        .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(verdict_color(verdict))).child(says.to_owned())),
+                )
+                .when_some(plan_text, |el, plan| {
+                    el.child(div().p(px(6.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).text_size(px(11.5)).text_color(hex(TEXT)).child(plan))
+                })
+                .when(pinned, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(px(5.0))
+                            .child(render_button_visual("Copy price", false, false, d.item.worth.is_some()).id("card-copy").on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.stash.copy_price_note(idx);
+                                    cx.notify();
+                                },
+                            )))
+                            .child(render_button_visual("Search again", false, false, !d.item.unidentified).id("card-again").on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if let Some(it) = this.stash.items.get(idx) {
+                                        this.stash.price_one(it.item.text.clone(), None, true, false);
+                                        cx.notify();
+                                    }
+                                },
+                            )))
+                            .child(render_button_visual("Modifiers...", false, false, !d.item.unidentified).id("card-mods").on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    let choices = this.stash.choices_for_text(&item_text);
+                                    if choices.is_empty() {
+                                        this.stash.message = "the trade site cannot search for any modifier of this item".into();
+                                    } else {
+                                        this.dialog = Some(ActiveDialog::Mods { title: item_title.clone(), item_text: item_text.clone(), choices });
+                                    }
+                                    cx.notify();
+                                },
+                            )))
+                            .child(render_button_visual("Trade site", false, false, !d.item.unidentified).id("card-web").on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(it) = this.stash.items.get(idx).cloned() {
+                                    this.stash.open_trade_page(&it.item.text, None);
+                                    cx.notify();
+                                }
+                            })))
+                            .child(
+                                render_button_visual(
+                                    "Plan crafting",
+                                    false,
+                                    false,
+                                    !d.item.unidentified && !d.item.corrupted && matches!(d.item.rarity.as_str(), "Normal" | "Magic" | "Rare"),
+                                )
+                                .id("card-plan")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.stash.start_craft_plan(idx);
+                                    cx.notify();
+                                })),
+                            )
+                            .child(render_button_visual("Listed for...", false, false, true).id("card-listed").on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(it) = this.stash.items.get(idx) {
+                                    let amt = it.item.worth.map_or_else(String::new, |v| format!("{v:.0}"));
+                                    this.dialog = Some(ActiveDialog::Price {
+                                        title: format!("Listed: {}", it.item.title),
+                                        action: "listed".into(),
+                                        item_idx: idx,
+                                        leaves: false,
+                                        amount: amt,
+                                        currency: "exalted".into(),
+                                    });
+                                    this.focused_field = TextFieldFocus::DialogAmount;
+                                    cx.notify();
+                                }
+                            })))
+                            .child(render_button_visual("Sold for...", false, false, true).id("card-sold").on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(it) = this.stash.items.get(idx) {
+                                    let amt = it.item.worth.map_or_else(String::new, |v| format!("{v:.0}"));
+                                    this.dialog = Some(ActiveDialog::Price {
+                                        title: format!("Sold: {}", it.item.title),
+                                        action: "sold".into(),
+                                        item_idx: idx,
+                                        leaves: true,
+                                        amount: amt,
+                                        currency: "exalted".into(),
+                                    });
+                                    this.focused_field = TextFieldFocus::DialogAmount;
+                                    cx.notify();
+                                }
+                            })))
+                            .when(d.item.mark.is_some(), |el| {
+                                el.child(render_button_visual("Withdrawn", false, false, true).id("card-withdrawn").on_click(cx.listener(move |this, _, _, cx| {
+                                    this.stash.mark_item(idx, "withdrawn", None, false);
+                                    cx.notify();
+                                })))
+                                .child(render_button_visual("Undo mark", false, false, true).id("card-undo").on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.stash.mark_item(idx, "undo", None, false);
+                                        cx.notify();
+                                    },
+                                )))
+                            })
+                            .child(render_button_visual("Salvaged", false, false, true).id("card-salvage").on_click(cx.listener(move |this, _, _, cx| {
+                                this.stash.take_off_tab(idx, "salvaged");
+                                cx.notify();
+                            })))
+                            .when(self.stash.tab == ALL, |el| {
+                                el.child(render_button_visual("Show in tab", false, false, true).id("card-showtab").on_click(cx.listener(move |this, _, _, cx| {
+                                    this.stash.open_tab(&tab_of);
+                                    this.stash.listing_mode = false;
+                                    cx.notify();
+                                })))
+                            })
+                            .when(!self.stash.taken_off.is_empty(), |el| {
+                                el.child(render_button_visual("Bring back", false, false, true).id("card-back").on_click(cx.listener(|this, _, _, cx| {
+                                    this.stash.bring_back();
+                                    cx.notify();
+                                })))
+                            }),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn render_stash_detail_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let idx = self.stash.pinned.or(self.stash.hovered)?;
+        let body = self.render_stash_detail_body(idx, self.stash.pinned.is_some(), cx)?;
+        Some(
+            div()
+                .id("stash-side-card")
+                .w(px(384.0))
+                .h_full()
+                .overflow_y_scroll()
+                .bg(hex(PANEL))
+                .border_l_1()
+                .border_color(hex(EDGE))
+                .p(px(10.0))
+                .child(body)
+                .into_any_element(),
+        )
+    }
+
+    /// Floating non-overlapping Card positioned via `card::spot` over the Stash picture (`poe2/app/card.py`).
+    fn render_floating_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.context_menu.is_some() {
+            return None;
+        }
+        let pinned = self.stash.pinned.is_some();
+        let idx = self.stash.pinned.or(self.stash.hovered)?;
+        let d = self.stash.items.get(idx)?;
+        let grid = self.stash.tab_grid?;
+        let (x0, y0, x1, y1) = stash_paint::box_of(d.item.cell, grid, self.stash.tab_scale, self.stash.tab_at);
+        let anchor = Rect::new(x0, y0, (x1 - x0).max(20), (y1 - y0).max(20));
+        let room = Rect::new(8, 8, 1020, 620);
+        let put = card::spot(anchor, 384, if pinned { 430 } else { 300 }, room);
+        let body = self.render_stash_detail_body(idx, pinned, cx)?;
+        Some(
+            div()
+                .id("stash-float-card")
+                .absolute()
+                .left(px(put.x as f32))
+                .top(px(put.y as f32))
+                .w(px(put.w as f32))
+                .max_h(px(put.h as f32))
+                .overflow_y_scroll()
+                .bg(hex_alpha(PANEL, 245))
+                .border_1()
+                .border_color(hex(GOLD))
+                .rounded(px(6.0))
+                .p(px(10.0))
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     fn render_stash_list(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -797,8 +1268,8 @@ impl AppWindow {
             );
         }
 
-        let mut rows = div().flex().flex_col().w_full();
-        for (row_num, idx) in self.stash.shown_indices().into_iter().take(200).enumerate() {
+        let mut rows = div().id("stash-list-scroll").flex_1().w_full().overflow_y_scroll().flex().flex_col();
+        for (row_num, idx) in self.stash.shown_indices().into_iter().take(400).enumerate() {
             let d = &self.stash.items[idx];
             let selected = self.stash.pinned == Some(idx);
             let bg = if selected {
@@ -831,26 +1302,209 @@ impl AppWindow {
                     .child(div().w(px(110.0)).text_size(px(12.0)).text_color(hex(MUTED)).child(d.tab.clone()))
                     .child(div().w(px(130.0)).text_size(px(12.0)).text_color(hex(MUTED)).child(d.item.class.clone()))
                     .child(div().w(px(170.0)).text_size(px(12.0)).text_color(hex(verdict_color(verdict))).child(says.to_owned()))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            this.stash.pinned = Some(idx);
+                            this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: Some(idx) });
+                            cx.notify();
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.context_menu = None;
                         this.stash.pinned = Some(idx);
                         cx.notify();
                     })),
             );
         }
 
-        div().size_full().flex().flex_col().child(header).child(div().flex_1().overflow_hidden().child(rows)).into_any_element()
+        div().size_full().flex().flex_col().child(header).child(rows).into_any_element()
     }
 
-    fn render_stash_picture(&self, _cx: &mut Context<Self>) -> AnyElement {
+    fn stash_hit(&self, pos: gpui::Point<gpui::Pixels>) -> Option<usize> {
+        let grid = self.stash.tab_grid?;
+        let side_offset = if self.narrow { NARROW } else { WIDE };
+        let top_offset = 152.0; // approximate top chrome height
+        let lx = (f32::from(pos.x) - side_offset - 12.0).round() as i32;
+        let ly = (f32::from(pos.y) - top_offset).round() as i32;
+        let raw_items: Vec<_> = self.stash.items.iter().map(|d| d.item.clone()).collect();
+        stash_paint::item_at(&raw_items, grid, self.stash.tab_scale, self.stash.tab_at, lx, ly).filter(|&i| self.stash.item_matches(&self.stash.items[i]))
+    }
+
+    fn render_stash_picture(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(pic) = self.stash.tab_render.clone() {
-            div().size_full().p(px(12.0)).flex().items_center().justify_center().child(img(pic).max_w_full().max_h_full()).into_any_element()
+            div()
+                .id("stash-picture-canvas")
+                .size_full()
+                .p(px(12.0))
+                .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                    let hit = this.stash_hit(ev.position);
+                    if this.stash.hovered != hit {
+                        this.stash.hovered = hit;
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        this.context_menu = None;
+                        this.stash.pinned = this.stash_hit(ev.position);
+                        this.stash.rebuild_tab_picture();
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        let hit = this.stash_hit(ev.position);
+                        if hit.is_some() {
+                            this.stash.pinned = hit;
+                        }
+                        this.context_menu = Some(StashContextMenu { x: f32::from(ev.position.x), y: f32::from(ev.position.y), item_idx: hit });
+                        cx.notify();
+                    }),
+                )
+                .child(img(pic).w(px(900.0)).h(px(900.0)).max_w_full().max_h_full())
+                .into_any_element()
         } else {
             div().size_full().flex().items_center().justify_center().text_color(hex(MUTED)).child("No stash tab picture yet.").into_any_element()
         }
     }
 
+    fn render_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.context_menu.as_ref()?;
+        let mut col = div()
+            .absolute()
+            .left(px(menu.x.min(980.0)))
+            .top(px(menu.y.min(460.0)))
+            .w(px(230.0))
+            .bg(hex(PANEL))
+            .border_1()
+            .border_color(hex(GOLD))
+            .rounded(px(5.0))
+            .p(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(3.0));
+
+        let item_btn = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .w_full()
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(3.0))
+                .bg(hex(PANEL))
+                .hover(|s| s.bg(hex(FIELD)))
+                .cursor_pointer()
+                .text_size(px(12.0))
+                .text_color(hex(TEXT))
+                .child(label)
+        };
+
+        if let Some(idx) = menu.item_idx
+            && let Some(d) = self.stash.items.get(idx)
+        {
+            let text_c = d.item.text.clone();
+            let title_c = d.item.title.clone();
+            col = col
+                .child(div().px(px(6.0)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(rarity_color(&d.item.rarity))).child(d.item.title.clone()))
+                .child(section_head("Price"))
+                .child(item_btn("cm-again", "Search again").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.price_one(text_c.clone(), None, true, false);
+                    cx.notify();
+                })))
+                .child(item_btn("cm-mods", "Compare by modifiers...").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    if let Some(it) = this.stash.items.get(idx).cloned() {
+                        let choices = this.stash.choices_for_text(&it.item.text);
+                        if !choices.is_empty() {
+                            this.dialog = Some(ActiveDialog::Mods { title: title_c.clone(), item_text: it.item.text, choices });
+                        }
+                    }
+                    cx.notify();
+                })))
+                .child(item_btn("cm-web", "Open on trade site").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    if let Some(it) = this.stash.items.get(idx).cloned() {
+                        this.stash.open_trade_page(&it.item.text, None);
+                    }
+                    cx.notify();
+                })))
+                .child(item_btn("cm-copy", "Copy price note").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.copy_price_note(idx);
+                    cx.notify();
+                })))
+                .child(item_btn("cm-plan", "Plan crafting").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.start_craft_plan(idx);
+                    cx.notify();
+                })))
+                .child(section_head("Take off the tab"))
+                .child(item_btn("cm-salv", "Salvaged").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.take_off_tab(idx, "salvaged");
+                    cx.notify();
+                })))
+                .child(item_btn("cm-dis", "Disenchanted").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.take_off_tab(idx, "disenchanted");
+                    cx.notify();
+                })))
+                .child(item_btn("cm-rem", "Moved or used").on_click(cx.listener(move |this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.take_off_tab(idx, "removed");
+                    cx.notify();
+                })));
+        } else {
+            let opts = stash_jobs::options(&options_path(&self.stash.data_dir));
+            col = col
+                .child(section_head("This tab"))
+                .child(item_btn("cm-price", "Price this tab").on_click(cx.listener(|this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.start_price_tab();
+                    cx.notify();
+                })))
+                .child(item_btn("cm-coll", "Collect it again").on_click(cx.listener(|this, _, _, cx| {
+                    this.context_menu = None;
+                    this.stash.toggle_collect();
+                    cx.notify();
+                })))
+                .child(section_head("Pricing options"))
+                .child(item_btn("cm-opt-craft", if opts.craft { "[x] Check crafting first" } else { "[ ] Check crafting first" }).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.context_menu = None;
+                        let mut m = Map::new();
+                        m.insert("craft".into(), json!(!opts.craft));
+                        let _ = stash_jobs::remember(&options_path(&this.stash.data_dir), &m);
+                        cx.notify();
+                    },
+                )))
+                .child(item_btn("cm-opt-hist", if opts.reuse_history { "[x] Use learned prices" } else { "[ ] Use learned prices" }).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.context_menu = None;
+                        let mut m = Map::new();
+                        m.insert("reuse_history".into(), json!(!opts.reuse_history));
+                        let _ = stash_jobs::remember(&options_path(&this.stash.data_dir), &m);
+                        cx.notify();
+                    },
+                )));
+        }
+
+        if !self.stash.taken_off.is_empty() {
+            col = col.child(item_btn("cm-back", "Bring back last taken off").on_click(cx.listener(|this, _, _, cx| {
+                this.context_menu = None;
+                this.stash.bring_back();
+                cx.notify();
+            })));
+        }
+        Some(col.into_any_element())
+    }
+
     fn render_todo(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = div().flex().flex_col().gap(px(8.0)).p(px(14.0));
+        let mut list = div().id("todo-scroll").size_full().overflow_y_scroll().flex().flex_col().gap(px(8.0)).p(px(14.0));
         if self.todo.lines.is_empty() {
             list = list.child(div().text_size(px(13.0)).text_color(hex(MUTED)).child("Nothing needs your attention right now."));
         } else {
@@ -916,11 +1570,24 @@ impl AppWindow {
                 );
             }
         }
-        div().size_full().flex().flex_col().child(list).into_any_element()
+        list.into_any_element()
+    }
+
+    fn exp_local_pos(&self, pos: gpui::Point<gpui::Pixels>) -> (f64, f64) {
+        let side_w = if self.narrow { NARROW } else { WIDE };
+        let top_h = 84.0;
+        ((f32::from(pos.x) - side_w - 8.0).max(0.0) as f64, (f32::from(pos.y) - top_h).max(0.0) as f64)
     }
 
     fn render_expedition(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_marks = self.expedition.marks.is_some();
+        let next_pct = |v: u8| match v {
+            0 => 25,
+            1..=25 => 50,
+            26..=50 => 75,
+            51..=75 => 100,
+            _ => 0,
+        };
         let bar = div()
             .w_full()
             .px(px(10.0))
@@ -986,12 +1653,129 @@ impl AppWindow {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(format!("Explosives: {}", self.expedition.count))),
+                    .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(format!("Explosives: {}", self.expedition.count)))
+                    .child(render_button_visual("-", false, false, self.expedition.count > 1).id("exp-cdec").on_click(cx.listener(|this, _, _, cx| {
+                        this.expedition.count = this.expedition.count.saturating_sub(1).max(1);
+                        cx.notify();
+                    })))
+                    .child(render_button_visual("+", false, false, self.expedition.count < 40).id("exp-cinc").on_click(cx.listener(|this, _, _, cx| {
+                        this.expedition.count = (this.expedition.count + 1).min(40);
+                        cx.notify();
+                    })))
+                    .child(
+                        render_button_visual(&format!("Lines {}%", self.expedition.shown.lines), false, self.expedition.shown.lines > 0, true)
+                            .id("exp-sl-lines")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let next = next_pct(this.expedition.shown.lines);
+                                this.expedition.fade("lines", next);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        render_button_visual(&format!("Numbers {}%", self.expedition.shown.numbers), false, self.expedition.shown.numbers > 0, true)
+                            .id("exp-sl-num")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let next = next_pct(this.expedition.shown.numbers);
+                                this.expedition.fade("numbers", next);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        render_button_visual(&format!("Frames {}%", self.expedition.shown.frames), false, self.expedition.shown.frames > 0, true)
+                            .id("exp-sl-fr")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let next = next_pct(this.expedition.shown.frames);
+                                this.expedition.fade("frames", next);
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(self.expedition.bar.render());
 
         let body: AnyElement = if let Some(pic) = self.expedition.rendered.clone() {
-            div().flex_1().w_full().p(px(8.0)).flex().items_center().justify_center().child(img(pic).max_w_full().max_h_full()).into_any_element()
+            div()
+                .id("exp-map-canvas")
+                .flex_1()
+                .w_full()
+                .p(px(8.0))
+                .cursor_crosshair()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                        let (lx, ly) = this.exp_local_pos(ev.position);
+                        let (mx, my) = this.expedition.on_map(lx, ly);
+                        this.exp_drag = Some(ExpDrag { button: MouseButton::Left, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: ev.modifiers.shift });
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                        let (lx, ly) = this.exp_local_pos(ev.position);
+                        let (mx, my) = this.expedition.on_map(lx, ly);
+                        this.exp_drag = Some(ExpDrag { button: MouseButton::Right, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: false });
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                        let (lx, ly) = this.exp_local_pos(ev.position);
+                        let (mx, my) = this.expedition.on_map(lx, ly);
+                        this.exp_drag = Some(ExpDrag { button: MouseButton::Middle, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: false });
+                    }),
+                )
+                .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                    if let Some(drag) = this.exp_drag
+                        && drag.button == MouseButton::Middle
+                    {
+                        let (lx, ly) = this.exp_local_pos(ev.position);
+                        let now = this.expedition.on_map(lx, ly);
+                        this.expedition.move_view(drag.map_x - now.0, drag.map_y - now.1);
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                        if let Some(drag) = this.exp_drag.take() {
+                            let (lx, ly) = this.exp_local_pos(ev.position);
+                            let far = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
+                            let r = if far { this.expedition.pulled((drag.map_x, drag.map_y), lx, ly) } else { 0.0 };
+                            this.expedition.mark(drag.map_x, drag.map_y, r, true, drag.shift);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Right,
+                    cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                        if let Some(drag) = this.exp_drag.take() {
+                            let (lx, ly) = this.exp_local_pos(ev.position);
+                            let far = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
+                            let r = if far { this.expedition.pulled((drag.map_x, drag.map_y), lx, ly) } else { 0.0 };
+                            this.expedition.mark(drag.map_x, drag.map_y, r, false, false);
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Middle,
+                    cx.listener(|this, _, _, _| {
+                        this.exp_drag = None;
+                    }),
+                )
+                .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                    let (lx, ly) = this.exp_local_pos(ev.position);
+                    let dy = match ev.delta {
+                        ScrollDelta::Lines(pt) => pt.y,
+                        ScrollDelta::Pixels(pt) => f32::from(pt.y),
+                    };
+                    if dy.abs() > 0.0 {
+                        this.expedition.zoom(lx, ly, dy > 0.0);
+                        cx.notify();
+                    }
+                }))
+                .child(img(pic).max_w_full().max_h_full())
+                .into_any_element()
         } else {
             div()
                 .flex_1()
@@ -1069,12 +1853,17 @@ impl AppWindow {
             .items_center()
             .gap(px(8.0))
             .when(!logged_in, |el| {
-                el.child(render_button_visual("Log in", true, false, true).id("sales-login").on_click(|_, _, _| {
-                    overlay::open_url("https://www.pathofexile.com/login");
-                }))
+                el.child(render_button_visual("Log in", true, false, true).id("sales-login").on_click(cx.listener(|this, _, _, cx| {
+                    this.start_sales_login();
+                    cx.notify();
+                })))
             })
             .when(logged_in, |el| {
-                el.child(render_button_visual("Log out", false, false, true).id("sales-logout").on_click(cx.listener(|this, _, _, cx| {
+                el.child(render_button_visual("Read sales now", true, false, !self.sales.session.busy).id("sales-read").on_click(cx.listener(|this, _, _, cx| {
+                    this.start_sales_fetch();
+                    cx.notify();
+                })))
+                .child(render_button_visual("Log out", false, false, true).id("sales-logout").on_click(cx.listener(|this, _, _, cx| {
                     let dir = this.home.join("data").join("site_session");
                     this.sales.session.logout(&dir);
                     cx.notify();
@@ -1110,7 +1899,9 @@ impl AppWindow {
             .child(bar)
             .child(
                 div()
+                    .id("sales-scroll")
                     .flex_1()
+                    .overflow_y_scroll()
                     .p(px(14.0))
                     .flex()
                     .flex_col()
@@ -1182,7 +1973,7 @@ impl AppWindow {
                     }))),
             );
 
-        let mut rarities = div().flex().flex_row().gap(px(6.0)).items_center().child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("Rarity:"));
+        let mut rarities = div().flex().flex_row().flex_wrap().gap(px(6.0)).items_center().child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("Rarity:"));
         for r in RARITIES {
             let active = self.waystones.current.rarity.iter().any(|x| x == r);
             rarities = rarities.child(render_button_visual(r, false, active, true).id(gpui::SharedString::from(format!("ws-rar-{r}"))).on_click(cx.listener(
@@ -1193,33 +1984,58 @@ impl AppWindow {
             )));
         }
 
-        let mut totals_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
+        let num_field = |id: &'static str, cur_val: u32, focus_kind: TextFieldFocus, active: bool, buf: &str, cx: &mut Context<Self>| {
+            let shown = if active { buf.to_owned() } else { cur_val.to_string() };
+            div()
+                .id(id)
+                .w(px(52.0))
+                .cursor_text()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.focused_field = focus_kind.clone();
+                    this.num_edit_buf = if cur_val == 0 { String::new() } else { cur_val.to_string() };
+                    cx.notify();
+                }))
+                .child(text_box(&shown, active, "0"))
+        };
+
+        let mut totals_row = div().flex().flex_row().flex_wrap().gap(px(8.0));
         for t in TOTALS {
             let cur = self.waystones.current.totals.get(t.key).copied().unwrap_or(0);
             let key = t.key;
+            let active = self.focused_field == TextFieldFocus::WaystoneTotal(key);
+            let shown = if active {
+                self.num_edit_buf.clone()
+            } else if cur > 0 {
+                cur.to_string()
+            } else {
+                String::new()
+            };
             totals_row = totals_row.child(
-                render_button_visual(&format!("{}: {}+", t.name, cur), false, cur > 0, true).id(gpui::SharedString::from(format!("ws-tot-{key}"))).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        let next = match cur {
-                            0 => 50,
-                            50 => 80,
-                            80 => 100,
-                            _ => 0,
-                        };
-                        this.waystones.set_total(key, next);
-                        cx.notify();
-                    },
-                )),
+                div().flex().flex_row().items_center().gap(px(4.0)).child(div().text_size(px(11.5)).text_color(hex(MUTED)).child(t.name)).child(
+                    div()
+                        .id(gpui::SharedString::from(format!("ws-tot-{key}")))
+                        .w(px(54.0))
+                        .cursor_text()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.focused_field = TextFieldFocus::WaystoneTotal(key);
+                            this.num_edit_buf = if cur == 0 { String::new() } else { cur.to_string() };
+                            cx.notify();
+                        }))
+                        .child(text_box(&shown, active, "0")),
+                ),
             );
         }
 
         let mut mods_list = div().flex().flex_col().gap(px(4.0));
-        for idx in self.waystones.filtered_mods().into_iter().take(40) {
+        for idx in self.waystones.filtered_mods().into_iter().take(60) {
             let m = &self.waystones.known.mods[idx];
             let id = m.id.clone();
             let id_a = id.clone();
-            let is_want = self.waystones.current.want.iter().any(|(x, _)| x == &id);
-            let is_avoid = self.waystones.current.avoid.iter().any(|(x, _)| x == &id);
+            let id_r = id.clone();
+            let want_roll = self.waystones.current.want.iter().find(|(x, _)| x == &id).map(|(_, r)| *r);
+            let avoid_roll = self.waystones.current.avoid.iter().find(|(x, _)| x == &id).map(|(_, r)| *r);
+            let active_roll = want_roll.or(avoid_roll);
+            let roll_focused = self.focused_field == TextFieldFocus::WaystoneModRoll(id.clone());
             let line = m.lines.first().cloned().unwrap_or_else(|| m.name.clone());
             mods_list = mods_list.child(
                 div()
@@ -1232,24 +2048,47 @@ impl AppWindow {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.0)).text_color(hex(TEXT)).child(line))
+                    .gap(px(8.0))
+                    .child(div().flex_1().text_size(px(12.0)).text_color(hex(TEXT)).child(line))
                     .child(
                         div()
                             .flex()
                             .flex_row()
+                            .items_center()
                             .gap(px(4.0))
-                            .child(render_button_visual("Want", false, is_want, true).id(gpui::SharedString::from(format!("ws-w-{idx}"))).on_click(cx.listener(
-                                move |this, _, _, cx| {
+                            .when_some(active_roll.filter(|_| m.range.is_some()), |el, cur_r| {
+                                let shown = if roll_focused {
+                                    self.num_edit_buf.clone()
+                                } else if cur_r > 0 {
+                                    cur_r.to_string()
+                                } else {
+                                    String::new()
+                                };
+                                el.child(
+                                    div()
+                                        .id(gpui::SharedString::from(format!("ws-mr-{idx}")))
+                                        .w(px(54.0))
+                                        .cursor_text()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.focused_field = TextFieldFocus::WaystoneModRoll(id_r.clone());
+                                            this.num_edit_buf = if cur_r == 0 { String::new() } else { cur_r.to_string() };
+                                            cx.notify();
+                                        }))
+                                        .child(text_box(&shown, roll_focused, "min")),
+                                )
+                            })
+                            .child(render_button_visual("Want", false, want_roll.is_some(), true).id(gpui::SharedString::from(format!("ws-w-{idx}"))).on_click(
+                                cx.listener(move |this, _, _, cx| {
                                     this.waystones.toggle_want(&id, 0);
                                     cx.notify();
-                                },
-                            )))
-                            .child(render_button_visual("Avoid", false, is_avoid, true).id(gpui::SharedString::from(format!("ws-a-{idx}"))).on_click(cx.listener(
-                                move |this, _, _, cx| {
+                                }),
+                            ))
+                            .child(render_button_visual("Avoid", false, avoid_roll.is_some(), true).id(gpui::SharedString::from(format!("ws-a-{idx}"))).on_click(
+                                cx.listener(move |this, _, _, cx| {
                                     this.waystones.toggle_avoid(&id_a, 0);
                                     cx.notify();
-                                },
-                            ))),
+                                }),
+                            )),
                     ),
             );
         }
@@ -1261,7 +2100,9 @@ impl AppWindow {
             .child(top)
             .child(
                 div()
+                    .id("waystones-scroll")
                     .flex_1()
+                    .overflow_y_scroll()
                     .p(px(12.0))
                     .flex()
                     .flex_col()
@@ -1274,17 +2115,42 @@ impl AppWindow {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(hex(MUTED))
-                                    .child(format!("Tier: {}-{}", self.waystones.current.tier_low, self.waystones.current.tier_high)),
-                            )
-                            .child(render_button_visual("T+", false, false, true).id("ws-t-inc").on_click(cx.listener(|this, _, _, cx| {
-                                this.waystones.current.tier_low = if this.waystones.current.tier_low >= 16 { 1 } else { this.waystones.current.tier_low + 1 };
-                                this.waystones.on_changed();
-                                cx.notify();
-                            })))
+                            .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("Tier:"))
+                            .child(num_field(
+                                "ws-tl",
+                                self.waystones.current.tier_low,
+                                TextFieldFocus::WaystoneTierLow,
+                                self.focused_field == TextFieldFocus::WaystoneTierLow,
+                                &self.num_edit_buf,
+                                cx,
+                            ))
+                            .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("-"))
+                            .child(num_field(
+                                "ws-th",
+                                self.waystones.current.tier_high,
+                                TextFieldFocus::WaystoneTierHigh,
+                                self.focused_field == TextFieldFocus::WaystoneTierHigh,
+                                &self.num_edit_buf,
+                                cx,
+                            ))
+                            .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("Revives:"))
+                            .child(num_field(
+                                "ws-rl",
+                                self.waystones.current.revives_low,
+                                TextFieldFocus::WaystoneRevLow,
+                                self.focused_field == TextFieldFocus::WaystoneRevLow,
+                                &self.num_edit_buf,
+                                cx,
+                            ))
+                            .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child("-"))
+                            .child(num_field(
+                                "ws-rh",
+                                self.waystones.current.revives_high,
+                                TextFieldFocus::WaystoneRevHigh,
+                                self.focused_field == TextFieldFocus::WaystoneRevHigh,
+                                &self.num_edit_buf,
+                                cx,
+                            ))
                             .child(
                                 render_button_visual(
                                     match self.waystones.current.corrupted {
@@ -1370,14 +2236,31 @@ impl AppWindow {
                     .child(totals_row)
                     .child(
                         div()
-                            .id("ws-mod-filter")
-                            .w(px(280.0))
-                            .cursor_text()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.focused_field = TextFieldFocus::WaystoneFilter;
-                                cx.notify();
-                            }))
-                            .child(text_box(&self.waystones.filter_text, self.focused_field == TextFieldFocus::WaystoneFilter, "Filter waystone modifiers...")),
+                            .flex()
+                            .flex_row()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .id("ws-mod-filter")
+                                    .w(px(260.0))
+                                    .cursor_text()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.focused_field = TextFieldFocus::WaystoneFilter;
+                                        cx.notify();
+                                    }))
+                                    .child(text_box(&self.waystones.filter_text, self.focused_field == TextFieldFocus::WaystoneFilter, "Filter waystone modifiers...")),
+                            )
+                            .child(
+                                div()
+                                    .id("ws-also")
+                                    .w(px(260.0))
+                                    .cursor_text()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.focused_field = TextFieldFocus::WaystoneAlso;
+                                        cx.notify();
+                                    }))
+                                    .child(text_box(&self.waystones.current.also, self.focused_field == TextFieldFocus::WaystoneAlso, "Extra custom search words...")),
+                            ),
                     )
                     .child(mods_list),
             )
@@ -1420,7 +2303,9 @@ impl AppWindow {
         let mcp_copy = mcp_cmd.clone();
 
         div()
+            .id("settings-scroll")
             .size_full()
+            .overflow_y_scroll()
             .p(px(16.0))
             .flex()
             .flex_col()
@@ -1482,6 +2367,12 @@ impl AppWindow {
                         this.settings_form.undo();
                         cx.notify();
                     })))
+                    .child(render_button_visual("Import character now", false, false, self.import_rx.is_none()).id("set-impchar").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.start_character_import();
+                            cx.notify();
+                        },
+                    )))
                     .child(format_settings_status(&self.settings_form.said, self.settings_form.error)),
             )
             .child(section_head("Claude Code MCP"))
@@ -1569,7 +2460,7 @@ impl AppWindow {
                             } else if kind_s == "account" {
                                 let cfg_path = this.home.join("config.json");
                                 let mut cfg = poe2::config::read(&cfg_path).unwrap_or_default();
-                                cfg.insert("account".into(), serde_json::json!(v));
+                                cfg.insert("account".into(), json!(v));
                                 let _ = poe2::config::write(&cfg_path, &cfg);
                                 this.stash.start_import_public(v);
                             }
@@ -1584,7 +2475,62 @@ impl AppWindow {
                     this.dialog = None;
                     cx.notify();
                 }));
-                Some(render_dialog_backdrop(title, div().text_size(px(12.5)).text_color(hex(TEXT)).child(body.clone()).into_any_element(), footer.into_any_element()))
+                Some(render_dialog_backdrop(
+                    title,
+                    div().id("dlg-text-scroll").max_h(px(360.0)).overflow_y_scroll().text_size(px(12.5)).text_color(hex(TEXT)).child(body.clone()).into_any_element(),
+                    footer.into_any_element(),
+                ))
+            }
+            ActiveDialog::Mods { title, item_text, choices } => {
+                let mut rows = div().flex().flex_col().gap(px(4.0));
+                for (i, (mod_text, min_val, ticked)) in choices.iter().enumerate() {
+                    let suffix = min_val.map_or_else(String::new, |v| format!(" (>= {v:.0})"));
+                    rows = rows.child(
+                        div()
+                            .id(gpui::SharedString::from(format!("dlg-mod-{i}")))
+                            .px(px(8.0))
+                            .py(px(4.0))
+                            .rounded(px(3.0))
+                            .bg(hex(if *ticked { FIELD } else { BACK }))
+                            .border_1()
+                            .border_color(hex(if *ticked { GOLD } else { EDGE }))
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .text_color(hex(if *ticked { TEXT } else { MUTED }))
+                            .child(format!("{} {mod_text}{suffix}", if *ticked { "[x]" } else { "[ ]" }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(ActiveDialog::Mods { choices, .. }) = this.dialog.as_mut()
+                                    && let Some(row) = choices.get_mut(i)
+                                {
+                                    row.2 = !row.2;
+                                }
+                                cx.notify();
+                            })),
+                    );
+                }
+                let item_search = item_text.clone();
+                let item_open = item_text.clone();
+                let chosen: Vec<(String, Option<f64>)> = choices.iter().filter(|(_, _, t)| *t).map(|(m, v, _)| (m.clone(), *v)).collect();
+                let chosen_open = chosen.clone();
+                let footer = div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(render_button_visual("Cancel", false, false, true).id("dlg-mcancel").on_click(cx.listener(|this, _, _, cx| {
+                        this.dialog = None;
+                        cx.notify();
+                    })))
+                    .child(render_button_visual("Open on trade site", false, false, true).id("dlg-mweb").on_click(cx.listener(move |this, _, _, cx| {
+                        this.stash.open_trade_page(&item_open, Some(&chosen_open));
+                        this.dialog = None;
+                        cx.notify();
+                    })))
+                    .child(render_button_visual("Search", true, false, !chosen.is_empty()).id("dlg-mgo").on_click(cx.listener(move |this, _, _, cx| {
+                        this.stash.price_one(item_search.clone(), Some(chosen.clone()), true, false);
+                        this.dialog = None;
+                        cx.notify();
+                    })));
+                Some(render_dialog_backdrop(title, rows.into_any_element(), footer.into_any_element()))
             }
         }
     }
@@ -1606,6 +2552,7 @@ impl Render for AppWindow {
         div()
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_key))
+            .on_key_up(cx.listener(Self::handle_key_up))
             .size_full()
             .bg(hex(BACK))
             .text_color(hex(TEXT))
@@ -1637,6 +2584,7 @@ impl Render for AppWindow {
                             .child(status_text),
                     ),
             )
+            .when_some(self.render_context_menu(cx), |el, m| el.child(m))
             .when_some(self.render_dialog(cx), |el, dlg| el.child(dlg))
             .when(self.stash.legend_open && self.page == "stash", |el| {
                 el.child(

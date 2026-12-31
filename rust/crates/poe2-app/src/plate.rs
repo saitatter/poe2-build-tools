@@ -1,9 +1,10 @@
 //! Game-accurate item plate logic and GPUI renderer matching `poe2/app/plate.py`.
-use crate::look::{GOLD, MUTED, TEXT, hex, hex_alpha};
-use gpui::{AnyElement, FontWeight, Rgba, div, prelude::*, px};
+use crate::look::{GOLD, MUTED, TEXT, hex, hex_alpha, load_render_image};
+use gpui::{AnyElement, FontWeight, RenderImage, Rgba, div, img, prelude::*, px};
 use regex::Regex;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 pub const BLUE: u32 = 0x8888ff;
 pub const RANGE: u32 = 0x999999;
@@ -183,6 +184,54 @@ pub fn pob_asset(pob_dir: &Path, name: &str) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
+/// Cached Path of Building item-frame PNG textures (`itemsheader*.png`, `itemsseparator*.png`, `hovermodbgabyss.png`).
+#[derive(Default, Clone)]
+pub struct PlateAssets {
+    pub images: HashMap<String, Arc<RenderImage>>,
+}
+
+impl PlateAssets {
+    pub fn load(pob_dir: &Path) -> Self {
+        let mut images = HashMap::new();
+        for rarity in ["unique", "rare", "magic", "normal", "currency", "gem"] {
+            for prefix in ["itemsheader", "runicitemsheader"] {
+                for part in ["left", "middle", "right"] {
+                    let name = format!("{prefix}{rarity}{part}");
+                    if let Some(p) = pob_asset(pob_dir, &name)
+                        && let Some(ri) = load_render_image(&p)
+                    {
+                        images.insert(name, ri);
+                    }
+                }
+            }
+            let sep = format!("itemsseparator{rarity}");
+            if let Some(p) = pob_asset(pob_dir, &sep)
+                && let Some(ri) = load_render_image(&p)
+            {
+                images.insert(sep, ri);
+            }
+        }
+        for extra in ["hovermodbgabyss", "veileditemsymbol", "vaalitemicon"] {
+            if let Some(p) = pob_asset(pob_dir, extra)
+                && let Some(ri) = load_render_image(&p)
+            {
+                images.insert(extra.to_owned(), ri);
+            }
+        }
+        PlateAssets { images }
+    }
+
+    pub fn header_for(&self, rarity: &str, runic: bool) -> Option<[Arc<RenderImage>; 3]> {
+        let names = header_assets(rarity, runic, |n| self.images.contains_key(n))?;
+        Some([self.images.get(&names[0])?.clone(), self.images.get(&names[1])?.clone(), self.images.get(&names[2])?.clone()])
+    }
+
+    pub fn separator_for(&self, rarity: &str) -> Option<Arc<RenderImage>> {
+        let key = format!("itemsseparator{}", rarity.to_ascii_lowercase());
+        self.images.get(&key).or_else(|| self.images.get("itemsseparatornormal")).cloned()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PlateRow {
     pub kind: String,
@@ -246,29 +295,54 @@ pub fn rows_from_affixes(rows: &poe2::affixes::Rows) -> Vec<PlateRow> {
     out
 }
 
-/// Render a game-styled item plate as a GPUI element.
+/// Render a game-styled item plate as a GPUI element, using Path of Building textures when present
+/// and falling back cleanly to a procedural frame otherwise.
 pub fn render_plate(title: &str, base_line: Option<&str>, rarity: &str, rows: &[PlateRow], width_px: f32) -> AnyElement {
+    render_plate_with_assets(title, base_line, rarity, false, rows, width_px, None)
+}
+
+pub fn render_plate_with_assets(
+    title: &str,
+    base_line: Option<&str>,
+    rarity: &str,
+    runic: bool,
+    rows: &[PlateRow],
+    width_px: f32,
+    assets: Option<&PlateAssets>,
+) -> AnyElement {
     let rc = rarity_color(rarity);
     let border_col: Rgba = hex_alpha(rc, 180);
     let header_bg: Rgba = hex_alpha(rc, 36);
+    let header_tex = assets.and_then(|a| a.header_for(rarity, runic));
+    let sep_tex = assets.and_then(|a| a.separator_for(rarity));
+    let abyss_tex = assets.and_then(|a| a.images.get("hovermodbgabyss").cloned());
 
-    let mut header = div()
-        .w_full()
-        .px(px(10.0))
-        .py(px(6.0))
-        .bg(header_bg)
-        .border_b_1()
-        .border_color(border_col)
-        .flex()
-        .flex_col()
-        .items_center()
-        .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(rc)).child(whole(title)));
+    let mut title_stack =
+        div().flex().flex_col().items_center().flex_1().child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(rc)).child(whole(title)));
     if let Some(base) = base_line
         && !base.is_empty()
         && base != title
     {
-        header = header.child(div().text_size(px(12.5)).text_color(hex(rc)).child(whole(base)));
+        title_stack = title_stack.child(div().text_size(px(12.5)).text_color(hex(rc)).child(whole(base)));
     }
+
+    let header = if let Some([left_ic, _mid_ic, right_ic]) = header_tex {
+        div()
+            .w_full()
+            .h(px(44.0))
+            .bg(header_bg)
+            .border_b_1()
+            .border_color(border_col)
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(img(left_ic).h(px(44.0)))
+            .child(title_stack)
+            .child(img(right_ic).h(px(44.0)))
+    } else {
+        div().w_full().px(px(10.0)).py(px(6.0)).bg(header_bg).border_b_1().border_color(border_col).flex().flex_col().items_center().child(title_stack)
+    };
 
     let mut body = div().w_full().px(px(10.0)).py(px(7.0)).flex().flex_col().gap(px(3.0));
     let mut prev_group = "";
@@ -283,13 +357,23 @@ pub fn render_plate(title: &str, base_line: Option<&str>, rarity: &str, rows: &[
             _ => "mod",
         };
         if !prev_group.is_empty() && prev_group != group {
-            body = body.child(div().w_full().h(px(1.0)).my(px(3.0)).bg(hex_alpha(rc, 85)));
+            if let Some(st) = sep_tex.clone() {
+                body = body.child(div().w_full().py(px(2.0)).flex().justify_center().child(img(st).w_full().h(px(6.0))));
+            } else {
+                body = body.child(div().w_full().h(px(1.0)).my(px(3.0)).bg(hex_alpha(rc, 85)));
+            }
         }
         prev_group = group;
 
         let line_color = row.color();
         let line_spans = spans(&row.text, line_color);
         let mut line = div().w_full().flex().flex_row().justify_between().items_center().gap(px(8.0));
+        if row.kind == "desecrated" {
+            line = line.px(px(4.0)).py(px(1.0)).rounded(px(2.0)).bg(hex_alpha(DESECRATED, 26));
+            if let Some(at) = abyss_tex.clone() {
+                line = line.child(img(at).w(px(14.0)).h(px(14.0)));
+            }
+        }
 
         let mut left = div().flex().flex_row().flex_wrap().items_center().flex_1();
         for sp in line_spans {

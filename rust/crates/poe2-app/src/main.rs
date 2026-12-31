@@ -3,6 +3,7 @@
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use poe2::{config, stash_jobs};
 use poe2_app::{look, overlay, window::AppWindow};
+use serde_json::{Map, json};
 use std::io::Write;
 use std::sync::mpsc;
 
@@ -44,7 +45,8 @@ fn main() {
         let _ = ipc_tx.send(msg);
     });
 
-    let opts = stash_jobs::options(&look::options_path(&settings.home.join("data")));
+    let opts_file = look::options_path(&settings.home.join("data"));
+    let opts = stash_jobs::options(&opts_file);
     let bounds = opts
         .extra
         .get("window")
@@ -62,6 +64,26 @@ fn main() {
         };
         let page = initial_page.clone();
         let settings_c = settings.clone();
-        cx.open_window(win_opts, move |_, cx| cx.new(|cx| AppWindow::new(settings_c, page, Some(ipc_rx), cx))).detach();
+        let opts_save = opts_file.clone();
+        cx.open_window(win_opts, move |window, cx| {
+            let view = cx.new(|cx| AppWindow::new(settings_c, page, Some(ipc_rx), cx));
+            let view_close = view.clone();
+            window.on_window_should_close(cx, move |window, cx| {
+                let b = window.bounds();
+                let rect = [
+                    f32::from(b.origin.x).round() as i32,
+                    f32::from(b.origin.y).round() as i32,
+                    f32::from(b.size.width).round() as i32,
+                    f32::from(b.size.height).round() as i32,
+                ];
+                let mut m = Map::new();
+                m.insert("window".into(), json!(rect));
+                let _ = stash_jobs::remember(&opts_save, &m);
+                view_close.update(cx, |win, _| win.shutdown());
+                true
+            });
+            view
+        })
+        .detach();
     });
 }
