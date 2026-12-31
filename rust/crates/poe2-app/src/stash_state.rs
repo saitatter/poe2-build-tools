@@ -225,7 +225,9 @@ impl StashState {
     /// Open stash state with live Win32 click-through overlay for remnant choice price tags.
     pub fn open_with_overlay(settings: Settings) -> Self {
         let mut st = Self::open(settings);
-        st.choices = PriceTagsState::with_overlay();
+        let mut tags = PriceTagsState::with_overlay();
+        tags.orbs = st.icons.raw_orbs.clone();
+        st.choices = tags;
         st
     }
 

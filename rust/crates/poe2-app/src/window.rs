@@ -156,6 +156,7 @@ pub struct AppWindow {
     pub web_tx: Sender<WebEvent>,
     pub web_rx: Receiver<WebEvent>,
     pub import_rx: Option<Receiver<Result<String, String>>>,
+    pub models_rx: Option<Receiver<Result<String, String>>>,
     panel_window: Option<WindowHandle<PricePanelView>>,
     panel_action_tx: Sender<PanelAction>,
     panel_action_rx: Receiver<PanelAction>,
@@ -205,6 +206,7 @@ impl AppWindow {
                     dirty |= win.poll_price_panel(cx);
                     dirty |= win.poll_web_events();
                     dirty |= win.poll_character_import();
+                    dirty |= win.poll_models_install();
 
                     let mut ipc_msgs = vec![];
                     if let Some(rx) = &win.ipc_rx {
@@ -282,6 +284,7 @@ impl AppWindow {
             web_tx,
             web_rx,
             import_rx: None,
+            models_rx: None,
             panel_window: None,
             panel_action_tx,
             panel_action_rx,
@@ -331,11 +334,13 @@ impl AppWindow {
                 }
                 let state = self.stash.panel.clone();
                 let icons = self.stash.icons.clone();
+                let plate_assets = self.plate_assets.clone();
+                let league = self.stash.settings.league.clone();
                 let data_dir = self.stash.data_dir.clone();
                 let tx_s = self.panel_action_tx.clone();
                 let tx_o = self.panel_action_tx.clone();
                 let opts = WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x as f32), px(y as f32)), size(px(520.0), px(440.0))))),
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x as f32), px(y as f32)), size(px(560.0), px(540.0))))),
                     titlebar: None,
                     focus: false,
                     show: true,
@@ -346,6 +351,8 @@ impl AppWindow {
                     cx.new(|_| PricePanelView {
                         state,
                         icons,
+                        plate_assets,
+                        league,
                         data_dir,
                         on_search: Arc::new(move |t, c| {
                             let _ = tx_s.send(PanelAction::Search(t, c));
@@ -434,6 +441,38 @@ impl AppWindow {
         };
         self.dialog = Some(ActiveDialog::Text { title: "Import character".into(), body });
         true
+    }
+
+    fn poll_models_install(&mut self) -> bool {
+        let Some(rx) = &self.models_rx else { return false };
+        let Ok(res) = rx.try_recv() else { return false };
+        self.models_rx = None;
+        match res {
+            Ok(msg) => {
+                self.settings_form.said = msg;
+                self.settings_form.error = false;
+            }
+            Err(err) => {
+                self.settings_form.said = format!("no price models: {err}");
+                self.settings_form.error = true;
+            }
+        }
+        self.settings_form.models_status = SettingsForm::describe_models(&self.home.join("data"), &self.settings_form.league);
+        true
+    }
+
+    fn start_models_install(&mut self) {
+        if self.models_rx.is_some() {
+            return;
+        }
+        self.settings_form.said = "Getting the StashSage price models (may take a few minutes)...".into();
+        self.settings_form.error = false;
+        let (tx, rx) = mpsc::channel();
+        let home = self.home.clone();
+        let _ = std::thread::Builder::new().name("get-price-models".into()).spawn(move || {
+            let _ = tx.send(poe2::estimates::install_via_python(&home));
+        });
+        self.models_rx = Some(rx);
     }
 
     fn start_sales_login(&mut self) {
@@ -2805,13 +2844,44 @@ impl AppWindow {
                         this.settings_form.undo();
                         cx.notify();
                     })))
-                    .child(render_button_visual("Import character now", false, false, self.import_rx.is_none()).id("set-impchar").on_click(cx.listener(
+                    .child(render_icon_button("Import character now", Some("character"), false, false, self.import_rx.is_none()).id("set-impchar").on_click(cx.listener(
                         |this, _, _, cx| {
                             this.start_character_import();
                             cx.notify();
                         },
                     )))
                     .child(format_settings_status(&self.settings_form.said, self.settings_form.error)),
+            )
+            .child(section_head("Price models (StashSage)"))
+            .child(
+                div()
+                    .p(px(10.0))
+                    .bg(hex(PANEL))
+                    .border_1()
+                    .border_color(hex(EDGE))
+                    .rounded(px(4.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(self.settings_form.models_status.clone()))
+                    .child(
+                        div().child(
+                            render_icon_button("Get price models", Some("import"), false, false, self.models_rx.is_none())
+                                .id("set-models")
+                                .tooltip(|_, cx| {
+                                    tooltip_view(
+                                        "Get price models",
+                                        "Downloads the StashSage price models of your league, or newer ones (~550 MB). Pricing then searches valuable items first and marks likely-cheap ones meanwhile.",
+                                        "",
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.start_models_install();
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
             )
             .child(section_head("Claude Code MCP"))
             .child(

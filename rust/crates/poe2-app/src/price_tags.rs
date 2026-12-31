@@ -1,11 +1,13 @@
 //! Remnant choice price tags overlay logic and transparent RGBA painter matching `poe2/app/price_tags.py`.
 use crate::{
+    canvas2d::{Canvas2D, draw_rich_price, measure_rich_price},
     look::Rates,
     overlay::{LayeredWindow, ScreenBox},
     price_panel::between,
 };
 use image::{RgbImage, Rgba, RgbaImage, imageops};
 use poe2::stash_tab::money;
+use std::collections::HashMap;
 
 /// Ratios of game window height `(left, top, right, bottom)` for the remnant choice list text column.
 pub const TEXT: (f64, f64, f64, f64) = (0.15, 0.14, 0.50, 0.635);
@@ -106,6 +108,8 @@ pub struct Tag {
     pub text: String,
     pub best: bool,
     pub spinning: bool,
+    pub icon: Option<String>,
+    pub dim: bool,
 }
 
 pub struct PriceTagsState {
@@ -113,6 +117,7 @@ pub struct PriceTagsState {
     pub game: ScreenBox,
     pub rows: Vec<ChoiceRow>,
     pub rates: Rates,
+    pub orbs: HashMap<String, RgbaImage>,
     pub loading: bool,
     pub shift: i32,
     pub lost: bool,
@@ -127,6 +132,7 @@ impl Default for PriceTagsState {
             game: ScreenBox::new(0, 0, 2560, 1440),
             rows: vec![],
             rates: Rates::new(),
+            orbs: HashMap::new(),
             loading: false,
             shift: 0,
             lost: false,
@@ -221,6 +227,8 @@ impl PriceTagsState {
                     text: self.note.clone(),
                     best: false,
                     spinning: false,
+                    icon: None,
+                    dim: true,
                 }];
             }
             if self.loading {
@@ -230,6 +238,8 @@ impl PriceTagsState {
                     text: "Reading...".into(),
                     best: false,
                     spinning: true,
+                    icon: None,
+                    dim: true,
                 }];
             }
             return vec![];
@@ -243,7 +253,8 @@ impl PriceTagsState {
             }
             let (text, spinning) = self.price_text(row);
             let is_best = row.low.is_some() && row.low == best;
-            out.push(Tag { x: (f64::from(row.edge) + ASIDE * h).round() as i32, y, text, best: is_best, spinning });
+            let dim = row.low.is_none() && !spinning;
+            out.push(Tag { x: (f64::from(row.edge) + ASIDE * h).round() as i32, y, text, best: is_best, spinning, icon: row.icon.clone(), dim });
         }
         out
     }
@@ -252,31 +263,47 @@ impl PriceTagsState {
         self.tags().into_iter().map(|t| t.text).collect::<Vec<_>>().join("\n")
     }
 
-    /// Paint the click-through RGBA overlay image for the native layered window.
+    /// Paint the click-through RGBA overlay matching `poe2/app/price_tags.py::paintEvent` 1:1:
+    /// rounded `#14120f` pill (alpha 235), `2px #d9a441` best border / `1px #8d7446` bronze border,
+    /// choice icon PNG + Segoe UI Bold text + inline orb PNG icons.
     pub fn paint(&self) -> RgbaImage {
         let w = self.game.w.max(1) as u32;
         let h = self.game.h.max(1) as u32;
-        let mut img = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
+        let mut c = Canvas2D::new(w, h);
+        let font_sz = (0.0125 * f64::from(self.game.h)).round().max(11.0) as f32;
+        let choice_icon_sz = (font_sz + 5.0).round() as u32;
+
         for tag in self.tags() {
-            let pill_w = (tag.text.len() as i32 * 8 + 20).clamp(56, 260);
-            let pill_h = 26;
-            let x0 = tag.x.clamp(0, self.game.w - 1);
-            let y0 = (tag.y - pill_h / 2).clamp(0, self.game.h - 1);
-            let x1 = (x0 + pill_w).min(self.game.w);
-            let y1 = (y0 + pill_h).min(self.game.h);
-            let border = if tag.best { Rgba([0xd9, 0xa4, 0x41, 255]) } else { Rgba([0x6b, 0x53, 0x22, 240]) };
-            let fill = Rgba([0x10, 0x12, 0x16, 235]);
-            let bw = if tag.best { 2 } else { 1 };
-            for py in y0..y1 {
-                for px in x0..x1 {
-                    let is_edge = px < x0 + bw || px >= x1 - bw || py < y0 + bw || py >= y1 - bw;
-                    img.put_pixel(px as u32, py as u32, if is_edge { border } else { fill });
-                }
+            let choice_img = tag.icon.as_deref().and_then(|p| image::open(p).ok().map(|i| i.to_rgba8()));
+            let icon_w = if choice_img.is_some() { choice_icon_sz as f32 + 5.0 } else { 0.0 };
+            let (tw, th) = measure_rich_price(&tag.text, font_sz, &self.orbs);
+            let content_h = th.max(if choice_img.is_some() { choice_icon_sz as f32 } else { 0.0 });
+            let pill_w = icon_w + tw + 16.0;
+            let pill_h = content_h + 8.0;
+            let x0 = (tag.x as f32).clamp(0.0, (self.game.w as f32 - pill_w).max(0.0));
+            let y0 = (tag.y as f32 - pill_h / 2.0).clamp(0.0, (self.game.h as f32 - pill_h).max(0.0));
+
+            let fill = [0x14, 0x12, 0x0f, 235]; // BOX alpha 235
+            let (border, bw) = if tag.best { ([0xd9, 0xa4, 0x41, 255], 2.0) } else { ([0x8d, 0x74, 0x46, 255], 1.0) };
+            c.rounded_rect(x0, y0, pill_w, pill_h, 3.0, Some(fill), Some((border, bw)));
+
+            let mid_y = y0 + pill_h / 2.0;
+            let mut cur_x = x0 + 8.0;
+            if let Some(ic) = choice_img {
+                let iy = (mid_y - choice_icon_sz as f32 / 2.0).round() as i32;
+                c.draw_image(&ic, cur_x.round() as i32, iy, choice_icon_sz, choice_icon_sz);
+                cur_x += choice_icon_sz as f32 + 5.0;
             }
-            let text_col = if tag.best { Rgba([0xd9, 0xa4, 0x41, 255]) } else { Rgba([0xe8, 0xe4, 0xd8, 255]) };
-            draw_bitmap_text(&mut img, x0 + 8, y0 + 8, &tag.text, text_col);
+            let text_col = if tag.dim {
+                [0x93, 0x8a, 0x7a, 255] // DIM
+            } else if tag.best {
+                [0xd9, 0xa4, 0x41, 255] // GOLD
+            } else {
+                [0xe6, 0xdc, 0xc6, 255] // WORDS
+            };
+            draw_rich_price(&mut c, &tag.text, cur_x, mid_y, font_sz, text_col, &self.orbs);
         }
-        img
+        c.into_rgba()
     }
 
     fn repaint(&self) {

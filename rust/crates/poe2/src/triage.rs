@@ -1,5 +1,6 @@
 //! Sort collected items: equip, craft and sell, sell (with an approximate price), keep as a crafting base, salvage or disenchant.
 use crate::{
+    estimates,
     items::{Item, bare, parse},
     store,
     trade::{
@@ -429,11 +430,22 @@ pub fn triage(texts: &[String], market: &mut Market, mut opts: TriageOptions) ->
         }
     }
     let needy: Vec<usize> = needy.into_iter().filter(|n| !known.contains_key(n)).collect();
+    let (needy_looks, unasked) = if !needy.is_empty() {
+        let needy_items: Vec<Item> = needy.iter().map(|&n| items[n].clone()).collect();
+        estimates::of(&market.site.data, &needy_items, &market.league)
+    } else {
+        (HashMap::new(), None)
+    };
+    let looks: HashMap<usize, f64> = needy_looks.into_iter().map(|(pos, price)| (needy[pos], price)).collect();
     let mut hope: HashMap<usize, f64> = HashMap::new();
     for &n in &needy {
-        hope.insert(n, promise(market, &book, &history, &items[n], grades[n].as_ref(), None));
+        hope.insert(n, promise(market, &book, &history, &items[n], grades[n].as_ref(), looks.get(&n).copied()));
     }
-    let likely: HashSet<usize> = needy.iter().copied().filter(|&n| grades[n].is_some() && hope[&n] < CHEAP).collect();
+    let likely: HashSet<usize> = if !looks.is_empty() {
+        looks.iter().filter(|&(&n, &price)| price < estimates::CHEAP && hope[&n] < estimates::CHEAP / estimates::PER_PRICE).map(|(&n, _)| n).collect()
+    } else {
+        needy.iter().copied().filter(|&n| grades[n].is_some() && hope[&n] < CHEAP).collect()
+    };
     let mut by_hope = needy.clone();
     by_hope.sort_by(|a, b| hope[b].total_cmp(&hope[a]));
     if let Some(max) = opts.max_searched {
@@ -619,6 +631,9 @@ pub fn triage(texts: &[String], market: &mut Market, mut opts: TriageOptions) ->
     }
     if !known.is_empty() {
         lines.push(format!("{} items took their price from the history instead of a search.", known.len()));
+    }
+    if let Some(reason) = &unasked {
+        lines.push(format!("The order is the one without estimates: {reason}"));
     }
     if let Some(p) = &problem {
         lines.push(format!("Prices stopped: {p}"));

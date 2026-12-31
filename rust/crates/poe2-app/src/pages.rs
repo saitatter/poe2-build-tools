@@ -389,6 +389,7 @@ pub struct SettingsForm {
     pub price_after_collecting: bool,
     pub auto_import: bool,
     pub check_version: bool,
+    pub models_status: String,
     pub said: String,
     pub error: bool,
 }
@@ -405,10 +406,12 @@ impl SettingsForm {
             .map(|a| a.iter().filter_map(Value::as_f64).map(|v| format!("{v}")).collect::<Vec<_>>().join(", "))
             .unwrap_or_else(|| "20, 100, 500".into());
         let ehp = raw.get("ehp_weight").and_then(Value::as_f64).map_or_else(|| "0.5".into(), |v| format!("{v}"));
+        let league = str_of("league", "Standard");
+        let models_status = Self::describe_models(&data_dir, &league);
         SettingsForm {
             config_path,
             data_dir,
-            league: str_of("league", "Standard"),
+            league,
             character: str_of("character", ""),
             account: str_of("account", ""),
             build: str_of("build", ""),
@@ -423,8 +426,18 @@ impl SettingsForm {
             price_after_collecting: opts.price_after_collecting,
             auto_import: opts.auto_import,
             check_version: opts.check_version,
+            models_status,
             said: String::new(),
             error: false,
+        }
+    }
+
+    pub fn describe_models(data_dir: &Path, league: &str) -> String {
+        if let Some(kept) = poe2::estimates::ready(data_dir, league) {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+            format!("Price models: StashSage {}, got {}.", kept.release, stash_tab::age((now - kept.time).max(0.0)))
+        } else {
+            "Price models: none for this league. Pricing guesses the order from the rarity and from known combinations.".into()
         }
     }
 
@@ -473,6 +486,7 @@ impl SettingsForm {
         ]);
         stash_jobs::remember(&opts_file, &patch).map_err(|e| e.to_string())?;
 
+        self.models_status = Self::describe_models(&self.data_dir, self.league.trim());
         self.said = "Saved.".into();
         self.error = false;
         Ok(opts)

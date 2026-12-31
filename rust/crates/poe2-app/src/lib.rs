@@ -1,4 +1,5 @@
 //! PoE2 Tools desktop application in GPUI (1:1 port of `poe2/app/`).
+pub mod canvas2d;
 pub mod card;
 pub mod expedition;
 pub mod look;

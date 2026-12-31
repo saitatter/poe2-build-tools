@@ -8,11 +8,13 @@ use poe2::{items::parse, stash_jobs, stash_tab::money};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-pub const BOX: u32 = 0x101216;
-pub const BRONZE: u32 = 0x6b5322;
+pub const NIGHT: u32 = 0x0b0a09;
+pub const BOX: u32 = 0x14120f;
+pub const LINE: u32 = 0x3b3226;
+pub const BRONZE: u32 = 0x8d7446;
 pub const GOLD: u32 = 0xd9a441;
-pub const WORDS: u32 = 0xe8e4d8;
-pub const DIM: u32 = 0x8f8a7c;
+pub const WORDS: u32 = 0xe6dcc6;
+pub const DIM: u32 = 0x938a7a;
 
 /// Format a price range `(low, high)` in one shared orb unit chosen by `typical`.
 pub fn between(low: f64, high: Option<f64>, typical: f64, rates: &Rates) -> String {
@@ -313,10 +315,13 @@ impl PricePanelState {
 
 pub type PanelCallback = std::sync::Arc<dyn Fn(String, Vec<(String, Option<f64>)>) + Send + Sync>;
 
-/// Interactive GPUI popup window view for `PricePanelState` over the game (`WindowKind::PopUp`).
+/// Interactive GPUI popup window view for `PricePanelState` over the game (`WindowKind::PopUp`),
+/// styled 1:1 with `poe2/app/price_panel.py::PricePanel` (PoE bronze/night double frame, Plate, diamond choices, Ornate Search).
 pub struct PricePanelView {
     pub state: std::sync::Arc<std::sync::Mutex<PricePanelState>>,
     pub icons: crate::look::IconBank,
+    pub plate_assets: crate::plate::PlateAssets,
+    pub league: String,
     pub data_dir: std::path::PathBuf,
     pub on_search: PanelCallback,
     pub on_open: PanelCallback,
@@ -324,27 +329,51 @@ pub struct PricePanelView {
 
 impl gpui::Render for PricePanelView {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
-        use crate::look::{EDGE, FIELD, MUTED, PANEL, TEXT, hex, price_inline, render_button_visual};
-        use crate::plate::rarity_color;
+        use crate::look::{BAD, GOOD, glyph, hex, pob_install_dir, price_inline};
+        use crate::plate::{render_plate_with_assets, rows_from_affixes};
         use gpui::{FontWeight, div, prelude::*, px};
 
         let snap = self.state.lock().unwrap().clone();
-        let mut mods_col = div().flex().flex_col().gap(px(4.0));
+        let parsed = poe2::items::parse(&snap.item_text);
+        let home = self.data_dir.parent().unwrap_or(&self.data_dir);
+        let pob_dir = pob_install_dir(home);
+        let aff_rows = rows_from_affixes(&poe2::affixes::rows(&snap.item_text, None, &pob_dir));
+
+        let mut mods_col = div().flex().flex_col().gap(px(3.0));
         for (idx, row) in snap.rows.iter().enumerate() {
-            let roll_txt = row.min_roll.map_or_else(String::new, |v| format!(" (>= {v:.0})"));
+            let roll_txt = row.min_roll.map_or_else(String::new, |v| format!("{v:.0}"));
             mods_col = mods_col.child(
                 div()
                     .id(gpui::SharedString::from(format!("pp-mod-{idx}")))
-                    .px(px(6.0))
+                    .w_full()
+                    .px(px(8.0))
                     .py(px(3.0))
-                    .rounded(px(3.0))
-                    .bg(hex(if row.ticked { FIELD } else { BOX }))
+                    .rounded(px(2.0))
+                    .bg(hex(if row.ticked { 0x241f18 } else { BOX }))
                     .border_1()
-                    .border_color(hex(if row.ticked { GOLD } else { EDGE }))
+                    .border_color(hex(if row.ticked { BRONZE } else { LINE }))
                     .cursor_pointer()
-                    .text_size(px(12.0))
-                    .text_color(hex(if row.ticked { WORDS } else { DIM }))
-                    .child(format!("{} {}{roll_txt}", if row.ticked { "[x]" } else { "[ ]" }, row.text))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(div().flex_1().text_size(px(12.5)).text_color(hex(if row.ticked { WORDS } else { DIM })).child(row.text.clone()))
+                    .when(!roll_txt.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .w(px(54.0))
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .bg(hex(0x1b1916))
+                                .border_1()
+                                .border_color(hex(if row.ticked { BRONZE } else { LINE }))
+                                .rounded(px(2.0))
+                                .text_size(px(12.0))
+                                .text_color(hex(WORDS))
+                                .child(roll_txt),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.state.lock().unwrap().toggle(idx);
                         cx.notify();
@@ -352,18 +381,37 @@ impl gpui::Render for PricePanelView {
             );
         }
 
+        let diamond_choice = |id: &'static str, label: &'static str, active: bool, factor: f64, cx: &mut gpui::Context<Self>| {
+            div()
+                .id(id)
+                .px(px(8.0))
+                .py(px(4.0))
+                .cursor_pointer()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(div().text_size(px(11.0)).text_color(hex(if active { 0xf4e3b8 } else { BRONZE })).child(if active { "◆" } else { "◇" }))
+                .child(div().text_size(px(13.0)).text_color(hex(if active { WORDS } else { DIM })).child(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.lock().unwrap().lower(factor);
+                    cx.notify();
+                }))
+        };
+
         let mut offers_col = div().flex().flex_col().gap(px(2.0));
-        let mut hdr = div().flex().flex_row().gap(px(8.0)).pb(px(3.0)).border_b_1().border_color(hex(EDGE));
-        for &(col, label, w) in &[("price", "Price", 90.0), ("ilvl", "iLvl", 46.0), ("listed", "Listed", 90.0), ("seller", "Seller", 140.0)] {
+        let mut hdr = div().flex().flex_row().gap(px(8.0)).pb(px(4.0)).border_b_1().border_color(hex(LINE));
+        for &(col, label, w) in &[("price", "Price", 105.0), ("ilvl", "ilvl", 44.0), ("seller", "Seller", 160.0), ("listed", "Listed", 90.0)] {
+            let arrow = if snap.sort_by == col { if snap.sort_desc { " ▼" } else { " ▲" } } else { "" };
+            let is_col = snap.sort_by == col;
             hdr = hdr.child(
                 div()
                     .id(gpui::SharedString::from(format!("pp-col-{col}")))
                     .w(px(w))
                     .cursor_pointer()
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(hex(GOLD))
-                    .child(label)
+                    .text_size(px(12.0))
+                    .text_color(hex(if is_col { WORDS } else { DIM }))
+                    .child(format!("{label}{arrow}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let dir = this.data_dir.clone();
                         this.state.lock().unwrap().sort_by(col, Some(&dir));
@@ -372,7 +420,7 @@ impl gpui::Render for PricePanelView {
             );
         }
         offers_col = offers_col.child(hdr);
-        for offer in snap.sorted_offers().into_iter().take(12) {
+        for offer in snap.sorted_offers().into_iter().take(10) {
             let p_str = format!("{} {}", offer.amount, offer.currency);
             offers_col = offers_col.child(
                 div()
@@ -380,82 +428,204 @@ impl gpui::Render for PricePanelView {
                     .flex_row()
                     .gap(px(8.0))
                     .py(px(2.0))
-                    .child(div().w(px(90.0)).child(price_inline(&p_str, &self.icons, 11.5, TEXT, false)))
-                    .child(div().w(px(46.0)).text_size(px(11.5)).text_color(hex(MUTED)).child(offer.ilvl.to_string()))
-                    .child(div().w(px(90.0)).text_size(px(11.5)).text_color(hex(MUTED)).child(offer.listed.chars().take(10).collect::<String>()))
-                    .child(div().w(px(140.0)).text_size(px(11.5)).text_color(hex(TEXT)).child(offer.seller)),
+                    .child(div().w(px(105.0)).child(price_inline(&p_str, &self.icons, 12.5, WORDS, true)))
+                    .child(div().w(px(44.0)).text_size(px(12.0)).text_color(hex(WORDS)).child(offer.ilvl.to_string()))
+                    .child(div().w(px(160.0)).text_size(px(12.0)).text_color(hex(WORDS)).child(offer.seller))
+                    .child(div().w(px(90.0)).text_size(px(12.0)).text_color(hex(DIM)).child(offer.listed.chars().take(10).collect::<String>())),
             );
         }
 
+        let range_line = snap.low.map(|lo| between(lo, snap.high, snap.worth.unwrap_or(lo), &snap.rates));
+        let offers_cnt = snap.offers.len();
+        let cnt_col = if offers_cnt < 4 {
+            BAD
+        } else if offers_cnt < 20 {
+            GOLD
+        } else {
+            GOOD
+        };
         let note_copy = snap.note.clone();
-        div()
-            .size_full()
-            .bg(hex(BOX))
-            .border_1()
-            .border_color(hex(GOLD))
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .child(div().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(rarity_color(&snap.rarity))).child(snap.title.clone()))
-                    .child(render_button_visual("X", false, false, true).id("pp-close").on_click(cx.listener(|this, _, window, _| {
-                        this.state.lock().unwrap().visible = false;
-                        window.remove_window();
-                    }))),
-            )
-            .child(price_inline(&snap.headline(), &self.icons, 20.0, GOLD, true))
-            .when(!snap.is_currency, |el| {
-                el.child(
+        let ask_btn_label = snap.note.strip_prefix("~price ").map_or_else(|| "Copy price".into(), |s| format!("Copy {s}"));
+
+        div().size_full().bg(hex(NIGHT)).border_1().border_color(hex(BRONZE)).p(px(1.0)).child(
+            div()
+                .size_full()
+                .border_1()
+                .border_color(hex(0x241f18))
+                .flex()
+                .flex_col()
+                .child(
                     div()
+                        .w_full()
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .bg(hex(0x161310))
+                        .border_b_1()
+                        .border_color(hex(LINE))
                         .flex()
                         .flex_row()
-                        .gap(px(6.0))
-                        .child(render_button_visual("Exact", false, (snap.roll_factor - 1.0).abs() < 0.01, true).id("pp-r100").on_click(cx.listener(|this, _, _, cx| {
-                            this.state.lock().unwrap().lower(1.0);
-                            cx.notify();
-                        })))
-                        .child(render_button_visual("-10%", false, (snap.roll_factor - 0.9).abs() < 0.01, true).id("pp-r90").on_click(cx.listener(|this, _, _, cx| {
-                            this.state.lock().unwrap().lower(0.9);
-                            cx.notify();
-                        })))
-                        .child(render_button_visual("-20%", false, (snap.roll_factor - 0.8).abs() < 0.01, true).id("pp-r80").on_click(cx.listener(|this, _, _, cx| {
-                            this.state.lock().unwrap().lower(0.8);
-                            cx.notify();
-                        }))),
+                        .items_center()
+                        .justify_between()
+                        .child(div().w(px(22.0)))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(px(5.0))
+                                .text_size(px(13.0))
+                                .child(div().text_color(hex(DIM)).child("Price check"))
+                                .child(div().text_color(hex(WORDS)).child(format!("({})", self.league))),
+                        )
+                        .child(
+                            div()
+                                .id("pp-close")
+                                .w(px(22.0))
+                                .h(px(22.0))
+                                .rounded(px(3.0))
+                                .hover(|s| s.bg(hex(LINE)))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(glyph("withdrawn", 11.0, DIM))
+                                .on_click(cx.listener(|this, _, window, _| {
+                                    this.state.lock().unwrap().visible = false;
+                                    window.remove_window();
+                                })),
+                        ),
                 )
-                .child(mods_col)
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(6.0))
-                    .when(!snap.is_currency, |el| {
-                        el.child(render_button_visual("Search", true, false, true).id("pp-search").on_click(cx.listener(|this, _, _, _| {
-                            let st = this.state.lock().unwrap();
-                            (this.on_search)(st.item_text.clone(), st.chosen());
-                        })))
-                        .child(render_button_visual("Trade site", false, false, true).id("pp-web").on_click(cx.listener(|this, _, _, _| {
-                            let st = this.state.lock().unwrap();
-                            (this.on_open)(st.item_text.clone(), st.chosen());
-                        })))
-                    })
-                    .when(!note_copy.is_empty(), |el| {
-                        el.child(
-                            render_button_visual(&format!("Copy {}", note_copy.strip_prefix("~price ").unwrap_or(&note_copy)), false, false, true)
-                                .id("pp-copy")
-                                .on_click(move |_, _, _| {
-                                    overlay::set_clipboard_text(&note_copy);
+                .child(
+                    div()
+                        .id("pp-scroll")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .px(px(12.0))
+                        .py(px(8.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(render_plate_with_assets(&snap.title, Some(&parsed.class), &snap.rarity, false, &aff_rows, 480.0, Some(&self.plate_assets)))
+                        .when(!snap.is_currency && !snap.rows.is_empty(), |el| {
+                            el.child(mods_col).child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_center()
+                                    .gap(px(12.0))
+                                    .child(diamond_choice("pp-r100", "Exact", (snap.roll_factor - 1.0).abs() < 0.01, 1.0, cx))
+                                    .child(diamond_choice("pp-r90", "-10%", (snap.roll_factor - 0.9).abs() < 0.01, 0.9, cx))
+                                    .child(diamond_choice("pp-r80", "-20%", (snap.roll_factor - 0.8).abs() < 0.01, 0.8, cx)),
+                            )
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .px(px(10.0))
+                                .py(px(8.0))
+                                .bg(hex(BOX))
+                                .border_1()
+                                .border_color(hex(LINE))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(price_inline(&snap.headline(), &self.icons, 22.0, WORDS, true))
+                                .when(range_line.is_some() || offers_cnt > 0, |el| {
+                                    el.child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .when_some(range_line, |r, txt| r.child(price_inline(&txt, &self.icons, 13.0, WORDS, false)))
+                                            .when(offers_cnt > 0, |r| {
+                                                r.child(div().text_size(px(13.0)).text_color(hex(cnt_col)).child(format!("· {offers_cnt} listings")))
+                                            }),
+                                    )
                                 }),
                         )
-                    }),
-            )
-            .when(!snap.offers.is_empty(), |el| el.child(div().p(px(8.0)).bg(hex(PANEL)).rounded(px(4.0)).child(offers_col)))
+                        .when(!snap.offers.is_empty(), |el| {
+                            el.child(div().w_full().px(px(10.0)).py(px(8.0)).bg(hex(BOX)).border_1().border_color(hex(LINE)).child(offers_col))
+                        })
+                        .when(!snap.is_currency, |el| {
+                            // Ornate bronze double-bordered Search button matching price_panel.py::Ornate
+                            el.child(
+                                div()
+                                    .id("pp-search")
+                                    .w_full()
+                                    .h(px(38.0))
+                                    .bg(hex(0x1b1712))
+                                    .hover(|s| s.bg(hex(0x282118)))
+                                    .border_1()
+                                    .border_color(hex(BRONZE))
+                                    .p(px(2.0))
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .size_full()
+                                            .border_1()
+                                            .border_color(hex(LINE))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .gap(px(10.0))
+                                            .child(div().text_size(px(11.0)).text_color(hex(BRONZE)).child("◆"))
+                                            .child(div().text_size(px(15.0)).font_weight(FontWeight::BOLD).text_color(hex(WORDS)).child("Search"))
+                                            .child(div().text_size(px(11.0)).text_color(hex(BRONZE)).child("◆")),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, _| {
+                                        let st = this.state.lock().unwrap();
+                                        (this.on_search)(st.item_text.clone(), st.chosen());
+                                    })),
+                            )
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_row()
+                                .justify_center()
+                                .gap(px(16.0))
+                                .when(!note_copy.is_empty(), |el| {
+                                    el.child(
+                                        div()
+                                            .id("pp-copy")
+                                            .px(px(8.0))
+                                            .py(px(4.0))
+                                            .cursor_pointer()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .child(glyph("copy", 13.0, WORDS))
+                                            .child(price_inline(&ask_btn_label, &self.icons, 13.0, WORDS, false))
+                                            .on_click(move |_, _, _| {
+                                                overlay::set_clipboard_text(&note_copy);
+                                            }),
+                                    )
+                                })
+                                .when(!snap.is_currency, |el| {
+                                    el.child(
+                                        div()
+                                            .id("pp-web")
+                                            .px(px(8.0))
+                                            .py(px(4.0))
+                                            .cursor_pointer()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .child(glyph("web", 13.0, DIM))
+                                            .child(div().text_size(px(13.0)).text_color(hex(DIM)).child("Open on trade site"))
+                                            .on_click(cx.listener(|this, _, _, _| {
+                                                let st = this.state.lock().unwrap();
+                                                (this.on_open)(st.item_text.clone(), st.chosen());
+                                            })),
+                                    )
+                                }),
+                        ),
+                ),
+        )
     }
 }

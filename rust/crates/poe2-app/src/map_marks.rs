@@ -1,9 +1,9 @@
 //! Expedition overlay over the game's map + background `Watch` tracker matching `poe2/app/map_marks.py`.
 use crate::{
+    canvas2d::{Canvas2D, measure_text},
     overlay::{self, LayeredWindow, ScreenBox},
-    price_tags::draw_bitmap_text,
 };
-use image::{RgbImage, Rgba, RgbaImage};
+use image::{RgbImage, RgbaImage};
 use poe2::expedition::{Point, SQUASH, Spot, apart, counter, follow::Follow, vision};
 use std::collections::HashMap;
 use std::sync::{
@@ -145,52 +145,84 @@ impl MapMarks {
         ((pt.0 + f64::from(shift.0)) * scale, (pt.1 + f64::from(shift.1)) * scale)
     }
 
-    /// Paint transparent RGBA Expedition overlay (placed grey chain, planned green chain, blast ellipses, numbered crosses, banner).
+    /// Paint transparent RGBA Expedition overlay matching `poe2/app/map_marks.py::paintEvent` 1:1.
     pub fn paint(&self, box_: ScreenBox, shift: Option<(i32, i32)>) -> RgbaImage {
         let (w, h) = (box_.w.max(1) as u32, box_.h.max(1) as u32);
-        let mut img = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
-        if let Some(shift) = shift
-            && !self.places.is_empty()
-        {
-            let scale = f64::from(box_.h) / f64::from(vision::HEIGHT);
-            let rx = (self.radius * scale).round() as i32;
-            let ry = (self.radius * SQUASH * scale).round() as i32;
-            let grey = Rgba([180, 185, 195, 200]);
-            let green = Rgba([80, 235, 120, 225]);
-            let gold = Rgba([217, 164, 65, 240]);
+        let mut c = Canvas2D::new(w, h);
+        let scale = (f64::from(box_.h) / f64::from(vision::HEIGHT)) as f32;
 
-            // Placed chain (grey)
-            let mut prev = self.on_game(self.start, box_, shift);
-            for (idx, &p) in self.placed.iter().enumerate() {
-                let cur = self.on_game(p, box_, shift);
-                draw_line(&mut img, prev.0 as i32, prev.1 as i32, cur.0 as i32, cur.1 as i32, grey, true);
-                draw_ellipse(&mut img, cur.0 as i32, cur.1 as i32, rx, ry, Rgba([180, 185, 195, 120]));
-                draw_cross(&mut img, cur.0 as i32, cur.1 as i32, 6, grey);
-                draw_bitmap_text(&mut img, cur.0 as i32 + 8, cur.1 as i32 - 8, &(idx + 1).to_string(), grey);
-                prev = cur;
-            }
-            // Planned chain (green)
-            for (idx, spot) in self.chain.iter().enumerate() {
-                let cur = self.on_game(spot.at, box_, shift);
-                draw_line(&mut img, prev.0 as i32, prev.1 as i32, cur.0 as i32, cur.1 as i32, green, false);
-                draw_ellipse(&mut img, cur.0 as i32, cur.1 as i32, rx, ry, Rgba([80, 235, 120, 150]));
-                draw_cross(&mut img, cur.0 as i32, cur.1 as i32, 7, green);
-                draw_bitmap_text(&mut img, cur.0 as i32 + 8, cur.1 as i32 - 8, &(self.first + idx).to_string(), gold);
-                prev = cur;
-            }
-        }
         if !self.words.is_empty() {
-            let bw = (self.words.len() as i32 * 6 + 24).min(box_.w - 20).max(80);
-            let x0 = (box_.w - bw) / 2;
-            let y0 = 18;
-            for py in y0..(y0 + 26).min(box_.h) {
-                for px in x0..(x0 + bw).min(box_.w) {
-                    img.put_pixel(px as u32, py as u32, Rgba([16, 18, 22, 230]));
+            let font_sz = (20.0 * scale).round().max(11.0);
+            let (tw, _) = measure_text(&self.words, font_sz, false);
+            let bw = tw + (40.0 * scale).round();
+            let bh = (44.0 * scale).round();
+            let x0 = (w as f32 - bw) / 2.0;
+            let y0 = (90.0 * scale).round();
+            c.fill_rect(x0, y0, bw, bh, [16, 14, 12, 220]);
+            c.draw_text(&self.words, x0 + bw / 2.0, y0 + bh / 2.0, font_sz, [0xff, 0xd0, 0x50, 255], None, true, false);
+        }
+
+        if let Some(shift) = shift
+            && self.places.len() >= 2
+        {
+            let points: Vec<(f32, f32)> = self
+                .places
+                .iter()
+                .map(|&p| {
+                    let (gx, gy) = self.on_game(p, box_, shift);
+                    (gx as f32, gy as f32)
+                })
+                .collect();
+            let lie = self.first.saturating_sub(1 + self.unseen).min(points.len().saturating_sub(1));
+
+            // Planned polyline (#00ff60 alpha 120, width 2*scale)
+            if points.len() > lie + 1 {
+                c.stroke_polyline(&points[lie..], (2.0 * scale).max(1.0), [0x00, 0xff, 0x60, 120], None);
+            }
+            // Placed polyline (#c8c8c8 alpha 210, dashed, width 2*scale)
+            if lie >= 1 {
+                let dash = [8.0 * scale, 5.0 * scale];
+                c.stroke_polyline(&points[..=lie], (2.0 * scale).max(1.0), [0xc8, 0xc8, 0xc8, 210], Some(&dash));
+            }
+
+            let rx = (self.radius as f32) * scale;
+            let ry = (self.radius as f32) * (SQUASH as f32) * scale;
+            let font_sz = (17.0 * scale).round().max(9.0);
+            let arm = 6.0 * scale;
+
+            for (idx, &(ax, ay)) in points[1..].iter().enumerate() {
+                let raw_n = idx + 1;
+                let known = raw_n > lie || self.unseen == 0;
+                let n = raw_n + if raw_n > lie { self.unseen } else { 0 };
+                let rgb = if n < self.first {
+                    [0xc8, 0xc8, 0xc8] // LAID
+                } else if n == self.first {
+                    [0xff, 0xd0, 0x50] // FIRST
+                } else {
+                    [0x00, 0xff, 0x60] // NEXT
+                };
+                // Blast ellipse (alpha 90, 1px)
+                c.stroke_ellipse(ax, ay, rx, ry, 1.0, [rgb[0], rgb[1], rgb[2], 90]);
+                // Center cross: 4*scale black outline underneath 2*scale colored cross
+                c.stroke_line(ax - arm, ay, ax + arm, ay, (4.0 * scale).max(2.0), [0, 0, 0, 200], None);
+                c.stroke_line(ax, ay - arm, ax, ay + arm, (4.0 * scale).max(2.0), [0, 0, 0, 200], None);
+                c.stroke_line(ax - arm, ay, ax + arm, ay, (2.0 * scale).max(1.0), [rgb[0], rgb[1], rgb[2], 255], None);
+                c.stroke_line(ax, ay - arm, ax, ay + arm, (2.0 * scale).max(1.0), [rgb[0], rgb[1], rgb[2], 255], None);
+                if known {
+                    c.draw_text(
+                        &n.to_string(),
+                        ax + 7.0 * scale,
+                        ay - 6.0 * scale,
+                        font_sz,
+                        [rgb[0], rgb[1], rgb[2], 255],
+                        Some(([0, 0, 0, 220], (2.0 * scale).max(1.5))),
+                        false,
+                        false,
+                    );
                 }
             }
-            draw_bitmap_text(&mut img, x0 + 12, y0 + 9, &self.words, Rgba([217, 164, 65, 255]));
         }
-        img
+        c.into_rgba()
     }
 
     fn repaint(&self, box_: ScreenBox, shift: Option<(i32, i32)>) {
@@ -400,50 +432,5 @@ impl Watch {
             }
         });
         flag
-    }
-}
-
-fn draw_line(img: &mut RgbaImage, x0: i32, y0: i32, x1: i32, y1: i32, color: Rgba<u8>, dashed: bool) {
-    let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
-    for i in 0..=steps {
-        if dashed && (i / 6) % 2 == 1 {
-            continue;
-        }
-        let t = f64::from(i) / f64::from(steps);
-        let x = (f64::from(x0) + f64::from(x1 - x0) * t).round() as i32;
-        let y = (f64::from(y0) + f64::from(y1 - y0) * t).round() as i32;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let (px, py) = (x + dx, y + dy);
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                    img.put_pixel(px as u32, py as u32, color);
-                }
-            }
-        }
-    }
-}
-
-fn draw_ellipse(img: &mut RgbaImage, cx: i32, cy: i32, rx: i32, ry: i32, color: Rgba<u8>) {
-    if rx <= 1 || ry <= 1 {
-        return;
-    }
-    let steps = ((rx + ry) * 4).max(32);
-    for i in 0..steps {
-        let a = std::f64::consts::TAU * f64::from(i) / f64::from(steps);
-        let x = cx + (f64::from(rx) * a.cos()).round() as i32;
-        let y = cy + (f64::from(ry) * a.sin()).round() as i32;
-        if x >= 0 && y >= 0 && (x as u32) < img.width() && (y as u32) < img.height() {
-            img.put_pixel(x as u32, y as u32, color);
-        }
-    }
-}
-
-fn draw_cross(img: &mut RgbaImage, cx: i32, cy: i32, size: i32, color: Rgba<u8>) {
-    for d in -size..=size {
-        for (px, py) in [(cx + d, cy), (cx, cy + d)] {
-            if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                img.put_pixel(px as u32, py as u32, color);
-            }
-        }
     }
 }

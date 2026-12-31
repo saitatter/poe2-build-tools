@@ -664,12 +664,9 @@ impl ExpeditionState {
         dirty
     }
 
-    /// Paint the screenshot + red wall shading + marks + planned chain into a GPUI `RenderImage`.
-    pub fn rebuild_preview(&mut self) {
-        let Some(img) = &self.image else {
-            self.rendered = None;
-            return;
-        };
+    /// Paint the screenshot + red wall shading + marks + planned chain matching `poe2/items/expedition_marks.py::marks_layer` 1:1.
+    pub fn paint_preview(&self) -> Option<RgbaImage> {
+        let img = self.image.as_ref()?;
         let mut rgba = RgbaImage::from_fn(img.width(), img.height(), |x, y| {
             let p = img.get_pixel(x, y).0;
             Rgba([p[0], p[1], p[2], 255])
@@ -677,72 +674,140 @@ impl ExpeditionState {
         if !self.hidden
             && let Some(m) = &self.marks
         {
-            // Shade forbidden/wall pixels softly red when wall grid exists
-            if self.use_walls
-                && let Some(g) = &m.ground
-            {
-                let targets = m.targets();
-                let (shaded, (ox, oy)) = walls::shade(g, &targets, self.reach.round() as usize);
-                for sy in 0..shaded.height() {
-                    for sx in 0..shaded.width() {
-                        if shaded.get_pixel(sx, sy).0[3] > 0 {
-                            let bx = (ox + sx as usize * walls::CELL) as u32;
-                            let by = (oy + sy as usize * walls::CELL) as u32;
-                            for dy in 0..(walls::CELL as u32).min(rgba.height().saturating_sub(by)) {
-                                for dx in 0..(walls::CELL as u32).min(rgba.width().saturating_sub(bx)) {
-                                    let p = rgba.get_pixel_mut(bx + dx, by + dy);
-                                    p.0[0] = p.0[0].saturating_add(75);
-                                    p.0[1] = (u16::from(p.0[1]) * 3 / 4) as u8;
-                                    p.0[2] = (u16::from(p.0[2]) * 3 / 4) as u8;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Draw targets, must/forbid rings, detonator, placed & planned chain
-            if self.shown.frames > 0 {
-                for t in m.targets() {
-                    let col = if t.kind == "remnant" { Rgba([235, 195, 70, 255]) } else { Rgba([120, 210, 255, 255]) };
-                    draw_box(&mut rgba, t.x as i32, t.y as i32, 10, col);
-                }
-            }
-            for &(mx, my) in &m.must {
-                draw_box(&mut rgba, mx as i32, my as i32, 14, Rgba([255, 70, 255, 255]));
-            }
-            for &(fx, fy) in &m.forbid {
-                draw_box(&mut rgba, fx as i32, fy as i32, 14, Rgba([255, 60, 60, 255]));
-            }
-            if let Some((sx, sy)) = m.start {
-                draw_box(&mut rgba, sx as i32, sy as i32, 12, Rgba([255, 230, 80, 255]));
-            }
-            if self.shown.lines > 0
-                && let Some(mut prev) = m.start
-            {
-                let rx = self.radius.round() as i32;
-                let ry = (self.radius * SQUASH).round() as i32;
-                for &p in &m.placed {
-                    draw_seg(&mut rgba, prev, p, Rgba([180, 185, 195, 255]));
-                    draw_ring(&mut rgba, p.0 as i32, p.1 as i32, rx, ry, Rgba([180, 185, 195, 255]));
-                    prev = p;
-                }
-                for (i, spot) in self.chain.iter().enumerate() {
-                    draw_seg(&mut rgba, prev, spot.at, Rgba([80, 235, 120, 255]));
-                    draw_ring(&mut rgba, spot.at.0 as i32, spot.at.1 as i32, rx, ry, Rgba([80, 235, 120, 255]));
-                    if self.shown.numbers > 0 {
-                        crate::price_tags::draw_bitmap_text(
-                            &mut rgba,
-                            spot.at.0 as i32 + 6,
-                            spot.at.1 as i32 - 6,
-                            &(m.placed.len() + m.unseen + i + 1).to_string(),
-                            Rgba([255, 220, 90, 255]),
-                        );
-                    }
-                    prev = spot.at;
+            let mut c = crate::canvas2d::Canvas2D::from_rgba(&rgba);
+            paint_marks_onto(&mut c, m, &self.chain, self.radius, &self.shown, self.use_walls, self.reach);
+            rgba = c.into_rgba();
+        }
+        Some(rgba)
+    }
+
+    pub fn rebuild_preview(&mut self) {
+        self.rendered = self.paint_preview().map(to_render_image);
+    }
+}
+
+/// Exact icon-kind border colors from `poe2/items/expedition.py::KINDS`.
+pub fn kind_color(kind: &str) -> &'static str {
+    match kind {
+        "golden chest" => "#ffe600",
+        "currency" => "#e8b430",
+        "unique" => "#ff5030",
+        "maps" | "marked place" | "detonator" | "explosive" => "#ffffff",
+        "generic" => "#cccccc",
+        "runes" => "#50a0ff",
+        "expedition" => "#90a0ff",
+        "fragments" => "#c04040",
+        "gems" => "#40d080",
+        "trinkets" => "#a060ff",
+        "essence" => "#5050ff",
+        "armour" | "weapons" => "#a0b0c0",
+        "boss" => "#ff00ff",
+        "point of interest" => "#a0e8ff",
+        "cave" => "#00e0ff",
+        "remnant" => "#4090ff",
+        _ => "#cccccc",
+    }
+}
+
+/// Paint `poe2/items/expedition_marks.py::marks_layer` onto `canvas` in map-pixel coordinates.
+pub fn paint_marks_onto(c: &mut crate::canvas2d::Canvas2D, m: &Marks, chain: &[Spot], radius: f64, shown: &ShownSliders, use_walls: bool, reach: f64) {
+    use crate::canvas2d::parse_hex_rgba;
+
+    let frames_a = (f32::from(shown.frames) * 2.55).round() as u8;
+    let lines_a = (f32::from(shown.lines) * 2.55).round() as u8;
+    let nums_a = (f32::from(shown.numbers) * 2.55).round() as u8;
+
+    // Wall shading: red at 30% of frames opacity
+    if use_walls
+        && shown.frames > 0
+        && let Some(g) = &m.ground
+    {
+        let wall_a = (f32::from(shown.frames) * 0.30 * 2.55).round() as u8;
+        let targets = m.targets();
+        let (shaded, (ox, oy)) = walls::shade(g, &targets, reach.round() as usize);
+        let cell = walls::CELL as f32;
+        for sy in 0..shaded.height() {
+            for sx in 0..shaded.width() {
+                if shaded.get_pixel(sx, sy).0[3] > 127 {
+                    c.fill_rect(ox as f32 + sx as f32 * cell, oy as f32 + sy as f32 * cell, cell, cell, [255, 40, 40, wall_a]);
                 }
             }
         }
-        self.rendered = Some(to_render_image(rgba));
+    }
+
+    // Icon frames in each kind's exact color (r = 13, 1px)
+    if shown.frames > 0 {
+        for t in m.targets() {
+            let col = parse_hex_rgba(kind_color(&t.kind), frames_a);
+            c.stroke_rect(t.x as f32 - 13.0, t.y as f32 - 13.0, 26.0, 26.0, 1.0, col);
+        }
+    }
+
+    // User marks stay at 100% opacity: avoid (red ellipse+cross), must (magenta 3px circle r=19), forbid (red 3px cross r=14)
+    let red_full = [255, 48, 48, 255];
+    let mag_full = [255, 64, 255, 255];
+    for &(ax, ay, ar) in &m.avoid {
+        let (x, y, rx, ry) = (ax as f32, ay as f32, ar as f32, (ar * SQUASH) as f32);
+        c.stroke_ellipse(x, y, rx, ry, 2.0, red_full);
+        let (cx, cy) = (rx * 0.7, ry * 0.7);
+        c.stroke_line(x - cx, y - cy, x + cx, y + cy, 2.0, red_full, None);
+        c.stroke_line(x - cx, y + cy, x + cx, y - cy, 2.0, red_full, None);
+    }
+    for &(mx, my) in &m.must {
+        c.stroke_ellipse(mx as f32, my as f32, 19.0, 19.0, 3.0, mag_full);
+    }
+    for &(fx, fy) in &m.forbid {
+        let (x, y) = (fx as f32, fy as f32);
+        c.stroke_line(x - 14.0, y - 14.0, x + 14.0, y + 14.0, 3.0, red_full, None);
+        c.stroke_line(x - 14.0, y + 14.0, x + 14.0, y - 14.0, 3.0, red_full, None);
+    }
+
+    // Placed & planned lines and blast ellipses
+    if shown.lines > 0
+        && let Some(start) = m.start
+    {
+        let grey = [0xb0, 0xb0, 0xb0, lines_a];
+        let green = [0x00, 0xff, 0x60, lines_a];
+        let (rx, ry) = (radius as f32, (radius * SQUASH) as f32);
+
+        for &(px, py) in &m.placed {
+            c.stroke_ellipse(px as f32, py as f32, rx, ry, 1.0, grey);
+        }
+        if !m.placed.is_empty() {
+            let mut laid = Vec::with_capacity(1 + m.placed.len());
+            laid.push((start.0 as f32, start.1 as f32));
+            laid.extend(m.placed.iter().map(|&(x, y)| (x as f32, y as f32)));
+            c.stroke_polyline(&laid, 1.0, grey, None);
+        }
+        if !chain.is_empty() {
+            let origin = m.placed.last().copied().unwrap_or(start);
+            let mut route = Vec::with_capacity(1 + chain.len());
+            route.push((origin.0 as f32, origin.1 as f32));
+            route.extend(chain.iter().map(|s| (s.at.0 as f32, s.at.1 as f32)));
+            c.stroke_polyline(&route, 2.0, green, None);
+            for spot in chain {
+                c.stroke_ellipse(spot.at.0 as f32, spot.at.1 as f32, rx, ry, 1.0, green);
+            }
+        }
+    }
+
+    // Numbers & START label centered at each point with 2px black outline stroke
+    if shown.numbers > 0 {
+        let black = [0, 0, 0, nums_a];
+        let white = [255, 255, 255, nums_a];
+        let laid_col = [0xa0, 0xa0, 0xa0, nums_a];
+        if let Some((sx, sy)) = m.start {
+            c.draw_text("START", sx as f32, sy as f32, 14.0, white, Some((black, 2.0)), true, false);
+        }
+        if m.unseen == 0 {
+            for (i, &(px, py)) in m.placed.iter().enumerate() {
+                c.draw_text(&(i + 1).to_string(), px as f32, py as f32, 14.0, laid_col, Some((black, 2.0)), true, false);
+            }
+        }
+        for (i, spot) in chain.iter().enumerate() {
+            let n = m.placed.len() + m.unseen + i + 1;
+            c.draw_text(&n.to_string(), spot.at.0 as f32, spot.at.1 as f32, 14.0, white, Some((black, 2.0)), true, false);
+        }
     }
 }
 
@@ -779,46 +844,4 @@ fn restore_marks_json(m: &mut Marks, v: &Value) {
         avoid: v["avoid"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_f64()?, x[2].as_f64()?))).collect(),
     };
     m.restore(&st);
-}
-
-fn draw_box(img: &mut RgbaImage, cx: i32, cy: i32, r: i32, col: Rgba<u8>) {
-    for d in -r..=r {
-        for (x, y) in [(cx + d, cy - r), (cx + d, cy + r), (cx - r, cy + d), (cx + r, cy + d)] {
-            if x >= 0 && y >= 0 && (x as u32) < img.width() && (y as u32) < img.height() {
-                img.put_pixel(x as u32, y as u32, col);
-            }
-        }
-    }
-}
-
-fn draw_seg(img: &mut RgbaImage, a: Point, b: Point, col: Rgba<u8>) {
-    let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil() as i32).max(1);
-    for i in 0..=steps {
-        let t = f64::from(i) / f64::from(steps);
-        let x = (a.0 + (b.0 - a.0) * t).round() as i32;
-        let y = (a.1 + (b.1 - a.1) * t).round() as i32;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let (px, py) = (x + dx, y + dy);
-                if px >= 0 && py >= 0 && (px as u32) < img.width() && (py as u32) < img.height() {
-                    img.put_pixel(px as u32, py as u32, col);
-                }
-            }
-        }
-    }
-}
-
-fn draw_ring(img: &mut RgbaImage, cx: i32, cy: i32, rx: i32, ry: i32, col: Rgba<u8>) {
-    if rx <= 1 || ry <= 1 {
-        return;
-    }
-    let steps = ((rx + ry) * 4).max(32);
-    for i in 0..steps {
-        let a = std::f64::consts::TAU * f64::from(i) / f64::from(steps);
-        let x = cx + (f64::from(rx) * a.cos()).round() as i32;
-        let y = cy + (f64::from(ry) * a.sin()).round() as i32;
-        if x >= 0 && y >= 0 && (x as u32) < img.width() && (y as u32) < img.height() {
-            img.put_pixel(x as u32, y as u32, col);
-        }
-    }
 }

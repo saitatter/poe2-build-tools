@@ -37,6 +37,8 @@
 
 ### Fixes
 - The Rust app now resolves the source checkout root when built inside the repository, detects Path of Building 2 in `%APPDATA%` and `pob_dir`, and matches the Python desktop UI styling 1:1 (top hamburger sidebar toggle with Settings pinned at bottom and left-accent active bar, Fluent icon glyphs, inline action-row status bar, rounded pill group chips, Fontin SmallCaps tab strip with crisp vector close buttons and right-aligned orb total summary, dynamically centered stash picture with crisp DirectWrite badges and exact hit-testing, 1:1 Expedition toolbar with Explosives/Most remnants inputs, gold-dot checkbox and draggable sliders, full-height Wealth chart with 5 gridlines and point dots, and native floating hover tooltips instead of a bottom status bar).
+- Rust overlays (`PriceTags`, `MapMarks`, Expedition `marks_layer`, and `PricePanel`) now use anti-aliased `tiny-skia` vector drawing + TrueType (`swash`) outlined fonts, choice and orb PNG icons, per-kind Expedition icon colors, PoE bronze double-bordered `PricePanel` with `Plate` and diamond roll toggles, matching Python 1:1.
+- Rust `triage` and Settings now integrate the downloaded StashSage XGBoost ML price models (`data/stashsage`) 1:1 with `poe2/items/estimates.py` for search ordering, `cheap?` tagging, model status display, and model installation.
 - The list of a remnant with a single priced choice below a skill or support is recognised.
 - With The Thaumic Draw and Archmage on, attacks show the mana they cost, also Bow Shot, and Mana Tempest counts for it then.
 - `best_supports` plans up to five sockets on skills of items and the ascendancy too, not only the sockets that are filled.

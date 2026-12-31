@@ -5,6 +5,7 @@ pub mod builds;
 pub mod character;
 pub mod config;
 pub mod crafting;
+pub mod estimates;
 pub mod expedition;
 pub mod items;
 pub mod measure;
