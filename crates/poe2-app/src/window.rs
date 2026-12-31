@@ -28,12 +28,15 @@ use poe2::{
     stash_jobs::{self, ALL},
 };
 use serde_json::{Map, json};
-use std::path::PathBuf;
 use std::sync::{
     Arc,
     mpsc::{self, Receiver, Sender},
 };
 use std::time::Duration;
+use std::{
+    cell::LazyCell,
+    path::{Path, PathBuf},
+};
 
 pub const WIDE: f32 = 186.0;
 pub const NARROW: f32 = 54.0;
@@ -90,6 +93,17 @@ enum PanelAction {
     Open(String, Vec<(String, Option<f64>)>),
 }
 
+type Deferred<T> = LazyCell<T, Box<dyn FnOnce() -> T>>;
+
+fn on_demand<T: 'static>(home: &Path, load: fn(&Path) -> T) -> Deferred<T> {
+    let path = home.to_owned();
+    LazyCell::new(Box::new(move || load(&path)))
+}
+
+fn settings_page(home: &Path) -> Deferred<SettingsForm> {
+    on_demand(home, |path| SettingsForm::load(path.join("config.json"), path.join("data")))
+}
+
 pub struct AppWindow {
     pub home: PathBuf,
     pub page: String,
@@ -98,15 +112,15 @@ pub struct AppWindow {
     pub focused_field: TextFieldFocus,
     pub status_hint: String,
     pub pob_installed: bool,
-    pub plate_assets: PlateAssets,
+    pub plate_assets: Deferred<PlateAssets>,
     pub version_banner: Option<(String, String)>,
     pub stash: StashState,
     pub todo: ToDoState,
-    pub expedition: ExpeditionState,
+    pub expedition: Deferred<ExpeditionState>,
     pub wealth: WealthState,
     pub sales: SalesState,
-    pub waystones: WaystonesState,
-    pub settings_form: SettingsForm,
+    pub waystones: Deferred<WaystonesState>,
+    pub settings_form: Deferred<SettingsForm>,
     pub dialog: Option<ActiveDialog>,
     pub context_menu: Option<StashContextMenu>,
     pub ipc_rx: Option<Receiver<String>>,
@@ -130,21 +144,20 @@ impl AppWindow {
         let data_dir = home.join("data");
         let opts = stash_jobs::options(&options_path(&data_dir));
         let narrow = opts.extra.get("narrow").and_then(|v| v.as_bool()).unwrap_or(false);
-        let pob_dir = pob_install_dir(&home);
-        let pob_installed = pob_engine::installed(&pob_dir);
-        let plate_assets = PlateAssets::load_with_home(&pob_dir, &home);
-        let stash = StashState::open_with_overlay(settings.clone());
-        let mut todo = ToDoState::default();
-        todo.refresh(&stash);
-        let mut wealth = WealthState::default();
-        wealth.refresh(&stash);
-        let mut sales = SalesState::open(&data_dir);
-        sales.refresh(&stash);
-        let waystones = WaystonesState::load(waystones::profile_path(&data_dir));
-        let exp_vals = exp_core::parse_values("").unwrap_or_default();
-        let mut expedition = ExpeditionState::new(data_dir.join("expedition"), 15, None, 195.0, 95.0, exp_vals, false);
-        expedition.viewport = (f64::from(CANVAS_W), f64::from(CANVAS_H));
-        let settings_form = SettingsForm::load(home.join("config.json"), data_dir.clone());
+        let plate_assets = on_demand(&home, |path| PlateAssets::load_with_home(&pob_install_dir(path), path));
+        let stash = StashState::open_with_overlay(settings);
+        let todo = ToDoState::default();
+        let wealth = WealthState::default();
+        // Keep the login timer alive for automatic sales checks, but build the report on demand.
+        let sales = SalesState::open(&data_dir);
+        let waystones = on_demand(&data_dir, |dir| WaystonesState::load(waystones::profile_path(dir)));
+        let expedition = on_demand(&data_dir, |dir| {
+            let values = exp_core::parse_values("").unwrap_or_default();
+            let mut state = ExpeditionState::new(dir.join("expedition"), 15, None, 195.0, 95.0, values, false);
+            state.viewport = (f64::from(CANVAS_W), f64::from(CANVAS_H));
+            state
+        });
+        let settings_form = settings_page(&home);
         let focus_handle = cx.focus_handle();
         let (web_tx, web_rx) = mpsc::channel();
         let (panel_action_tx, panel_action_rx) = mpsc::channel();
@@ -155,7 +168,7 @@ impl AppWindow {
                 cx.background_executor().timer(Duration::from_millis(40)).await;
                 let keep_going = this.update(cx, |win, cx| {
                     let mut dirty = win.stash.tick();
-                    dirty |= win.expedition.poll();
+                    dirty |= LazyCell::get_mut(&mut win.expedition).is_some_and(ExpeditionState::poll);
                     dirty |= win.poll_price_panel(cx);
                     dirty |= win.poll_web_events();
                     dirty |= win.poll_character_import();
@@ -214,14 +227,14 @@ impl AppWindow {
             .detach();
         }
 
-        AppWindow {
+        let mut app = AppWindow {
             home,
-            page: initial_page,
+            page: "stash".into(),
             narrow,
             focus_handle,
             focused_field: TextFieldFocus::None,
             status_hint: String::new(),
-            pob_installed,
+            pob_installed: false,
             plate_assets,
             version_banner: None,
             stash,
@@ -246,12 +259,16 @@ impl AppWindow {
             viewport_w: 1560.0,
             viewport_h: 960.0,
             stash_view: Default::default(),
-        }
+        };
+        app.go(if PAGES.iter().any(|(id, ..)| *id == initial_page) { &initial_page } else { "stash" });
+        app
     }
 
     pub fn shutdown(&mut self) {
         self.stash.close();
-        self.expedition.end_over();
+        if let Some(state) = LazyCell::get_mut(&mut self.expedition) {
+            state.end_over();
+        }
     }
 
     fn poll_price_panel(&mut self, cx: &mut Context<Self>) -> bool {
@@ -288,7 +305,7 @@ impl AppWindow {
                 };
                 let state = self.stash.panel.clone();
                 let icons = self.stash.icons.clone();
-                let plate_assets = self.plate_assets.clone();
+                let plate_assets = (*self.plate_assets).clone();
                 let league = self.stash.settings.league.clone();
                 let data_dir = self.stash.data_dir.clone();
                 let tx_s = self.panel_action_tx.clone();
@@ -354,10 +371,11 @@ impl AppWindow {
         let pob_dir = pob_install_dir(&self.home);
         self.pob_installed = pob_engine::installed(&pob_dir);
         match target {
+            "stash" => self.stash.enable_grid(),
             "todo" => self.todo.refresh(&self.stash),
             "wealth" => self.wealth.refresh(&self.stash),
             "sales" => self.sales.refresh(&self.stash),
-            "settings" => self.settings_form = SettingsForm::load(self.home.join("config.json"), self.home.join("data")),
+            "settings" => self.settings_form = settings_page(&self.home),
             _ => {}
         }
     }
@@ -530,8 +548,11 @@ impl AppWindow {
     }
 
     fn handle_key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "space" && self.expedition.hidden {
-            self.expedition.hide_marks(false);
+        if event.keystroke.key == "space"
+            && let Some(state) = LazyCell::get_mut(&mut self.expedition)
+            && state.hidden
+        {
+            state.hide_marks(false);
             cx.notify();
         }
     }
@@ -846,7 +867,7 @@ impl Render for AppWindow {
         self.viewport_h = f32::from(vp.height).max(400.0);
         let side_w = if self.narrow { NARROW } else { WIDE };
         let exp_vp = ((self.viewport_w - side_w).max(400.0) as f64, (self.viewport_h - 108.0).max(300.0) as f64);
-        if (self.expedition.viewport.0 - exp_vp.0).abs() > 1.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 1.0 {
+        if self.page == "expedition" && ((self.expedition.viewport.0 - exp_vp.0).abs() > 1.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 1.0) {
             self.expedition.viewport = exp_vp;
         }
 
@@ -923,4 +944,12 @@ impl Render for AppWindow {
                 )
             })
     }
+}
+
+#[test]
+fn polling_does_not_initialize_optional_features() {
+    let mut page = on_demand(Path::new("demo"), |path| path.to_owned());
+    assert!(LazyCell::get_mut(&mut page).is_none());
+    page.push("changed");
+    assert_eq!(LazyCell::get_mut(&mut page).unwrap(), &Path::new("demo").join("changed"));
 }

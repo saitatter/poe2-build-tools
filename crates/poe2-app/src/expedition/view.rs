@@ -277,7 +277,8 @@ impl AppWindow {
                                 )
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.expedition.toggle_walls(!this.expedition.use_walls);
+                                let enabled = !this.expedition.use_walls;
+                                this.expedition.toggle_walls(enabled);
                                 cx.notify();
                             })),
                     )

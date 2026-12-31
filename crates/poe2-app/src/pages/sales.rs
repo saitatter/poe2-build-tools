@@ -94,7 +94,9 @@ impl AppWindow {
                         ) {
                             Ok(rec) => {
                                 self.sales.session.words = if rec.new.is_empty() { "no new sales".into() } else { format!("{} new sale(s) recorded", rec.new.len()) };
-                                self.sales.refresh(&self.stash);
+                                if self.page == "sales" {
+                                    self.sales.refresh(&self.stash);
+                                }
                             }
                             Err(err) => {
                                 self.sales.session.words = format!("recording sales failed: {err}");

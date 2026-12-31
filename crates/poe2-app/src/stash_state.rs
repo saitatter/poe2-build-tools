@@ -122,6 +122,7 @@ pub struct StashState {
     pub pinned: Option<usize>,
     pub legend_open: bool,
     pub colors: stash_paint::ColorMap,
+    grid_enabled: bool,
     background: Option<stash_paint::TabBackground>,
     frames: Option<FrameKey>,
     pub tab_grid: Option<Grid>,
@@ -161,6 +162,10 @@ pub struct StashState {
 
 impl StashState {
     pub fn open(settings: Settings) -> Self {
+        Self::load(settings, true)
+    }
+
+    fn load(settings: Settings, grid_enabled: bool) -> Self {
         let data_dir = settings.home.join("data");
         let base_scan = data_dir.join("stash_open.txt");
         let icons_dir = data_dir.join("icons");
@@ -208,6 +213,7 @@ impl StashState {
             pinned: None,
             legend_open: false,
             colors,
+            grid_enabled,
             background: None,
             frames: None,
             tab_grid: None,
@@ -253,7 +259,7 @@ impl StashState {
 
     /// Open stash state with live Win32 click-through overlay for remnant choice price tags.
     pub fn open_with_overlay(settings: Settings) -> Self {
-        let mut st = Self::open(settings);
+        let mut st = Self::load(settings, false);
         let mut tags = PriceTagsState::with_overlay();
         tags.orbs = st.icons.raw_orbs.clone();
         st.choices = tags;
@@ -400,7 +406,15 @@ impl StashState {
         parts.join(" | ")
     }
 
+    pub(crate) fn enable_grid(&mut self) {
+        self.grid_enabled = true;
+        self.rebuild_tab_picture();
+    }
+
     pub fn rebuild_tab_picture(&mut self) {
+        if !self.grid_enabled {
+            return;
+        }
         if self.tab == ALL {
             self.background = None;
             self.frames = None;
@@ -1072,4 +1086,14 @@ fn stash_reuses_only_current_frames() {
     assert!(!Arc::ptr_eq(&filtered, state.tab_render.as_ref().unwrap()));
     state.open_tab(ALL);
     assert!(state.tab_render.is_none() && state.background.is_none() && state.tab_grid.is_none());
+}
+
+#[test]
+fn background_stash_defers_grid_until_first_visit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = StashState::load(Settings::of(dir.path()).unwrap(), false);
+    state.read_items();
+    assert!(state.background.is_none() && state.tab_render.is_none());
+    state.enable_grid();
+    assert!(state.background.is_some() && state.tab_render.is_some());
 }
