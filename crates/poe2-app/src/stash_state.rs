@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Full Stash page state: tabs, items, filtering, sorting, picture painting, marks, undo,
 //! Alt+E price check + remnant choice reader, background workers, and `Upkeep` integration.
-//! Mirrors `stash.py`, `stash_list.py`, `stash_menu.py`, `stash_shown.py`, `stash_strip.py`, `stash_work.py`, `tab_view.py`.
+mod remnants;
 use crate::{
     look::{AppClock, IconBank, LocalRates, ProgressBar, Rates, options_path, pob_install_dir, to_render_image},
     overlay::{self, ScreenBox},
@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -140,6 +140,7 @@ pub struct StashState {
     pub strip_prev: Option<StripImage>,
     pub list_drift: i32,
     pub ocr_seq: u64,
+    pub ocr_latest: Arc<AtomicU64>,
     pub ocr_tx: Option<Sender<(u64, RgbImage)>>,
     pub upkeep: Upkeep,
     pub ev_tx: Sender<StashEvent>,
@@ -224,6 +225,7 @@ impl StashState {
             strip_prev: None,
             list_drift: 0,
             ocr_seq: 0,
+            ocr_latest: Arc::new(AtomicU64::new(0)),
             ocr_tx: None,
             upkeep: Upkeep::new(),
             ev_tx,
@@ -300,65 +302,6 @@ impl StashState {
                 }
             }
         });
-    }
-
-    fn warm_ocr(&mut self) {
-        if self.ocr_tx.is_some() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel::<(u64, RgbImage)>();
-        let ev_tx = self.ev_tx.clone();
-        let settings = self.settings.clone();
-        let _ = std::thread::Builder::new().name("remnant-ocr".into()).spawn(move || {
-            let mut reader = match poe2::remnants::Reader::start() {
-                Ok(r) => r,
-                Err(err) => {
-                    for (seq, _) in rx {
-                        let _ = ev_tx.send(StashEvent::ChoicesRead { seq, rows: vec![], rates: Rates::new(), err: Some(err.clone()) });
-                    }
-                    return;
-                }
-            };
-            while let Ok((seq, shot)) = rx.recv() {
-                let cropped = poe2::remnants::part_of(&shot);
-                let high = f64::from(cropped.height());
-                let res = (|| -> Result<(Vec<ChoiceRow>, Rates), String> {
-                    let lines = reader.lines(&cropped)?;
-                    let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
-                    let ninja = market.ninja().map_err(|e| e.to_string())?;
-                    let mut rates = Rates::new();
-                    if let Ok(Some(d)) = market.divine() {
-                        rates.insert("divine".into(), d);
-                    }
-                    if let Ok(Some(c)) = market.rate("chaos") {
-                        rates.insert("chaos".into(), c);
-                    }
-                    let rows = poe2::remnants::choices(&lines, &ninja, high)
-                        .into_iter()
-                        .map(|r| ChoiceRow {
-                            name: r.name,
-                            count: r.count,
-                            low: r.low,
-                            high: r.high,
-                            top: r.top.round() as i32,
-                            edge: r.edge.round() as i32,
-                            icon: None,
-                            gathering: false,
-                        })
-                        .collect();
-                    Ok((rows, rates))
-                })();
-                match res {
-                    Ok((rows, rates)) => {
-                        let _ = ev_tx.send(StashEvent::ChoicesRead { seq, rows, rates, err: None });
-                    }
-                    Err(err) => {
-                        let _ = ev_tx.send(StashEvent::ChoicesRead { seq, rows: vec![], rates: Rates::new(), err: Some(err) });
-                    }
-                }
-            }
-        });
-        self.ocr_tx = Some(tx);
     }
 
     pub fn reload_tabs(&mut self) {
@@ -713,6 +656,7 @@ impl StashState {
         let tabs_list = stash_jobs::tabs(&self.base_scan);
         let Some((_, (scan_path, _))) = tabs_list.into_iter().find(|(n, _)| n == &self.tab) else { return };
         self.checking_again = self.checking;
+        self.cancel_choices();
         self.checking = false;
         self.collector = Collector::new(&scan_path, (2560, 1440)).ok();
         self.last_clip_seq = overlay::clipboard_change();
@@ -731,7 +675,7 @@ impl StashState {
             self.message = format!("hover an item in the game and press {}: its price is shown there", self.key_label);
         } else {
             self.panel.lock().unwrap().visible = false;
-            self.choices.hide();
+            self.cancel_choices();
             self.message = format!("price on {} is off", self.key_label);
         }
     }
@@ -918,7 +862,7 @@ impl StashState {
                     }
                 }
                 StashEvent::ChoicesRead { seq, rows, rates, err } => {
-                    if seq != self.ocr_seq {
+                    if seq != self.ocr_seq || !self.checking || (self.follows_list && (!self.choices.visible || self.choices.lost)) {
                         continue;
                     }
                     if let Some(e) = err {
@@ -965,8 +909,7 @@ impl StashState {
                         let clean = text.replace("\r\n", "\n");
                         let trimmed = clean.trim();
                         if is_item(trimmed) {
-                            self.ocr_seq += 1; // cancel any pending remnant OCR for this press
-                            self.choices.hide();
+                            self.cancel_choices();
                             let mods = self.choices_for_text(trimmed);
                             {
                                 let mut p = self.panel.lock().unwrap();
@@ -995,8 +938,7 @@ impl StashState {
         if self.key_down && !before && overlay::game().is_some() {
             self.key_wanted = Some(now_secs());
             self.panel.lock().unwrap().visible = false;
-            self.choices.hide();
-            self.follows_list = false;
+            self.cancel_choices();
             self.warm_ocr();
             return;
         }
@@ -1019,7 +961,6 @@ impl StashState {
         {
             self.sight_at = Some(now_secs());
             self.choices.place(box_);
-            self.ocr_seq += 1;
             self.list_drift = 0;
             self.strip_prev = None;
             if let Some(tx) = &self.ocr_tx {
@@ -1033,8 +974,7 @@ impl StashState {
             return;
         }
         let Some(box_) = (if self.choices.visible { overlay::game() } else { None }) else {
-            self.follows_list = false;
-            self.choices.hide();
+            self.cancel_choices();
             return;
         };
         let Some(pic) = overlay::picture(price_tags::strip(box_)) else { return };
@@ -1075,7 +1015,7 @@ impl StashState {
         if let Some(hand) = self.collector.take() {
             let _ = hand.finish();
         }
-        self.choices.hide();
+        self.cancel_choices();
     }
 }
 

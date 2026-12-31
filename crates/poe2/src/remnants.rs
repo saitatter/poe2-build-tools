@@ -235,7 +235,10 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     if near.len() == 1 && !COUNTED.is_match(&near[0].line.text) {
         return vec![]; // the name of a single orb is on the screen for many reasons
     }
-    let (first, last) = near.iter().fold((f64::MAX, f64::MIN), |(first, last), r| (first.min(r.line.top), last.max(r.line.top)));
+    // Include every reward-shaped line (Skill Level..., Support:..., Nx...) aligned on the same right edge
+    // so a single poe.ninja item at the bottom of a skill/support list still includes all skill rows above it.
+    let aligned = all.iter().filter(|r| (r.line.right - edge).abs() <= same && (r.known.is_some() || REWARD.is_match(&r.line.text)));
+    let (first, last) = aligned.fold((f64::MAX, f64::MIN), |(first, last), r| (first.min(r.line.top), last.max(r.line.top)));
     let room = high * 0.05; // one line above and below the known ones may be a choice without a price
     let inside = |r: &&&Read| (r.line.right - edge).abs() <= same && (first - room..=last + room).contains(&r.line.top) && letters(&r.name).len() >= 4;
     let mut rows: Vec<Row> = all

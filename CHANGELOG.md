@@ -36,6 +36,8 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- Late remnant prices no longer reopen a dismissed list. A trade rate limit stops the remaining lookups and clears pending indicators.
+- Fixed remnant choice detection when `Skill Level ...` / `Support: ...` rows appear above a single poe.ninja-priced item on the same right edge, and wired live trade-site gem price lookup and icon fetching (with per-row spinners) into the remnant overlay.
 - Made hover tooltips compact and properly wrapped so text never overflows the tooltip box.
 - Upgraded the Alt+E `PricePanel` overlay and Stash hover `Plate` to match PoE 2 in-game rendering 1:1 with Path of Building tiled headers (`itemsheader{rare,magic,unique,foil,gem,white}`), `itemsseparator*`, Fontin SmallCaps centered text, clickable modifier highlights with inline `min` roll fields directly on the plate, ornate double-bordered Search button with side diamonds, and dynamic content-fitted popup height.
 - Hid the automatic red wall shading on Expedition (keeping walls enforced silently when **Keep out of walls** is checked so only user paint-brush strokes are shown), vertically centered sidebar icon labels, and aligned the **Sales** page 1:1 with a clean monospace ledger report.

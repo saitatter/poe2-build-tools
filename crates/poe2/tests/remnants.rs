@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The part of tests/test_market.py about the choices of a remnant, as Windows reads them. Reading the picture is not ported yet.
+//! The part of the test suite about the choices of a remnant, as Windows reads them. Reading the picture is not ported yet.
 mod common;
 use common::{Fake, Hands, good, know, market, refusing};
 use poe2::{
@@ -91,6 +91,23 @@ fn a_list_without_a_single_price_is_still_a_list() {
     // also when a skill without a price stands above it
     let mixed = [(218.0, 715.0, "Skill Level 20: Conductive Runes"), (229.0, 715.0, "2x Gemcutter's Prism")];
     assert_eq!(choices(&lines(&mixed), &have(), 1440.0).len(), 2);
+
+    // a full list of 6 Skill Level 20 rows above a single poe.ninja-priced rune at the bottom must keep all 7 rows
+    let mut ninja = have();
+    ninja.insert("saqawal's rune of memory".into(), 5.3);
+    let runeshape = [
+        (292.0, 715.0, "Skill Level 20: Rain of Blades"),
+        (384.0, 714.0, "Skill Level 20: Wardbound Minions"),
+        (476.0, 715.0, "Skill Level 20: Voltaic Barrier"),
+        (568.0, 716.0, "Skill Level 20: Hollow Shell"),
+        (660.0, 715.0, "Skill Level 20: Explosive Transmutation"),
+        (752.0, 714.0, "Skill Level 20: Animus Splinters"),
+        (844.0, 715.0, "1x Saqawal's Rune of Memory"),
+    ];
+    let found = choices(&lines(&runeshape), &ninja, 1440.0);
+    assert_eq!(found.len(), 7, "all 6 skills + 1 rune must be detected: {found:?}");
+    assert_eq!(found[0].name, "Skill Level 20: Rain of Blades");
+    assert_eq!(found[6].low, Some(5.3));
 }
 
 #[test]
