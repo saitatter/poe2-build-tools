@@ -39,8 +39,61 @@ The Waystone tests compare filter order, modifier identity and roll boundaries.
 The remnant worker tests simulate cancellation and rate limiting. The Expedition
 undo test moves the detonator after a brush edit and checks both undo steps.
 
-For the next performance pass, measure remnant icon decoding during scrolling
-and Stash grid repainting with a populated local tab. Compare identical inputs
-before caching images. For further isolation, move shared focus and keyboard
-routing behind page-specific handlers and test page changes with an active
-field or drag. The current views still use GPUI's AppWindow context.
+## Remnants and Stash
+
+Run `cargo run --locked -p exilekit-app --example repaint`. The comparison
+uses the same example on the original code and after caching. Each run
+warms up once and takes the median of 11 batches. The figures below are the
+medians of three alternating pairs on the same machine and dev profile.
+
+| Render request | Calls per batch | Before | After | Time saved |
+| --- | ---: | ---: | ---: | ---: |
+| Scroll eight Remnant rows at 2560 by 1440 | 5 | 15.082 ms | 12.300 ms | 18.4% |
+| Change the filter on 144 Stash items | 2 | 50.413 ms | 4.264 ms | 91.5% |
+| Repeat an identical Stash request | 2 | 50.721 ms | <0.001 ms | Reused frame |
+
+The scroll case uses eight generated 96 by 96 PNG files. It includes the
+full overlay paint in memory and excludes OCR, the network and Windows
+compositing. The cache holds up to 64 thumbnails and clears when the list
+closes. The Stash case alternates between all and no matches. Reloading a
+tab invalidates its fitted background. An unchanged request returns before
+rasterization, below the precision of the printed timings.
+
+## Desktop process
+
+From PowerShell on Windows, run the following commands.
+
+```powershell
+cargo build --locked --bins
+./tools/bench_desktop.ps1 -Page stash -Runs 3 -Seconds 10
+./tools/bench_desktop.ps1 -Page waystones -Runs 3 -Seconds 1
+```
+
+The script uses a new home, temporary directory and instance port per launch.
+It measures elapsed time until Windows reports a responsive main window,
+then waits three seconds before sampling idle CPU. CPU is process time divided
+by elapsed time, expressed as a percentage of one logical core. Working set
+is resident memory and private bytes are private committed memory. Both are
+sampled at the end of the interval. Use the longer Stash interval for CPU.
+These measurements exclude Path of Building, existing profiles and live gameplay.
+Window readiness does not guarantee that the first GPUI frame has finished.
+
+The following medians cover three alternating launches per build and page,
+using the original build and the renamed ExileKit build. The baseline uses
+its original home variable. Both run with empty profiles.
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Stash startup | 242 ms | 239 ms |
+| Stash working set | 78.21 MiB | 81.16 MiB |
+| Stash private bytes | 89.72 MiB | 88.89 MiB |
+| Stash idle CPU, one core | 2.342% | 2.342% |
+| Waystones startup | 222 ms | 234 ms |
+| Waystones working set | 75.33 MiB | 68.00 MiB |
+| Waystones private bytes | 84.69 MiB | 77.37 MiB |
+
+Waystones opens without allocating the Stash grid and used about 7 MiB
+less memory in this comparison. Stash resident memory increased by 2.95 MiB.
+Startup varied from 226 to 257 ms on Stash and from 220 to 308 ms on
+Waystones across both builds. Idle CPU varied from 1.405% to 7.955% of one
+core. The samples do not establish a general startup or CPU improvement.

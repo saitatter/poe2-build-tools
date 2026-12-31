@@ -127,4 +127,5 @@
 - The checks of flake8-bugbear and flake8-simplify are on.
 
 ### Docs
+- Documented per-page startup, memory and CPU measurements and the repaint benchmark results.
 - The project is called poe2-tools; it was poe2-build-tools. The README begins with what the app does and how to start.
