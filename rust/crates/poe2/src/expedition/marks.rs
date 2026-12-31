@@ -73,7 +73,7 @@ impl Marks {
         self.avoid = state.avoid.clone();
     }
 
-    fn remember(&mut self) {
+    pub fn remember(&mut self) {
         self.past.push(self.state());
     }
 
@@ -97,7 +97,7 @@ impl Marks {
         self.places().min_by(|a, b| far(a).total_cmp(&far(b))).filter(|p| far(p) <= NEAR)
     }
 
-    fn add(&mut self, x: f64, y: f64) {
+    pub fn add(&mut self, x: f64, y: f64) {
         let place = Target::new(MARKED, x.trunc(), y.trunc());
         self.must.push(place.at());
         self.added.push(place);

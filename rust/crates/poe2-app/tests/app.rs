@@ -566,6 +566,8 @@ fn expedition_marks_reach_learning_and_map_marks() {
     exp.zoom(300.0, 200.0, true);
     assert!(exp.scale() > s0);
     exp.move_view(20.0, -10.0);
+    exp.fade_live("frames", 35);
+    assert_eq!(exp.shown.frames, 35);
     exp.fade("lines", 50);
     assert_eq!(exp.shown.lines, 50);
     assert!(store::exists(folder.join("view")).unwrap());
@@ -573,6 +575,23 @@ fn expedition_marks_reach_learning_and_map_marks() {
     assert!(exp.hidden);
     exp.hide_marks(false);
     assert!(!exp.hidden);
+
+    // Semi-transparent paint-brush masking: left = priority (+1), right = avoid (-1), undo restores
+    exp.clear_marks();
+    exp.begin_stroke();
+    exp.paint_brush_segment((95.0, 195.0), (105.0, 205.0), 1);
+    exp.finish_stroke((95.0, 195.0), true, false, true);
+    assert!(exp.marks.as_ref().unwrap().must.contains(&(100.0, 200.0)));
+    assert!(exp.mask_render.is_some());
+
+    exp.begin_stroke();
+    exp.paint_brush_segment((495.0, 195.0), (505.0, 205.0), -1);
+    exp.finish_stroke((495.0, 195.0), false, false, true);
+    assert!(exp.marks.as_ref().unwrap().forbid.contains(&(500.0, 200.0)));
+    assert!(!exp.marks.as_ref().unwrap().avoid.is_empty());
+
+    exp.undo();
+    assert!(!exp.marks.as_ref().unwrap().forbid.contains(&(500.0, 200.0)));
 }
 
 #[test]

@@ -21,8 +21,8 @@ use crate::{
     webview::{self, WebEvent},
 };
 use gpui::{
-    AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render,
-    ScrollDelta, ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
+    AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, ScrollDelta,
+    ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
 };
 use poe2::{
     config::Settings,
@@ -130,7 +130,10 @@ struct ExpDrag {
     from_y: f64,
     map_x: f64,
     map_y: f64,
+    last_x: f64,
+    last_y: f64,
     shift: bool,
+    painted: bool,
 }
 
 pub struct AppWindow {
@@ -161,9 +164,10 @@ pub struct AppWindow {
     panel_action_tx: Sender<PanelAction>,
     panel_action_rx: Receiver<PanelAction>,
     exp_drag: Option<ExpDrag>,
-    exp_slider_drag: Option<&'static str>,
-    exp_slider_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
+    exp_slider_drag: Option<(usize, &'static str)>,
+    exp_slider_bounds: [Rc<Cell<Bounds<Pixels>>>; 4],
     exp_canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+    exp_cursor: Option<(f32, f32)>,
     num_edit_buf: String,
     viewport_w: f32,
     viewport_h: f32,
@@ -290,8 +294,14 @@ impl AppWindow {
             panel_action_rx,
             exp_drag: None,
             exp_slider_drag: None,
-            exp_slider_bounds: [Rc::new(Cell::new(Bounds::default())), Rc::new(Cell::new(Bounds::default())), Rc::new(Cell::new(Bounds::default()))],
+            exp_slider_bounds: [
+                Rc::new(Cell::new(Bounds::default())),
+                Rc::new(Cell::new(Bounds::default())),
+                Rc::new(Cell::new(Bounds::default())),
+                Rc::new(Cell::new(Bounds::default())),
+            ],
             exp_canvas_bounds: Rc::new(Cell::new(Bounds::default())),
+            exp_cursor: None,
             num_edit_buf: String::new(),
             viewport_w: 1560.0,
             viewport_h: 960.0,
@@ -631,6 +641,18 @@ impl AppWindow {
             self.expedition.hide_marks(true);
             cx.notify();
             return;
+        }
+        if self.page == "expedition" && self.focused_field == TextFieldFocus::None {
+            if key == "[" {
+                self.expedition.brush_radius = (self.expedition.brush_radius - 6.0).clamp(14.0, 96.0);
+                cx.notify();
+                return;
+            }
+            if key == "]" {
+                self.expedition.brush_radius = (self.expedition.brush_radius + 6.0).clamp(14.0, 96.0);
+                cx.notify();
+                return;
+            }
         }
 
         if key == "escape" {
@@ -1900,6 +1922,15 @@ impl AppWindow {
         (share * 100.0).round() as u8
     }
 
+    fn apply_exp_slider(&mut self, idx: usize, key: &'static str, x: Pixels) {
+        let pct = self.slider_pct_from_x(idx, x);
+        if key == "brush" {
+            self.expedition.brush_radius = 14.0 + (f32::from(pct) / 100.0) * (96.0 - 14.0);
+        } else {
+            self.expedition.fade_live(key, pct);
+        }
+    }
+
     fn render_expedition(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_marks = self.expedition.marks.is_some();
         let count_focused = self.focused_field == TextFieldFocus::ExpCount;
@@ -1910,14 +1941,14 @@ impl AppWindow {
         } else {
             self.expedition.most_remnants.map_or_else(|| "any".into(), |n| n.to_string())
         };
+        let brush_pct = (((self.expedition.brush_radius - 14.0) / (96.0 - 14.0)).clamp(0.0, 1.0) * 100.0).round() as u8;
 
-        let make_slider = |idx: usize, key: &'static str, title: &'static str, val: u8, cx: &mut Context<Self>| {
+        let make_slider = |idx: usize, key: &'static str, title: &'static str, val: u8, help_txt: String, width: f32, cx: &mut Context<Self>| {
             let bounds_cell = self.exp_slider_bounds[idx].clone();
-            let help = format!("How strongly the {} are drawn on the map.", title.to_lowercase());
-            div().flex().flex_row().items_center().gap(px(6.0)).child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(title)).child(
-                slider_visual(val, 90.0)
+            div().flex().flex_row().items_center().gap(px(5.0)).child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(title)).child(
+                slider_visual(val, width)
                     .id(gpui::SharedString::from(format!("exp-sl-{key}")))
-                    .tooltip(move |_, cx| tooltip_view(title, help.clone(), "", cx))
+                    .tooltip(move |_, cx| tooltip_view(title, help_txt.clone(), "", cx))
                     .child(
                         canvas(
                             move |bounds, _, _| {
@@ -1931,23 +1962,23 @@ impl AppWindow {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                            this.exp_slider_drag = Some(key);
-                            let pct = this.slider_pct_from_x(idx, ev.position.x);
-                            this.expedition.fade(key, pct);
+                            this.exp_slider_drag = Some((idx, key));
+                            this.apply_exp_slider(idx, key, ev.position.x);
                             cx.notify();
                         }),
                     )
                     .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                        if this.exp_slider_drag == Some(key) {
-                            let pct = this.slider_pct_from_x(idx, ev.position.x);
-                            this.expedition.fade(key, pct);
+                        if this.exp_slider_drag == Some((idx, key)) {
+                            this.apply_exp_slider(idx, key, ev.position.x);
                             cx.notify();
                         }
                     }))
                     .on_mouse_up(
                         MouseButton::Left,
-                        cx.listener(|this, _, _, _| {
-                            this.exp_slider_drag = None;
+                        cx.listener(move |this, _, _, _| {
+                            if this.exp_slider_drag.take().is_some() && key != "brush" {
+                                this.expedition.save_view();
+                            }
                         }),
                     ),
             )
@@ -2145,25 +2176,107 @@ impl AppWindow {
                         })),
                     )
                     .child(div().flex_1())
-                    .child(make_slider(0, "lines", "Lines", self.expedition.shown.lines, cx))
+                    .child(make_slider(
+                        3,
+                        "brush",
+                        "Brush",
+                        brush_pct,
+                        "Brush radius for left-drag (priority) and right-drag (avoid) painting. Keys: [ and ].".into(),
+                        66.0,
+                        cx,
+                    ))
                     .child(div().w(px(6.0)))
-                    .child(make_slider(1, "numbers", "Numbers", self.expedition.shown.numbers, cx))
+                    .child(make_slider(
+                        0,
+                        "lines",
+                        "Lines",
+                        self.expedition.shown.lines,
+                        "How strongly the blast circles and connecting lines are drawn.".into(),
+                        78.0,
+                        cx,
+                    ))
                     .child(div().w(px(6.0)))
-                    .child(make_slider(2, "frames", "Icon frames", self.expedition.shown.frames, cx)),
+                    .child(make_slider(1, "numbers", "Numbers", self.expedition.shown.numbers, "How strongly the numbers and START label are drawn.".into(), 78.0, cx))
+                    .child(div().w(px(6.0)))
+                    .child(make_slider(
+                        2,
+                        "frames",
+                        "Icon frames",
+                        self.expedition.shown.frames,
+                        "How strongly the colored icon frames are drawn (does not affect the mask).".into(),
+                        78.0,
+                        cx,
+                    )),
             )
             .when(!self.expedition.status.is_empty() || self.expedition.bar.share > 0.0, |el| {
                 el.child(div().w_full().h(px(28.0)).flex().items_center().child(self.expedition.bar.render_inline("")))
             });
 
         let exp_canvas_tracker = self.exp_canvas_bounds.clone();
-        let body: AnyElement = if let Some(pic) = self.expedition.rendered.clone() {
+        let body: AnyElement = if let (Some(base_pic), Some(raw_img)) = (self.expedition.rendered.clone(), &self.expedition.image) {
+            let scale = self.expedition.scale();
+            let (left_c, top_c) = self.expedition.corner();
+            let img_left = -(left_c * scale) as f32;
+            let img_top = -(top_c * scale) as f32;
+            let img_w = (f64::from(raw_img.width()) * scale) as f32;
+            let img_h = (f64::from(raw_img.height()) * scale) as f32;
+
+            let mut layers = div().absolute().left(px(img_left)).top(px(img_top)).w(px(img_w)).h(px(img_h)).child(img(base_pic).absolute().inset_0().size_full());
+
+            if !self.expedition.hidden {
+                if let Some(m) = self.expedition.mask_render.clone() {
+                    layers = layers.child(img(m).absolute().inset_0().size_full());
+                }
+                if self.expedition.shown.frames > 0
+                    && let Some(f) = self.expedition.frames_render.clone()
+                {
+                    layers = layers.child(div().absolute().inset_0().opacity(f32::from(self.expedition.shown.frames) / 100.0).child(img(f).size_full()));
+                }
+                if let Some(u) = self.expedition.marks_render.clone() {
+                    layers = layers.child(img(u).absolute().inset_0().size_full());
+                }
+                if self.expedition.shown.lines > 0
+                    && let Some(l) = self.expedition.lines_render.clone()
+                {
+                    layers = layers.child(div().absolute().inset_0().opacity(f32::from(self.expedition.shown.lines) / 100.0).child(img(l).size_full()));
+                }
+                if self.expedition.shown.numbers > 0
+                    && let Some(n) = self.expedition.numbers_render.clone()
+                {
+                    layers = layers.child(div().absolute().inset_0().opacity(f32::from(self.expedition.shown.numbers) / 100.0).child(img(n).size_full()));
+                }
+            }
+
+            let cursor_ring = self.exp_cursor.map(|(cx_p, cy_p)| {
+                let rw = (f64::from(self.expedition.brush_radius) * scale) as f32;
+                let rh = (f64::from(self.expedition.brush_radius) * poe2::expedition::SQUASH * scale) as f32;
+                let (border_col, fill_col) = match self.exp_drag.map(|d| d.button) {
+                    Some(MouseButton::Left) => (hex(0x40ff98), hex_alpha(0x30ff90, 40)),
+                    Some(MouseButton::Right) => (hex(0xff4050), hex_alpha(0xff3848, 45)),
+                    _ => (hex_alpha(0xffffff, 145), hex_alpha(0xffffff, 14)),
+                };
+                div()
+                    .absolute()
+                    .left(px(cx_p - rw))
+                    .top(px(cy_p - rh))
+                    .w(px(rw * 2.0))
+                    .h(px(rh * 2.0))
+                    .rounded(px(rw.max(rh)))
+                    .bg(fill_col)
+                    .border_1()
+                    .border_color(border_col)
+            });
+
             div()
                 .id("exp-map-canvas")
                 .flex_1()
                 .w_full()
                 .relative()
+                .overflow_hidden()
                 .bg(hex(BACK))
                 .cursor_crosshair()
+                .child(layers)
+                .when_some(cursor_ring, |el, ring| el.child(ring))
                 .child(
                     canvas(
                         move |bounds, _, _| {
@@ -2176,18 +2289,44 @@ impl AppWindow {
                 )
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                         let (lx, ly) = this.exp_local_pos(ev.position);
                         let (mx, my) = this.expedition.on_map(lx, ly);
-                        this.exp_drag = Some(ExpDrag { button: MouseButton::Left, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: ev.modifiers.shift });
+                        if !ev.modifiers.shift {
+                            this.expedition.begin_stroke();
+                        }
+                        this.exp_drag = Some(ExpDrag {
+                            button: MouseButton::Left,
+                            from_x: lx,
+                            from_y: ly,
+                            map_x: mx,
+                            map_y: my,
+                            last_x: mx,
+                            last_y: my,
+                            shift: ev.modifiers.shift,
+                            painted: false,
+                        });
+                        cx.notify();
                     }),
                 )
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                         let (lx, ly) = this.exp_local_pos(ev.position);
                         let (mx, my) = this.expedition.on_map(lx, ly);
-                        this.exp_drag = Some(ExpDrag { button: MouseButton::Right, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: false });
+                        this.expedition.begin_stroke();
+                        this.exp_drag = Some(ExpDrag {
+                            button: MouseButton::Right,
+                            from_x: lx,
+                            from_y: ly,
+                            map_x: mx,
+                            map_y: my,
+                            last_x: mx,
+                            last_y: my,
+                            shift: false,
+                            painted: false,
+                        });
+                        cx.notify();
                     }),
                 )
                 .on_mouse_down(
@@ -2195,39 +2334,73 @@ impl AppWindow {
                     cx.listener(|this, ev: &MouseDownEvent, _, _| {
                         let (lx, ly) = this.exp_local_pos(ev.position);
                         let (mx, my) = this.expedition.on_map(lx, ly);
-                        this.exp_drag = Some(ExpDrag { button: MouseButton::Middle, from_x: lx, from_y: ly, map_x: mx, map_y: my, shift: false });
+                        this.exp_drag = Some(ExpDrag {
+                            button: MouseButton::Middle,
+                            from_x: lx,
+                            from_y: ly,
+                            map_x: mx,
+                            map_y: my,
+                            last_x: mx,
+                            last_y: my,
+                            shift: false,
+                            painted: false,
+                        });
                     }),
                 )
                 .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                    if let Some(drag) = this.exp_drag
-                        && drag.button == MouseButton::Middle
-                    {
-                        let (lx, ly) = this.exp_local_pos(ev.position);
+                    let (lx, ly) = this.exp_local_pos(ev.position);
+                    this.exp_cursor = Some((lx as f32, ly as f32));
+                    if let Some(mut drag) = this.exp_drag {
                         let now = this.expedition.on_map(lx, ly);
-                        this.expedition.move_view(drag.map_x - now.0, drag.map_y - now.1);
-                        cx.notify();
+                        match drag.button {
+                            MouseButton::Middle => {
+                                this.expedition.move_view(drag.map_x - now.0, drag.map_y - now.1);
+                            }
+                            MouseButton::Left if !drag.shift => {
+                                let moved = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
+                                if drag.painted || moved {
+                                    let prev = if drag.painted { (drag.last_x, drag.last_y) } else { (drag.map_x, drag.map_y) };
+                                    this.expedition.paint_brush_segment(prev, now, 1);
+                                    drag.painted = true;
+                                    drag.last_x = now.0;
+                                    drag.last_y = now.1;
+                                    this.exp_drag = Some(drag);
+                                }
+                            }
+                            MouseButton::Right => {
+                                let moved = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
+                                if drag.painted || moved {
+                                    let prev = if drag.painted { (drag.last_x, drag.last_y) } else { (drag.map_x, drag.map_y) };
+                                    this.expedition.paint_brush_segment(prev, now, -1);
+                                    drag.painted = true;
+                                    drag.last_x = now.0;
+                                    drag.last_y = now.1;
+                                    this.exp_drag = Some(drag);
+                                }
+                            }
+                            _ => {}
+                        }
                     }
+                    cx.notify();
                 }))
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseUpEvent, _, cx| {
-                        if let Some(drag) = this.exp_drag.take() {
-                            let (lx, ly) = this.exp_local_pos(ev.position);
-                            let far = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
-                            let r = if far { this.expedition.pulled((drag.map_x, drag.map_y), lx, ly) } else { 0.0 };
-                            this.expedition.mark(drag.map_x, drag.map_y, r, true, drag.shift);
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(drag) = this.exp_drag.take()
+                            && drag.button == MouseButton::Left
+                        {
+                            this.expedition.finish_stroke((drag.map_x, drag.map_y), true, drag.shift, drag.painted);
                             cx.notify();
                         }
                     }),
                 )
                 .on_mouse_up(
                     MouseButton::Right,
-                    cx.listener(|this, ev: &MouseUpEvent, _, cx| {
-                        if let Some(drag) = this.exp_drag.take() {
-                            let (lx, ly) = this.exp_local_pos(ev.position);
-                            let far = (lx - drag.from_x).abs().max((ly - drag.from_y).abs()) >= DRAG;
-                            let r = if far { this.expedition.pulled((drag.map_x, drag.map_y), lx, ly) } else { 0.0 };
-                            this.expedition.mark(drag.map_x, drag.map_y, r, false, false);
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(drag) = this.exp_drag.take()
+                            && drag.button == MouseButton::Right
+                        {
+                            this.expedition.finish_stroke((drag.map_x, drag.map_y), false, false, drag.painted);
                             cx.notify();
                         }
                     }),
@@ -2249,7 +2422,6 @@ impl AppWindow {
                         cx.notify();
                     }
                 }))
-                .child(img(pic).size_full())
                 .into_any_element()
         } else {
             div()
@@ -3051,11 +3223,8 @@ impl Render for AppWindow {
         self.viewport_h = f32::from(vp.height).max(400.0);
         let side_w = if self.narrow { NARROW } else { WIDE };
         let exp_vp = ((self.viewport_w - side_w).max(400.0) as f64, (self.viewport_h - 108.0).max(300.0) as f64);
-        if (self.expedition.viewport.0 - exp_vp.0).abs() > 4.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 4.0 {
+        if (self.expedition.viewport.0 - exp_vp.0).abs() > 1.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 1.0 {
             self.expedition.viewport = exp_vp;
-            if self.expedition.image.is_some() {
-                self.expedition.rebuild_preview();
-            }
         }
 
         let content: AnyElement = match self.page.as_str() {
@@ -3072,6 +3241,22 @@ impl Render for AppWindow {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_key))
             .on_key_up(cx.listener(Self::handle_key_up))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if let Some((idx, key)) = this.exp_slider_drag {
+                    this.apply_exp_slider(idx, key, ev.position.x);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    if let Some((_, key)) = this.exp_slider_drag.take()
+                        && key != "brush"
+                    {
+                        this.expedition.save_view();
+                    }
+                }),
+            )
             .size_full()
             .bg(hex(BACK))
             .text_color(hex(TEXT))

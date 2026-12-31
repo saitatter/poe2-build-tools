@@ -28,6 +28,10 @@ impl Ground {
         x >= 0.0 && y >= 0.0 && x < self.width as f64 && y < self.height as f64 && cells[y as usize * self.width + x as usize]
     }
 
+    pub fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
     /// Outside of what was read nothing is known, and it counts as closed.
     pub fn is_open(&self, spot: Point) -> bool {
         self.is(&self.open, spot)

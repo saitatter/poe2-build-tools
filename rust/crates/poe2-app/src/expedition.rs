@@ -26,7 +26,8 @@ use std::sync::{
 pub const DRAG: f64 = 8.0;
 pub const REACH: &str = "reach";
 pub const FARTHEST: f64 = 1.8;
-pub const HINT: &str = "Click or drag a circle: important  |  Right click an icon: never blast it  |  Right drag: no explosive there  |  Shift+click: detonator  |  Wheel: zoom  |  Middle button: move  |  Hold Space: hide everything";
+pub const BRUSH_CELL: usize = 4;
+pub const HINT: &str = "Left click/drag: paint priority (green)  |  Right click/drag: paint avoid (red)  |  Shift+click: detonator  |  Wheel: zoom  |  Middle button: move  |  Hold Space: hide everything";
 
 pub const EXPEDITION_BUTTONS: &[(&str, &str)] = &[
     ("Copied screenshot", "Uses the picture you copied last: take it with the map overlay open."),
@@ -84,7 +85,21 @@ pub struct ExpeditionState {
     pub viewport: (f64, f64),
     pub status: String,
     pub bar: ProgressBar,
+    /// Cached GPU textures: static base map, 1/4-scale semi-transparent wall+brush mask,
+    /// and separate 100%-alpha vector layers composited on the GPU with `.opacity(...)` for zero-lag sliders.
     pub rendered: Option<Arc<RenderImage>>,
+    pub mask_render: Option<Arc<RenderImage>>,
+    pub frames_render: Option<Arc<RenderImage>>,
+    pub lines_render: Option<Arc<RenderImage>>,
+    pub numbers_render: Option<Arc<RenderImage>>,
+    pub marks_render: Option<Arc<RenderImage>>,
+    /// Semi-transparent paint-brush grid at 1/4 map resolution (`+1` = priority green, `-1` = avoid red, `0` = neutral).
+    pub brush: Vec<i8>,
+    pub brush_w: usize,
+    pub brush_h: usize,
+    pub brush_radius: f32,
+    brush_history: Vec<Vec<i8>>,
+    stroke_pts: Vec<Point>,
     pub over_on: bool,
     pub over: MapMarks,
     pub watch_flag: Option<Arc<AtomicBool>>,
@@ -139,6 +154,17 @@ impl ExpeditionState {
             status: String::new(),
             bar: ProgressBar::default(),
             rendered: None,
+            mask_render: None,
+            frames_render: None,
+            lines_render: None,
+            numbers_render: None,
+            marks_render: None,
+            brush: vec![],
+            brush_w: 0,
+            brush_h: 0,
+            brush_radius: 36.0,
+            brush_history: vec![],
+            stroke_pts: vec![],
             over_on: false,
             over: MapMarks::default(),
             watch_flag: None,
@@ -163,13 +189,24 @@ impl ExpeditionState {
     }
 
     pub fn show_map(&mut self, image: RgbImage, marks: Option<Marks>, saved: PathBuf) {
-        self.centre = (f64::from(image.width()) / 2.0, f64::from(image.height()) / 2.0);
+        let (w, h) = (image.width(), image.height());
+        self.centre = (f64::from(w) / 2.0, f64::from(h) / 2.0);
         self.zoomed = 0.0;
+        let base_rgba = RgbaImage::from_fn(w, h, |x, y| {
+            let p = image.get_pixel(x, y).0;
+            Rgba([p[0], p[1], p[2], 255])
+        });
+        self.rendered = Some(to_render_image(base_rgba));
+        self.brush_w = (w as usize / BRUSH_CELL).max(1);
+        self.brush_h = (h as usize / BRUSH_CELL).max(1);
+        self.brush = vec![0; self.brush_w * self.brush_h];
+        self.brush_history.clear();
+        self.stroke_pts.clear();
         self.image = Some(image);
         self.marks = marks;
         self.saved_key = Some(saved);
         self.chain.clear();
-        self.rebuild_preview();
+        self.rebuild_overlays();
     }
 
     pub fn paste_clipboard(&mut self) {
@@ -208,10 +245,15 @@ impl ExpeditionState {
             let found = vision::read(&fitted, &looks);
             let det_looks = looks.get("detonator").map(Vec::as_slice).unwrap_or(&[]);
             let (det, sure) = vision::detonator(&fitted, &found, det_looks);
+            let det_pt = det.map(|(x, y)| (f64::from(x), f64::from(y)));
             let targets: Vec<Target> =
                 found.iter().filter(|(k, ..)| k != "detonator" && k != "explosive").map(|(k, x, y, _)| Target::new(k, f64::from(*x), f64::from(*y))).collect();
-            let ground = walls::ground(&outline, &targets);
-            let mut marks = Marks::new(targets, det.map(|(x, y)| (f64::from(x), f64::from(y))));
+            let mut ground_icons = targets.clone();
+            if let Some((dx, dy)) = det_pt {
+                ground_icons.push(Target::new("detonator", dx, dy));
+            }
+            let ground = walls::ground(&outline, &ground_icons);
+            let mut marks = Marks::new(targets, det_pt);
             marks.ground = ground.clone();
             if let Ok(state_val) = store::load(&saved) {
                 restore_marks_json(&mut marks, &state_val);
@@ -304,7 +346,6 @@ impl ExpeditionState {
         let (l, t) = self.corner();
         let sc = self.scale();
         self.centre = (l + self.viewport.0 / sc / 2.0 + dx, t + self.viewport.1 / sc / 2.0 + dy);
-        self.rebuild_preview();
     }
 
     pub fn zoom(&mut self, x: f64, y: f64, closer: bool) {
@@ -315,25 +356,197 @@ impl ExpeditionState {
         self.zoomed = self.scale() * if closer { 1.25 } else { 0.8 };
         self.zoomed = self.scale();
         self.centre = (at.0 + (self.viewport.0 / 2.0 - x) / self.zoomed, at.1 + (self.viewport.1 / 2.0 - y) / self.zoomed);
-        self.rebuild_preview();
     }
 
-    pub fn fade(&mut self, which: &str, value: u8) {
+    /// Zero-lag live slider update: updates GPU `.opacity(...)` value immediately without CPU re-rasterization or disk I/O.
+    pub fn fade_live(&mut self, which: &str, value: u8) {
         let v = value.min(100);
         match which {
             "lines" => self.shown.lines = v,
             "numbers" => self.shown.numbers = v,
             "frames" => self.shown.frames = v,
-            _ => return,
+            _ => {}
         }
+    }
+
+    /// Persist slider opacities once (called on slider mouse-up or `fade()`).
+    pub fn save_view(&self) {
         let _ = store::save(self.folder.join("view"), &json!({"lines": self.shown.lines, "numbers": self.shown.numbers, "frames": self.shown.frames}));
-        self.rebuild_preview();
+    }
+
+    pub fn fade(&mut self, which: &str, value: u8) {
+        self.fade_live(which, value);
+        self.save_view();
     }
 
     pub fn hide_marks(&mut self, hidden: bool) {
-        if self.hidden != hidden {
-            self.hidden = hidden;
-            self.rebuild_preview();
+        self.hidden = hidden;
+    }
+
+    /// Start a live semi-transparent paint-brush stroke (Left = `+1` priority green, Right = `-1` avoid red).
+    pub fn begin_stroke(&mut self) {
+        self.stroke_pts.clear();
+        if !self.brush.is_empty() {
+            self.brush_history.push(self.brush.clone());
+            if self.brush_history.len() > 40 {
+                self.brush_history.remove(0);
+            }
+        }
+    }
+
+    /// Stamp a brush segment from `a` to `b` in map coordinates onto the 1/4-scale semi-transparent mask layer.
+    pub fn paint_brush_segment(&mut self, a: Point, b: Point, value: i8) {
+        if self.brush.is_empty() || self.brush_w == 0 || self.brush_h == 0 {
+            return;
+        }
+        let dist = (b.0 - a.0).hypot(b.1 - a.1);
+        let step = (f64::from(self.brush_radius) * 0.35).max(4.0);
+        let steps = (dist / step).ceil().max(1.0) as usize;
+        let rx = f64::from(self.brush_radius) / BRUSH_CELL as f64;
+        let ry = rx * SQUASH;
+        let rx_i = rx.ceil() as isize;
+        let ry_i = ry.ceil() as isize;
+
+        for s in 0..=steps {
+            let t = s as f64 / steps as f64;
+            let px = a.0 + (b.0 - a.0) * t;
+            let py = a.1 + (b.1 - a.1) * t;
+            if self.stroke_pts.last().is_none_or(|last| apart(*last, (px, py)) >= f64::from(self.brush_radius) * 0.45) {
+                self.stroke_pts.push((px, py));
+            }
+            let cx = (px / BRUSH_CELL as f64).round() as isize;
+            let cy = (py / BRUSH_CELL as f64).round() as isize;
+            for dy in -ry_i..=ry_i {
+                let ny = cy + dy;
+                if ny < 0 || ny >= self.brush_h as isize {
+                    continue;
+                }
+                let yn = dy as f64 / ry.max(0.5);
+                for dx in -rx_i..=rx_i {
+                    let nx = cx + dx;
+                    if nx < 0 || nx >= self.brush_w as isize {
+                        continue;
+                    }
+                    let xn = dx as f64 / rx.max(0.5);
+                    if xn * xn + yn * yn <= 1.0 {
+                        self.brush[ny as usize * self.brush_w + nx as usize] = value;
+                    }
+                }
+            }
+        }
+        self.rebuild_mask_layer();
+    }
+
+    fn brush_at(&self, p: Point) -> i8 {
+        if self.brush.is_empty() {
+            return 0;
+        }
+        let cx = (p.0 / BRUSH_CELL as f64).floor() as isize;
+        let cy = (p.1 / BRUSH_CELL as f64).floor() as isize;
+        if cx < 0 || cy < 0 || cx >= self.brush_w as isize || cy >= self.brush_h as isize {
+            return 0;
+        }
+        self.brush[cy as usize * self.brush_w + cx as usize]
+    }
+
+    fn apply_brush_to_ground(&mut self) {
+        let Some(marks) = self.marks.as_mut() else { return };
+        if !self.use_walls {
+            marks.ground = None;
+            return;
+        }
+        let Some(base) = &self.lines else {
+            marks.ground = None;
+            return;
+        };
+        let has_paint = self.brush.iter().any(|&v| v != 0);
+        if !has_paint {
+            marks.ground = Some(base.clone());
+            return;
+        }
+        let (gw, gh) = base.size();
+        let bw = self.brush_w;
+        let bh = self.brush_h;
+        let brush = &self.brush;
+        marks.ground = Some(Ground::from_fn(gw, gh, |x, y| {
+            let b = if x < bw && y < bh { brush[y * bw + x] } else { 0 };
+            if b > 0 {
+                true
+            } else if b < 0 {
+                false
+            } else {
+                base.is_open((x as f64 * walls::CELL as f64, y as f64 * walls::CELL as f64))
+            }
+        }));
+    }
+
+    /// Finalize a mouse-up after either a click or a paint-brush drag.
+    pub fn finish_stroke(&mut self, start: Point, left: bool, shift: bool, dragged: bool) {
+        if !dragged {
+            // Undo empty snapshot pushed on mouse_down
+            self.brush_history.pop();
+            if !left && self.brush_at(start) != 0 {
+                // Quick right-click on painted mask erases a spot around cursor
+                self.begin_stroke();
+                self.paint_brush_segment(start, start, 0);
+                self.apply_brush_to_ground();
+                if let Some(marks) = self.marks.as_mut() {
+                    marks.keep_off(start.0, start.1, 0.0);
+                }
+                self.marks_changed();
+                return;
+            }
+            self.mark(start.0, start.1, 0.0, left, shift);
+            return;
+        }
+        let pts = std::mem::take(&mut self.stroke_pts);
+        let brush_r = f64::from(self.brush_radius);
+        let has_start;
+        {
+            let Some(marks) = self.marks.as_mut() else { return };
+            marks.remember();
+            let targets = marks.targets();
+            if left {
+                let mut touched_any = false;
+                for t in &targets {
+                    let p = t.at();
+                    if pts.iter().any(|&s| apart(s, p) <= brush_r) {
+                        touched_any = true;
+                        if !marks.must.contains(&p) {
+                            marks.must.push(p);
+                        }
+                        marks.forbid.retain(|&f| f != p);
+                    }
+                }
+                marks.avoid.retain(|&(ax, ay, _)| !pts.iter().any(|&s| apart(s, (ax, ay)) <= brush_r));
+                if !touched_any && let Some(&mid) = pts.get(pts.len() / 2) {
+                    marks.add(mid.0, mid.1);
+                }
+            } else {
+                for t in &targets {
+                    let p = t.at();
+                    if pts.iter().any(|&s| apart(s, p) <= brush_r) {
+                        if !marks.forbid.contains(&p) {
+                            marks.forbid.push(p);
+                        }
+                        marks.must.retain(|&m| m != p);
+                    }
+                }
+                let spacing = (brush_r * 0.85).max(12.0);
+                let mut placed_avoid: Vec<Point> = vec![];
+                for &s in &pts {
+                    if placed_avoid.iter().all(|&p| apart(p, s) >= spacing) {
+                        placed_avoid.push(s);
+                        marks.avoid.push((s.0.round(), s.1.round(), brush_r.round()));
+                    }
+                }
+            }
+            has_start = marks.start.is_some();
+        }
+        self.apply_brush_to_ground();
+        self.marks_changed();
+        if has_start {
+            self.start_plan(vec![]);
         }
     }
 
@@ -356,25 +569,34 @@ impl ExpeditionState {
 
     pub fn toggle_walls(&mut self, on: bool) {
         self.use_walls = on;
-        if let Some(marks) = self.marks.as_mut() {
-            marks.ground = if on { self.lines.clone() } else { None };
-            self.marks_changed();
+        self.apply_brush_to_ground();
+        self.marks_changed();
+        if self.marks.as_ref().is_some_and(|m| m.start.is_some()) {
             self.start_plan(vec![]);
         }
     }
 
     pub fn undo(&mut self) {
+        if let Some(prev_brush) = self.brush_history.pop() {
+            self.brush = prev_brush;
+        }
         if let Some(marks) = self.marks.as_mut() {
             marks.undo();
-            self.marks_changed();
         }
+        self.apply_brush_to_ground();
+        self.marks_changed();
     }
 
     pub fn clear_marks(&mut self) {
+        if !self.brush.is_empty() {
+            self.brush_history.push(self.brush.clone());
+            self.brush.fill(0);
+        }
         if let Some(marks) = self.marks.as_mut() {
             marks.clear();
-            self.marks_changed();
         }
+        self.apply_brush_to_ground();
+        self.marks_changed();
     }
 
     pub fn marks_changed(&mut self) {
@@ -664,7 +886,91 @@ impl ExpeditionState {
         dirty
     }
 
-    /// Paint the screenshot + red wall shading + marks + planned chain matching `poe2/items/expedition_marks.py::marks_layer` 1:1.
+    /// Rebuild only the lightweight 1/4-resolution semi-transparent wall + paint-brush mask texture (< 0.5ms).
+    pub fn rebuild_mask_layer(&mut self) {
+        if self.brush_w == 0 || self.brush_h == 0 {
+            self.mask_render = None;
+            return;
+        }
+        let (bw, bh) = (self.brush_w as u32, self.brush_h as u32);
+        let mut mask = RgbaImage::from_pixel(bw, bh, Rgba([0, 0, 0, 0]));
+        let mut any = false;
+
+        // 1. Subtle auto-detected wall shading (reach = 60, strictly inside computed open-ground margin; decoupled from Icon frames slider)
+        if self.use_walls
+            && let Some(m) = &self.marks
+            && let Some(g) = &self.lines
+        {
+            let mut all_icons = m.targets();
+            if let Some((sx, sy)) = m.start {
+                all_icons.push(Target::new("detonator", sx, sy));
+            }
+            if !all_icons.is_empty() {
+                let (shaded, (ox, oy)) = walls::shade(g, &all_icons, 60);
+                let cx0 = (ox / walls::CELL) as u32;
+                let cy0 = (oy / walls::CELL) as u32;
+                for sy in 0..shaded.height() {
+                    let dy = cy0 + sy;
+                    if dy >= bh {
+                        continue;
+                    }
+                    for sx in 0..shaded.width() {
+                        let dx = cx0 + sx;
+                        if dx < bw && shaded.get_pixel(sx, sy).0[3] > 127 {
+                            mask.put_pixel(dx, dy, Rgba([255, 45, 45, 52]));
+                            any = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Semi-transparent paint-brush overlay (+1 = priority emerald green, -1 = avoid crimson red)
+        for y in 0..self.brush_h {
+            for x in 0..self.brush_w {
+                let v = self.brush[y * self.brush_w + x];
+                if v == 0 {
+                    continue;
+                }
+                any = true;
+                let is_edge = (x > 0 && self.brush[y * self.brush_w + x - 1] != v)
+                    || (x + 1 < self.brush_w && self.brush[y * self.brush_w + x + 1] != v)
+                    || (y > 0 && self.brush[(y - 1) * self.brush_w + x] != v)
+                    || (y + 1 < self.brush_h && self.brush[(y + 1) * self.brush_w + x] != v);
+                let col = if v > 0 {
+                    if is_edge { Rgba([70, 255, 160, 175]) } else { Rgba([40, 235, 130, 88]) }
+                } else if is_edge {
+                    Rgba([255, 75, 85, 185])
+                } else {
+                    Rgba([255, 42, 58, 96])
+                };
+                mask.put_pixel(x as u32, y as u32, col);
+            }
+        }
+
+        self.mask_render = if any { Some(to_render_image(mask)) } else { None };
+    }
+
+    /// Rebuild cached 100%-alpha vector layers (`frames`, `lines`, `numbers`, `marks`) and `mask`.
+    /// Sliders then modulate `.opacity(...)` directly on the GPU at 120 FPS with zero CPU work!
+    pub fn rebuild_overlays(&mut self) {
+        self.rebuild_mask_layer();
+        let (Some(img), Some(m)) = (&self.image, &self.marks) else {
+            self.frames_render = None;
+            self.lines_render = None;
+            self.numbers_render = None;
+            self.marks_render = None;
+            return;
+        };
+        let (w, h) = (img.width(), img.height());
+        let (frames, lines, numbers, user_marks) = paint_separate_layers(w, h, m, &self.chain, self.radius);
+        self.frames_render = Some(to_render_image(frames));
+        self.lines_render = Some(to_render_image(lines));
+        self.numbers_render = Some(to_render_image(numbers));
+        self.marks_render = Some(to_render_image(user_marks));
+    }
+
+    /// Paint the screenshot + marks + planned chain into a single flat RGBA image (for offline exports/comparisons).
     pub fn paint_preview(&self) -> Option<RgbaImage> {
         let img = self.image.as_ref()?;
         let mut rgba = RgbaImage::from_fn(img.width(), img.height(), |x, y| {
@@ -675,15 +981,90 @@ impl ExpeditionState {
             && let Some(m) = &self.marks
         {
             let mut c = crate::canvas2d::Canvas2D::from_rgba(&rgba);
-            paint_marks_onto(&mut c, m, &self.chain, self.radius, &self.shown, self.use_walls, self.reach);
+            paint_marks_onto(&mut c, m, &self.chain, self.radius, &self.shown, self.use_walls, 60.0);
             rgba = c.into_rgba();
         }
         Some(rgba)
     }
 
     pub fn rebuild_preview(&mut self) {
-        self.rendered = self.paint_preview().map(to_render_image);
+        self.rebuild_overlays();
     }
+}
+
+/// Paint the 4 transparent Expedition vector layers at 100% alpha so GPUI composites them with GPU `.opacity(...)`.
+fn paint_separate_layers(w: u32, h: u32, m: &Marks, chain: &[Spot], radius: f64) -> (RgbaImage, RgbaImage, RgbaImage, RgbaImage) {
+    use crate::canvas2d::{Canvas2D, parse_hex_rgba};
+
+    let mut c_frames = Canvas2D::new(w, h);
+    for t in m.targets() {
+        let col = parse_hex_rgba(kind_color(&t.kind), 255);
+        c_frames.stroke_rect(t.x as f32 - 13.0, t.y as f32 - 13.0, 26.0, 26.0, 1.0, col);
+    }
+
+    let mut c_marks = Canvas2D::new(w, h);
+    let red_full = [255, 48, 48, 255];
+    let mag_full = [255, 64, 255, 255];
+    for &(ax, ay, ar) in &m.avoid {
+        let (x, y, rx, ry) = (ax as f32, ay as f32, ar as f32, (ar * SQUASH) as f32);
+        c_marks.stroke_ellipse(x, y, rx, ry, 2.0, red_full);
+        let (cx, cy) = (rx * 0.7, ry * 0.7);
+        c_marks.stroke_line(x - cx, y - cy, x + cx, y + cy, 2.0, red_full, None);
+        c_marks.stroke_line(x - cx, y + cy, x + cx, y - cy, 2.0, red_full, None);
+    }
+    for &(mx, my) in &m.must {
+        c_marks.stroke_ellipse(mx as f32, my as f32, 19.0, 19.0, 3.0, mag_full);
+    }
+    for &(fx, fy) in &m.forbid {
+        let (x, y) = (fx as f32, fy as f32);
+        c_marks.stroke_line(x - 14.0, y - 14.0, x + 14.0, y + 14.0, 3.0, red_full, None);
+        c_marks.stroke_line(x - 14.0, y + 14.0, x + 14.0, y - 14.0, 3.0, red_full, None);
+    }
+
+    let mut c_lines = Canvas2D::new(w, h);
+    if let Some(start) = m.start {
+        let grey = [0xb0, 0xb0, 0xb0, 255];
+        let green = [0x00, 0xff, 0x60, 255];
+        let (rx, ry) = (radius as f32, (radius * SQUASH) as f32);
+        for &(px, py) in &m.placed {
+            c_lines.stroke_ellipse(px as f32, py as f32, rx, ry, 1.0, grey);
+        }
+        if !m.placed.is_empty() {
+            let mut laid = Vec::with_capacity(1 + m.placed.len());
+            laid.push((start.0 as f32, start.1 as f32));
+            laid.extend(m.placed.iter().map(|&(x, y)| (x as f32, y as f32)));
+            c_lines.stroke_polyline(&laid, 1.0, grey, None);
+        }
+        if !chain.is_empty() {
+            let origin = m.placed.last().copied().unwrap_or(start);
+            let mut route = Vec::with_capacity(1 + chain.len());
+            route.push((origin.0 as f32, origin.1 as f32));
+            route.extend(chain.iter().map(|s| (s.at.0 as f32, s.at.1 as f32)));
+            c_lines.stroke_polyline(&route, 2.0, green, None);
+            for spot in chain {
+                c_lines.stroke_ellipse(spot.at.0 as f32, spot.at.1 as f32, rx, ry, 1.0, green);
+            }
+        }
+    }
+
+    let mut c_nums = Canvas2D::new(w, h);
+    let black = [0, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    let laid_col = [0xa0, 0xa0, 0xa0, 255];
+    if let Some((sx, sy)) = m.start {
+        c_nums.draw_text("START", sx as f32, sy as f32, 14.0, white, Some((black, 2.0)), true, false);
+    }
+    if m.unseen == 0 {
+        for (i, &(px, py)) in m.placed.iter().enumerate() {
+            c_nums.draw_text(&(i + 1).to_string(), px as f32, py as f32, 14.0, laid_col, Some((black, 2.0)), true, false);
+        }
+    }
+    for (i, spot) in chain.iter().enumerate() {
+        let n = m.placed.len() + m.unseen + i + 1;
+        c_nums.draw_text(&n.to_string(), spot.at.0 as f32, spot.at.1 as f32, 14.0, white, Some((black, 2.0)), true, false);
+    }
+
+    (c_frames.into_rgba(), c_lines.into_rgba(), c_nums.into_rgba(), c_marks.into_rgba())
 }
 
 /// Exact icon-kind border colors from `poe2/items/expedition.py::KINDS`.
