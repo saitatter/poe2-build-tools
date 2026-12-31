@@ -11,6 +11,9 @@ try {
         $info = [Diagnostics.ProcessStartInfo]::new($exe)
         $info.WorkingDirectory = $profileDir.FullName
         $info.UseShellExecute = $false
+        # The instance port file must not survive between runs or contact a user session.
+        $info.EnvironmentVariables["TMP"] = $profileDir.FullName
+        $info.EnvironmentVariables["TEMP"] = $profileDir.FullName
         $info.CreateNoWindow = $true
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $app = [Diagnostics.Process]::Start($info)
