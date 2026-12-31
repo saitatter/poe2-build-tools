@@ -36,6 +36,7 @@
 - Grouped the Stash, Expedition and Waystones views with their page state. Waystones reuses normalized modifier text and Expedition skips weak pixels when tracing walls.
 
 ### CI & Build
+- Added repeatable Windows startup, memory, idle CPU and offline repaint benchmarks.
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `poe2`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
