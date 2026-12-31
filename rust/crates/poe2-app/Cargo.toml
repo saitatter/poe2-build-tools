@@ -1,0 +1,33 @@
+[package]
+name = "poe2-app"
+version = "0.0.0"
+edition = "2024"
+description = "PoE2 Tools desktop application in GPUI with Windows overlays."
+
+[dependencies]
+chrono = "0.4"
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+poe2 = { path = "../poe2" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"

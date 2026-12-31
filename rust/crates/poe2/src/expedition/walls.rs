@@ -9,7 +9,7 @@ use rustfft::num_complex::Complex;
 use std::collections::HashSet;
 
 const HALF: usize = 2;
-const CELL: usize = 4;
+pub const CELL: usize = 4;
 const LINE: f32 = 3.0;
 const SURE: f32 = 5.5;
 const BLUE: f32 = -6.5;
