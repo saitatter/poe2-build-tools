@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Offline tests of builds, PoB engine helpers, measure, crafting, craft_plan, sell_plan, corruption,
 //! trade report/finish/check_set/best_set, and character analysis tools (from tests/test_tools.py and tests/test_store.py).
 use poe2::{
@@ -85,7 +86,7 @@ fn pob_engine_cache_and_scratch_tidy() {
     assert_eq!(left, vec![format!("{SCRATCH}full")]);
 
     // answer_file hashing changes when input file changes
-    let lua_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../poe2/lua");
+    let lua_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lua");
     let items_file = folder.path().join("items.txt");
     fs::write(&items_file, "one").unwrap();
     let mut args = BTreeMap::from([("skill".into(), "A".into()), ("items".into(), items_file.to_string_lossy().into_owned())]);

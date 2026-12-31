@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The words to paste in the search box of the stash so that the game lights up the wanted waystones. Nothing is sent to the game.
 //!
 //! The search takes terms in quotes that all have to be found; a term is a regular expression, | is "or" and a leading ! is "not".
@@ -77,7 +78,7 @@ pub struct Known {
 impl Known {
     /// The modifiers that come with the program (tools/waystone_mods.py makes the file).
     pub fn read() -> Self {
-        let data: Value = serde_json::from_str(include_str!("../../../../poe2/items/waystone_mods.json")).expect("waystone_mods.json is JSON");
+        let data: Value = serde_json::from_str(include_str!("waystone_mods.json")).expect("waystone_mods.json is JSON");
         let text = |value: &Value| value.as_str().map(str::to_owned);
         let texts = |value: &Value| value.as_array().into_iter().flatten().filter_map(text).collect::<Vec<_>>();
         let mods: Vec<Mod> = data["mods"]

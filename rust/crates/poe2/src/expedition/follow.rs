@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Where the map of an Expedition is now: it moves with the character, so a plan made on one picture of it has to follow.
 use super::{
     fft2d::{fast_len, irfft2_roll, reduce2_rgb, rfft2},

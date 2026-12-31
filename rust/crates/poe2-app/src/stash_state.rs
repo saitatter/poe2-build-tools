@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Full Stash page state: tabs, items, filtering, sorting, picture painting, marks, undo,
 //! Alt+E price check + remnant choice reader, background workers, and `Upkeep` integration.
 //! Mirrors `stash.py`, `stash_list.py`, `stash_menu.py`, `stash_shown.py`, `stash_strip.py`, `stash_work.py`, `tab_view.py`.

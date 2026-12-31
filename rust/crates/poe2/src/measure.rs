@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Items measured in Path of Building: what changes and what breaks.
 use crate::pob_engine::Runner;
 use std::{

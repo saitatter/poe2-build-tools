@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The JSON files in which versions before the database kept what they remembered. store.rs reads them once, when it makes the database.
 //!
 //! They are moved to data/backup/json files, not deleted. Files of other names are left alone: they are not ours.

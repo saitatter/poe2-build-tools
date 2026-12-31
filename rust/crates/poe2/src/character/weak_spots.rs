@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Why does this character die, and which of its numbers are wasted? Read from PoB, worst first, each with what fixes it.
 use std::collections::HashMap;
 

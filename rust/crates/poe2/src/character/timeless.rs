@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Is a Timeless jewel (Heroic Tragedy, Undying Hate) worth a socket of this tree?
 use crate::{
     config::Settings,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The plan and the marks of tests/test_expedition.py. What reads pictures (walls, icons, the counter) is not ported yet.
 use poe2::expedition::{self as e, Chain, Ground, Marks, Plan, Point, Target};
 use serde_json::Value;

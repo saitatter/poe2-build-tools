@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Sort collected items: equip, craft and sell, sell (with an approximate price), keep as a crafting base, salvage or disenchant.
 use crate::{
     estimates,

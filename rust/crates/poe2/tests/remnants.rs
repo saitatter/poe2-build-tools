@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The part of tests/test_market.py about the choices of a remnant, as Windows reads them. Reading the picture is not ported yet.
 mod common;
 use common::{Fake, Hands, good, know, market, refusing};

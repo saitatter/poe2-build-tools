@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Where the items are in a picture of a stash tab: the grid, the occupied cells and one box per item.
 use image::{RgbImage, imageops};
 use regex::Regex;

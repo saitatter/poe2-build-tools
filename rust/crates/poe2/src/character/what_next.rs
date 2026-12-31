@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Everything that can be improved now in one list: passives, jewel sockets nearby, the instilled notable, runes, gem levels,
 //! quality, runeforging, catalysts, bones and reforging on the worn items, and the upgrades found by the last searches.
 use super::{augments, gems, instills, passives, polish, sockets};

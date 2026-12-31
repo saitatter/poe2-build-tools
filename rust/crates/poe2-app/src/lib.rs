@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! PoE2 Tools desktop application in GPUI (1:1 port of `poe2/app/`).
 pub mod canvas2d;
 pub mod card;

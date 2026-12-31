@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The part of tests/test_program.py about new versions.
 use poe2::{
     store,

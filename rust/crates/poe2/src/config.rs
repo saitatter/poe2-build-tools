@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The settings, from config.json in the home folder. People edit that file.
 use serde_json::{Map, Value};
 use std::{

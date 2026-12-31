@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Flasks and charms for find_upgrades. PoB's DPS does not include them, so nothing is ranked: they are compared by what PoB reads
 //! from them (amount recovered, duration, charges and charges per use).
 use super::{

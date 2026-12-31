@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Offline tests of image reading and drawing: stash tab grid/hand/paint, Expedition icons/detonator/counter/walls/follow
 //! (from tests/test_stash_scan.py and tests/test_expedition.py).
 use image::{Rgb, RgbImage, Rgba, RgbaImage, imageops};
@@ -203,7 +204,7 @@ fn stash_grid_boxes_quad_hand_and_paint() {
 
 #[test]
 fn expedition_counter_real_image() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/expedition_counter.png");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/expedition_counter.png");
     let counters = image::open(&path).unwrap().to_rgb8();
     let got: Vec<Option<(u32, bool)>> = (0..180).step_by(36).map(|y| counter::read(&imageops::crop_imm(&counters, 0, y, 98, 36).to_image())).collect();
     assert_eq!(got, vec![Some((15, false)), Some((5, false)), Some((18, false)), Some((2, true)), Some((14, true))]);

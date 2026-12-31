@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What currency, other stackable things and uniques cost: poe.ninja, and the trade site's currency exchange.
 //!
 //! poe.ninja's digest of the in-game Currency Exchange comes first: one download has every price. The exchange of the trade site is asked

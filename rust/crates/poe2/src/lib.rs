@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What poe2-tools does, without a window. The Python version in poe2/ is the model: the tests here are its tests, and both read and
 //! write the same config.json and data/poe2.db.
 pub mod affixes;

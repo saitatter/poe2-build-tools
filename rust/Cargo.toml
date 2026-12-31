@@ -2,6 +2,12 @@
 resolver = "3"
 members = ["crates/*"]
 
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/saitatter/poe2-tools"
+publish = false
+
 [profile.release]
 lto = "thin"
 strip = true

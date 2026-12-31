@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Putting items and runes onto a working copy of the build.
 use crate::{
     measure::TempTextFile,

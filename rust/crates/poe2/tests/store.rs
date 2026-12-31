@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! tests/test_store.py: the database, and taking over the files of older versions.
 use poe2::store::{self, Error, Put};
 use serde_json::{Map, Value, json};

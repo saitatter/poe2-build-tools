@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Another stage of a guide with your own or found items: is the whole change worth it, and what does it still miss?
 use crate::{
     builds,

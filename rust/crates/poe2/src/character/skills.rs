@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Every skill of the build side by side: damage to a boss and to a normal enemy, what it costs, and what it reaches.
 use crate::util::general;
 use std::collections::HashMap;

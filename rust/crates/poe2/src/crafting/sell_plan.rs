@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Sell an item as it is, or improve it cheaply first? Every step is judged by what buyers pay.
 use super::{
     Bench, Mod,

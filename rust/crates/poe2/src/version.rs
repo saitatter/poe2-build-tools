@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Which version this is, and whether a newer one was released on GitHub. Asked at most once a day; nothing about the user is sent.
 use crate::store;
 use regex::Regex;

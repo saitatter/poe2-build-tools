@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The search for the chain of explosives that uncovers the most value.
 use super::{BOOST, Chain, Ground, MARGIN, Point, REMNANT, Spot, Target, Values, apart};
 use std::{

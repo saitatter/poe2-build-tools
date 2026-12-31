@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Plans of several crafting steps for an item: orbs, omens, essences, bones and reforging materials.
 use super::{Bench, Judge, Mod};
 use std::collections::HashMap;

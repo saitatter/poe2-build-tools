@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! A stash tab as data: the items of a scan file with their prices, what left the tab, and what is said about an item.
 use crate::{
     items::{Item, bare, is_item, parse},

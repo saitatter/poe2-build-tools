@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Background upkeep scheduler matching `poe2/app/upkeep.py`:
 //! - Resumes interrupted/crashed pricing or import jobs on startup (within 24h)
 //! - Imports public tabs every 2 hours when idle (10 min since last search)

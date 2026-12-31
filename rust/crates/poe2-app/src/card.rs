@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Floating item card placement (`spot`) matching `poe2/app/card.py`.
 
 pub const GAP: i32 = 6;

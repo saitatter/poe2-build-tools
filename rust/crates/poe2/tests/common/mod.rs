@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! A trade site and a clock for tests: nothing is sent, and waiting takes no time.
 #![allow(dead_code)]
 use poe2::trade::{Clock, Market, Reply, Wire};

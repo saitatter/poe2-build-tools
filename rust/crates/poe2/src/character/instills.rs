@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Notables that can be instilled on the worn amulet, priced by their Distilled / Liquid Emotions.
 use crate::{
     config::Settings,

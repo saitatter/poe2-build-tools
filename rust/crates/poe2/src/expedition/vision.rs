@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Finding Expedition icons and the detonator on a screenshot using 2D FFT normalized cross-correlation.
 use super::fft2d::{fast_len, irfft2_roll, reduce2_rgb_image, rfft2};
 use image::{RgbImage, Rgba, RgbaImage, imageops};

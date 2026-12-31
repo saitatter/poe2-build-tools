@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Trade site listings: run searches, download the results, turn a listing into text Path of Building can read.
 use super::{Error, Market, TRADE};
 use crate::util::quote;

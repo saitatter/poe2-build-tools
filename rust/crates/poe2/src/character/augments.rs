@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Runes, soul cores and idols for a worn item, measured in PoB and priced.
 use crate::{
     config::Settings,

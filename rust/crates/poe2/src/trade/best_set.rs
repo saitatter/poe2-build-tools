@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The best set of items for a budget, out of the listings find_upgrades has saved.
 use super::{
     Market,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Every kind of item the upgrade search knows, and which kind a base type belongs to.
 use crate::{measure::boss, pob_engine::Runner};
 use std::collections::HashMap;

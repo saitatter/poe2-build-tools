@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Waystones search builder page matching `poe2/app/waystones.py`.
 use crate::overlay;
 use poe2::{

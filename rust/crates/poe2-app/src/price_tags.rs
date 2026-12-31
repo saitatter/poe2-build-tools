@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Remnant choice price tags overlay logic and transparent RGBA painter matching `poe2/app/price_tags.py`.
 use crate::{
     canvas2d::{Canvas2D, draw_rich_price, measure_rich_price},

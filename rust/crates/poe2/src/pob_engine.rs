@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Path of Building (PoE2)'s calculation engine, headless and reusable, calling PoB's lua51.dll directly via FFI.
 use flate2::read::ZlibDecoder;
 use libloading::Library;

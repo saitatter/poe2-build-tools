@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What one bone or one trip to the Reforging Bench would do to every Rare item worn now: the chance that it gets better or worse.
 use super::{
     Bench, Judge, Mod,

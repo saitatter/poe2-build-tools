@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Small things that the standard library lacks.
 
 /// The value with so many digits behind the point.

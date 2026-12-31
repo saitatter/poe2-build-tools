@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What can be raised on the things already worn: gem levels, quality, runeforged bases and catalysts.
 use crate::{
     config::Settings,

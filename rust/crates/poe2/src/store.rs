@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What the programs remember between runs: data/poe2.db, one SQLite file, the same that the Python version uses.
 //!
 //! Everything is named by a path in the data folder, such as data/tabs/public 1, and is one of two things:

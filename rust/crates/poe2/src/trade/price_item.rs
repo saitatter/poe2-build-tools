@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What people ask for an item like yours: the same special modifiers, similar rolls, and corrupted apart from not corrupted.
 use super::{Error, Market, Price, Result, category, link, mods, rolls};
 use crate::{

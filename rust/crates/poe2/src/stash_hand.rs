@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Collecting a tab by hand: the user copies, this only reads. Nothing is sent to the game.
 use crate::{
     items::is_item,

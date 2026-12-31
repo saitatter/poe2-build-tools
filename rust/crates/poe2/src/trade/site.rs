@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Requests to the trade site and poe.ninja: how many may be sent, and what is kept of the answers.
 //!
 //! The trade site limits requests per IP (shared with your browser), so requests are paced at half of the limits it announces (remembered

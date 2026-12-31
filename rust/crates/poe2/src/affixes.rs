@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Name, tier and range of the modifiers of an item, as the game shows them.
 //!
 //! The trade site sends them with each listing, and the game writes them with Ctrl+Alt+C: those are exact. For any other item the tier is

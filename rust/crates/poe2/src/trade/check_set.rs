@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Equip several items together in PoB and report the total change.
 use super::{
     Market,

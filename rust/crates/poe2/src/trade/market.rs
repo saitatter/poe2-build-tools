@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Approximate prices of gear from the official trade site, by searching for similar items.
 //!
 //! Three layers: Site (site.rs) sends requests within the limits, rates.rs knows what currency and uniques cost, and this searches for items.

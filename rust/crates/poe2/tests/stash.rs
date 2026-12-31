@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Offline tests of stash tabs, triage, one-item pricing, sold history, public tab saving and removed tabs
 //! (from tests/test_stash.py, tests/test_store.py and tests/test_stash_scan.py).
 mod common;

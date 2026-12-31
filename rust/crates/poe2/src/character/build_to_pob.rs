@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Convert PoE2 in-game .build files (Maxroll export) into one Path of Building (PoE2) XML.
 use crate::trade::report::escape_html;
 use regex::Regex;

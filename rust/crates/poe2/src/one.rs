@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! One item: its price now, a search with the modifiers chosen by hand, and the page of that search on the trade site.
 use crate::{
     items::{Item, bare, parse},

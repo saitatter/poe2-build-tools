@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Embedded Edge WebView2 host for `Sales` trade-site login & authenticated history fetch
 //! matching `poe2/app/session.py` (`data/site_session`, host allowlist, never reading cookies or passwords).
 #![allow(clippy::missing_transmute_annotations)]

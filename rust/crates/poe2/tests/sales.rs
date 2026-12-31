@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The parts of tests/test_tools.py, tests/test_stash_scan.py and tests/test_store.py about the ledger of what was listed and sold.
 mod common;
 use common::Hands;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! How many explosives are left, from the number the game shows beside the flask of mana while you place them.
 use image::{GrayImage, Luma, RgbImage, imageops};
 use std::sync::LazyLock;

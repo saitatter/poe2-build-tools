@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! CLI entry point (`poe2-cli`) for MCP server and standalone command-line tools.
 use poe2::{
     character::build_to_pob,

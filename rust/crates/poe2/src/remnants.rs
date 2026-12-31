@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What each choice in the list of a remnant is worth, from the lines that were read on a picture of the screen. The prices are those of
 //! poe.ninja; only for skill and support gems, which it does not have, the trade site is asked, once for each. Nothing is sent to the game.
 use crate::{

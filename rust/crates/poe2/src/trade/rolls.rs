@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Which modifiers of an item make its price: how good each roll is, and what a similar item has to have.
 //!
 //! The best roll of a modifier on a kind of item is read from Path of Building's data file, without starting its engine.

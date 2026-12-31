@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The public stash tabs of an account, read from the trade site: what is in them, with its price if it has one. Nothing is sent to the game.
 //! Making tabs of the app from them is not ported yet.
 use crate::{

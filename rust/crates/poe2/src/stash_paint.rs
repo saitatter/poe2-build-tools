@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The picture of a stash tab with the prices on its items.
 use crate::{
     stash_grid::{self, Grid},

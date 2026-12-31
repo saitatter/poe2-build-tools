@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Modifier combinations that buyers look for, and what people ask for them now.
 use super::{Error, Market, Result, category, link, mods, price_item::suggestion};
 use crate::{

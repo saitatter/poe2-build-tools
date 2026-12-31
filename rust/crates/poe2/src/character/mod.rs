@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Character analysis, upgrades and Path of Building measurement tools.
 pub mod augments;
 pub mod build_to_pob;

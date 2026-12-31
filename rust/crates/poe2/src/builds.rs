@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Saved Path of Building files: finding, reading and combining them.
 use crate::pob_engine;
 use regex::Regex;

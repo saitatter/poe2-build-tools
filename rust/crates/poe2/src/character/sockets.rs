@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Jewel sockets one to a few points away (or allocated and empty) and the plain jewel worth putting in them.
 use crate::{
     config::Settings,

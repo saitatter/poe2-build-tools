@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Sales history session state and rate-limit controller matching `poe2/app/session.py`.
 use poe2::{stash_jobs, store};
 use serde_json::{Value, json};
@@ -49,6 +50,10 @@ impl Session {
 
     pub fn logged_in(&self) -> bool {
         self.state["login"].as_bool().unwrap_or(false)
+    }
+
+    pub fn last(&self) -> Option<f64> {
+        self.state["last"].as_f64().filter(|&t| t > 0.0)
     }
 
     pub fn keep(&mut self, patch: Value) {

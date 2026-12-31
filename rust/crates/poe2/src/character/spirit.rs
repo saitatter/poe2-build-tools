@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Persistent skills that could use free spirit: what they cost and what PoB counts of them.
 use crate::{
     config::Settings,

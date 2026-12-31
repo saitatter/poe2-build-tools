@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Where the ground is open on the map. Reading it from a picture is not ported yet.
 use super::Point;
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Main GPUI desktop window bringing all 7 pages, collapsible sidebar, banners, keyboard shortcuts,
 //! status bar, interactive canvases, context menus, modal dialogs, embedded WebView2 sales login,
 //! and live `PricePanel` popup overlay together 1:1 with `poe2/app/window.py`.
@@ -14,15 +15,15 @@ use crate::{
         ActiveDialog, SALES_BUTTONS, SETTINGS_BUTTONS, SalesState, SettingsForm, TODO_BUTTONS, ToDoState, WealthState, assistant_command, format_settings_status,
         render_dialog_backdrop, text_box,
     },
-    plate::{PlateAssets, rarity_color, render_plate_with_assets},
-    price_panel::PricePanelView,
+    plate::{PlateAssets, rarity_color, render_item_plate},
+    price_panel::{self, PricePanelView},
     stash_state::{LIST_COLUMNS, STASH_BUTTONS, StashState, now_secs},
     waystones::{self, WAYSTONE_BUTTONS, WaystonesState},
     webview::{self, WebEvent},
 };
 use gpui::{
     AnyElement, Bounds, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, ScrollDelta,
-    ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
+    ScrollEvent, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div, img, prelude::*, px,
 };
 use poe2::{
     config::Settings,
@@ -183,7 +184,7 @@ impl AppWindow {
         let narrow = opts.extra.get("narrow").and_then(|v| v.as_bool()).unwrap_or(false);
         let pob_dir = pob_install_dir(&home);
         let pob_installed = pob_engine::installed(&pob_dir);
-        let plate_assets = PlateAssets::load(&pob_dir);
+        let plate_assets = PlateAssets::load_with_home(&pob_dir, &home);
         let stash = StashState::open_with_overlay(settings.clone());
         let mut todo = ToDoState::default();
         todo.refresh(&stash);
@@ -336,12 +337,17 @@ impl AppWindow {
             let open_already = self.panel_window.as_ref().is_some_and(|h| h.update(cx, |_, _, cx| cx.notify()).is_ok());
             if !open_already {
                 let (cx_pos, cy_pos) = overlay::cursor_pos();
-                let x = (cx_pos + 18).max(20);
-                let y = (cy_pos - 40).max(20);
-                {
+                let bounds = {
                     let mut p = self.stash.panel.lock().unwrap();
-                    p.frame = Rect::new(x, y, 520, 440);
-                }
+                    let b = price_panel::initial_bounds(&p, cx_pos, cy_pos);
+                    p.frame = Rect::new(
+                        f32::from(b.origin.x).round() as i32,
+                        f32::from(b.origin.y).round() as i32,
+                        f32::from(b.size.width).round() as i32,
+                        f32::from(b.size.height).round() as i32,
+                    );
+                    b
+                };
                 let state = self.stash.panel.clone();
                 let icons = self.stash.icons.clone();
                 let plate_assets = self.plate_assets.clone();
@@ -350,7 +356,7 @@ impl AppWindow {
                 let tx_s = self.panel_action_tx.clone();
                 let tx_o = self.panel_action_tx.clone();
                 let opts = WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x as f32), px(y as f32)), size(px(560.0), px(540.0))))),
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: None,
                     focus: false,
                     show: true,
@@ -358,18 +364,20 @@ impl AppWindow {
                     ..WindowOptions::default()
                 };
                 let task = cx.open_window(opts, move |_, cx| {
-                    cx.new(|_| PricePanelView {
-                        state,
-                        icons,
-                        plate_assets,
-                        league,
-                        data_dir,
-                        on_search: Arc::new(move |t, c| {
-                            let _ = tx_s.send(PanelAction::Search(t, c));
-                        }),
-                        on_open: Arc::new(move |t, c| {
-                            let _ = tx_o.send(PanelAction::Open(t, c));
-                        }),
+                    cx.new(|_| {
+                        PricePanelView::new(
+                            state,
+                            icons,
+                            plate_assets,
+                            league,
+                            data_dir,
+                            Arc::new(move |t, c| {
+                                let _ = tx_s.send(PanelAction::Search(t, c));
+                            }),
+                            Arc::new(move |t, c| {
+                                let _ = tx_o.send(PanelAction::Open(t, c));
+                            }),
+                        )
                     })
                 });
                 cx.spawn(async move |this, cx| {
@@ -478,9 +486,10 @@ impl AppWindow {
         self.settings_form.said = "Getting the StashSage price models (may take a few minutes)...".into();
         self.settings_form.error = false;
         let (tx, rx) = mpsc::channel();
-        let home = self.home.clone();
+        let data_dir = self.home.join("data");
+        let league = self.settings_form.league.clone();
         let _ = std::thread::Builder::new().name("get-price-models".into()).spawn(move || {
-            let _ = tx.send(poe2::estimates::install_via_python(&home));
+            let _ = tx.send(poe2::estimates::install(&data_dir, &league));
         });
         self.models_rx = Some(rx);
     }
@@ -798,7 +807,7 @@ impl AppWindow {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
             let fg = if active { NAV_ACTIVE_TEXT } else { NAV_TEXT };
-            let icon_el: AnyElement = if let Some(pic) = ic { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 18.0, fg) };
+            let icon_el: AnyElement = if let Some(pic) = ic { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 17.0, fg) };
             let shortcut = format!("Ctrl+{}", n + 1);
             div()
                 .id(gpui::SharedString::from(format!("nav-{id}")))
@@ -816,7 +825,9 @@ impl AppWindow {
                 .items_center()
                 .gap(px(11.0))
                 .child(div().w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
-                .when(!self.narrow, |el| el.child(div().text_size(px(14.0)).text_color(hex(fg)).child(title)))
+                .when(!self.narrow, |el| {
+                    el.child(div().h(px(22.0)).flex().items_center().child(div().text_size(px(14.0)).line_height(px(14.0)).text_color(hex(fg)).child(title)))
+                })
                 .tooltip(move |_, cx| tooltip_view(title, help, shortcut.clone(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.go(id);
@@ -841,17 +852,15 @@ impl AppWindow {
                 cx.notify();
             }));
 
-        let header = div()
-            .w_full()
-            .px(px(11.0))
-            .pt(px(8.0))
-            .pb(px(10.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .child(fold_btn)
-            .when(!self.narrow, |el| el.child(div().text_size(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("PoE2 tools")));
+        let header = div().w_full().px(px(11.0)).pt(px(8.0)).pb(px(10.0)).flex().flex_row().items_center().gap(px(8.0)).child(fold_btn).when(!self.narrow, |el| {
+            el.child(
+                div()
+                    .h(px(24.0))
+                    .flex()
+                    .items_center()
+                    .child(div().text_size(px(15.0)).line_height(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child("PoE2 tools")),
+            )
+        });
 
         let mut top_nav = div().flex().flex_col().gap(px(2.0)).w_full();
         let mut settings_item: Option<AnyElement> = None;
@@ -1265,7 +1274,9 @@ impl AppWindow {
 
     fn render_stash_detail_body(&self, idx: usize, pinned: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.stash.items.get(idx)?;
-        let rows = self.stash.plate_rows_for(&d.item);
+        let pob_dir = pob_install_dir(&self.home);
+        let sent = poe2::affixes::sent(&self.stash.data_dir, &d.item.text).ok().flatten();
+        let (plate_el, _) = render_item_plate(&d.item.text, sent.as_ref(), &pob_dir, 400.0, None, &std::collections::HashSet::new(), &self.plate_assets);
         let worth_str =
             d.item.worth.map_or_else(|| "No price".into(), |w| format!("{}{}", money(Some(w), &self.stash.rates, false), if unsure(&d.item) { "?" } else { "" }));
         let verdict = d.item.verdict.as_deref().unwrap_or("");
@@ -1280,7 +1291,7 @@ impl AppWindow {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(render_plate_with_assets(&d.item.title, Some(&d.item.class), &d.item.rarity, false, &rows, 356.0, Some(&self.plate_assets)))
+                .child(plate_el)
                 .child(
                     div()
                         .flex()
@@ -2490,83 +2501,94 @@ impl AppWindow {
 
     fn render_sales(&self, cx: &mut Context<Self>) -> AnyElement {
         let logged_in = self.sales.session.logged_in();
-        let bar = div()
-            .w_full()
-            .px(px(14.0))
-            .py(px(10.0))
-            .bg(hex(PANEL))
-            .border_b_1()
-            .border_color(hex(EDGE))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .when(!logged_in, |el| {
-                el.child(render_button_visual("Log in", true, false, true).id("sales-login").on_click(cx.listener(|this, _, _, cx| {
-                    this.start_sales_login();
-                    cx.notify();
-                })))
-            })
-            .when(logged_in, |el| {
-                el.child(render_button_visual("Read sales now", true, false, !self.sales.session.busy).id("sales-read").on_click(cx.listener(|this, _, _, cx| {
-                    this.start_sales_fetch();
-                    cx.notify();
-                })))
-                .child(render_button_visual("Log out", false, false, true).id("sales-logout").on_click(cx.listener(|this, _, _, cx| {
-                    let dir = this.home.join("data").join("site_session");
-                    this.sales.session.logout(&dir);
-                    cx.notify();
-                })))
-            })
-            .child(render_button_visual("Refresh", false, false, true).id("sales-refresh").on_click(cx.listener(|this, _, _, cx| {
-                this.sales.refresh(&this.stash);
-                cx.notify();
-            })))
-            .when(!self.sales.session.words.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(GOLD)).child(self.sales.session.words.clone())));
-
-        let mut rows = div().flex().flex_col().gap(px(4.0));
-        for (title, state, amt) in &self.sales.sold_rows {
-            rows = rows.child(
-                div()
-                    .w_full()
-                    .px(px(10.0))
-                    .py(px(4.0))
-                    .bg(hex(PANEL))
-                    .rounded(px(4.0))
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .child(div().text_size(px(12.5)).text_color(hex(TEXT)).child(title.clone()))
-                    .child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(format!("{state}  |  {amt}"))),
-            );
-        }
+        let about = self.sales.about_line(now_secs());
 
         div()
             .size_full()
+            .bg(hex(BACK))
+            .px(px(20.0))
+            .pt(px(16.0))
+            .pb(px(14.0))
             .flex()
             .flex_col()
-            .child(bar)
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(div().text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(TEXT)).child("Sales"))
+                    .child(div().text_size(px(13.0)).text_color(hex(MUTED)).child(
+                        "Your recorded listings and sales, and what they say about your prices. Record them with a right click on an item, or log in below and the app records what the trade site says you sold.",
+                    )),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(div().flex_1().text_size(px(13.0)).text_color(hex(MUTED)).child(about))
+                    .when(!logged_in, |el| {
+                        el.child(
+                            render_icon_button("Log in", Some("character"), true, false, true)
+                                .id("sales-login")
+                                .tooltip(|_, cx| {
+                                    tooltip_view(
+                                        "Log in",
+                                        "Opens the login page of pathofexile.com in a window of the app. Once is enough: the login stays on this computer, and the app never sees your password.",
+                                        "",
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.start_sales_login();
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(logged_in, |el| {
+                        el.child(
+                            render_icon_button("Read sales now", Some("again"), false, false, !self.sales.session.busy)
+                                .id("sales-read")
+                                .tooltip(|_, cx| {
+                                    tooltip_view(
+                                        "Read sales now",
+                                        "Reads your sales from the trade site. On its own the app does it every half hour while it is open.",
+                                        "",
+                                        cx,
+                                    )
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.start_sales_fetch();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            render_icon_button("Log out", Some("withdrawn"), false, false, true)
+                                .id("sales-logout")
+                                .tooltip(|_, cx| tooltip_view("Log out", "Forgets the login of the app. The recorded sales stay.", "", cx))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let dir = this.home.join("data").join("site_session");
+                                    this.sales.session.logout(&dir);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
             .child(
                 div()
                     .id("sales-scroll")
                     .flex_1()
+                    .w_full()
                     .overflow_y_scroll()
-                    .p(px(14.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(
-                        div()
-                            .p(px(10.0))
-                            .bg(hex(PANEL))
-                            .border_1()
-                            .border_color(hex(EDGE))
-                            .rounded(px(4.0))
-                            .text_size(px(12.5))
-                            .text_color(hex(TEXT))
-                            .child(self.sales.report_text.clone()),
-                    )
-                    .child(rows),
+                    .bg(hex(PANEL))
+                    .p(px(12.0))
+                    .font_family("Consolas")
+                    .text_size(px(12.5))
+                    .text_color(hex(TEXT))
+                    .child(self.sales.report_text.clone()),
             )
             .into_any_element()
     }

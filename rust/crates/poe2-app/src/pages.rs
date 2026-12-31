@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! To do, Wealth, Sales, Settings pages and modal dialogs matching `poe2/app/pages.py` and `poe2/app/dialogs.py`.
 use crate::{
     look::{AppClock, BACK, BAD, EDGE, FIELD, GOLD, GOOD, LocalRates, MUTED, PANEL, Rates, TEXT, hex, options_path, pob_install_dir},
@@ -359,7 +360,9 @@ impl SalesState {
         self.sold_rows.clear();
         let pob_dir = pob_install_dir(&stash.settings.home);
         if let Ok(ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(AppClock)) {
-            self.report_text = ledger.report();
+            let report = ledger.report();
+            let learned = ledger.learned();
+            self.report_text = if learned.is_empty() { report } else { format!("{report}\n\n{learned}") };
             for row in ledger.rows.iter().rev().take(60) {
                 let amt = row.got.or(row.asked).map_or_else(|| "-".into(), |v| money(Some(v), &stash.rates, false));
                 self.sold_rows.push((row.title.clone(), row.state.clone(), amt));
@@ -367,6 +370,21 @@ impl SalesState {
         } else {
             self.report_text = "No sales recorded yet.".into();
         }
+    }
+
+    pub fn about_line(&self, now: f64) -> String {
+        let mut parts = vec![if self.session.logged_in() {
+            "Sales are recorded on their own".to_owned()
+        } else {
+            "Sales are not read from the trade site: the app is not logged in".to_owned()
+        }];
+        if let Some(last) = self.session.last() {
+            parts.push(format!("last read {}", stash_tab::age((now - last).max(0.0))));
+        }
+        if !self.session.words.is_empty() {
+            parts.push(self.session.words.clone());
+        }
+        parts.join(" | ")
     }
 }
 

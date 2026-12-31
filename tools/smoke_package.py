@@ -27,10 +27,10 @@ def main():
         items = os.path.join(home, "items.txt")
         with open(items, "w", encoding="utf-8") as f:
             f.write(RING)
-        done = subprocess.run([CLI, "-m", "poe2.items.triage", items, "--no-prices"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=known, cwd=home, timeout=60)
+        done = subprocess.run([CLI, "triage", items, "--no-prices"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=known, cwd=home, timeout=60)
         fine &= say("a program sorts items", done.returncode == 0 and b"Ruby Ring" in done.stdout, done.stdout.decode("utf-8", "replace"))
 
-        lua = os.path.join(FOLDER, "_internal", "poe2", "lua")
+        lua = os.path.join(FOLDER, "lua")
         fine &= say("the parts for Path of Building are there", os.path.isdir(lua) and len(os.listdir(lua)) > 10)
 
         time.sleep(STAYS)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What a Vaal Orb can add to an item and what it can take away, measured in PoB.
 use crate::measure::legend;
 use std::collections::HashMap;

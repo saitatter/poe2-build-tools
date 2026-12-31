@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Find upgrades for one or more equipment slots on the official trade site and rank them with Path of Building.
 use super::{
     Market, flasks,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Offline tests ported from tests/test_upgrades.py, tests/test_convert.py, and character/trade optimization helpers.
 use poe2::{
     character::{build_to_pob, effects, passives, pob_sync, requirements, sockets, supports, what_next},

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Parse the text PoE2 puts on the clipboard for an item (Ctrl+C or Ctrl+Alt+C).
 use regex::Regex;
 use std::{collections::HashMap, fs, io, path::Path, sync::LazyLock};

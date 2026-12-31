@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Where the files of the user are.
 use std::{
     env,
@@ -24,11 +25,10 @@ pub fn home() -> PathBuf {
     home_of(chosen.as_deref(), program_dir, &local)
 }
 
-/// Returns the repository root when running an executable built inside the source tree
-/// (mirrors `not FROZEN -> FILES` in `poe2/core/program.py`).
+/// Returns the repository root when running an executable built inside the source tree.
 pub fn source_root(program_dir: &Path) -> Option<PathBuf> {
     for ancestor in program_dir.ancestors() {
-        if ancestor.join("pyproject.toml").is_file() && ancestor.join("config.example.json").is_file() {
+        if ancestor.join("config.example.json").is_file() && ancestor.join("rust").join("Cargo.toml").is_file() {
             return Some(ancestor.to_path_buf());
         }
     }

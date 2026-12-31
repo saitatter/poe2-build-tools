@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What 20% quality is worth on every skill gem, with its price in Gemcutter's Prisms.
 use crate::{
     config::Settings,

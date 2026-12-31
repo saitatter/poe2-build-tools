@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Plan where to place Expedition explosives. It only says where: placing them is up to the player.
 pub mod counter;
 mod fft2d;

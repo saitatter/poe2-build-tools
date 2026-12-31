@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Update a saved PoB build from the live character, without any window or clicking.
 use crate::{
     config::Settings,

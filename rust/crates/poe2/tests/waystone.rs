@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! tests/test_waystone.py
 use poe2::waystone::{self, Choice, Known};
 use regex::RegexBuilder;

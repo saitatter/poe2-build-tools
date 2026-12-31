@@ -1,20 +1,19 @@
-# The Rust version
+# Rust workspace
 
-A complete Rust port of poe2-tools (`poe2` library, `poe2-cli` MCP server and CLI, and `poe2-app` GPUI desktop window with native Windows overlays).
-Both the Python and Rust versions read and write the same `config.json` and `data/poe2.db`.
+`poe2-tools` is implemented in Rust across three workspace crates:
 
-The tests of a part are ported first, then the part is written until they pass. `cargo test` runs them; Path of Building, the game and
-the network are not needed.
+- `crates/poe2`: core library (`store`, `config`, `pob_engine` LuaJIT FFI, `character`, `crafting`, `trade`, `items`, `affixes`, `triage`, `estimates`, `expedition`, `stash_*`, `waystone`, `remnants`, `version`).
+- `crates/poe2-cli`: concurrent JSON-RPC 2.0 MCP server (41 tools) and standalone CLI subcommands (`mcp`, `triage`, `prices`, `search`, `one`, `public-tabs`, `expedition`, `build-to-pob`, `stash`).
+- `crates/poe2-app`: native GPUI desktop application with Windows overlays (`PricePanel`, `PriceTags`, `MapMarks`), interactive Stash & Expedition canvases, embedded WebView2 Sales login, and PoB `Plate` rendering.
 
-| Python tests | Here | Still missing |
-| --- | --- | --- |
-| `test_store` | `tests/store.rs`, `tests/config.rs`, `tests/sales.rs`, `tests/stash.rs`, `tests/engine_and_crafting.rs` | nothing |
-| `test_waystone` | `tests/waystone.rs`, `crates/poe2-app/tests/app.rs` | nothing |
-| `test_expedition` | `tests/expedition.rs`, `tests/vision.rs`, `crates/poe2-app/tests/app.rs` | nothing |
-| `test_program` | `tests/version.rs`, `tests/config.rs`, `crates/poe2-cli/tests/mcp_and_cli.rs` | nothing |
-| `test_market` | `tests/site.rs`, `tests/market.rs`, `tests/remnants.rs` | nothing |
-| `test_worth` | `tests/worth.rs` | nothing |
-| `test_tools`, `test_stash_scan` | `tests/items.rs`, `tests/market.rs`, `tests/history.rs`, `tests/sales.rs`, `tests/affixes.rs`, `tests/public_tabs.rs`, `tests/combos.rs`, `tests/stash.rs`, `tests/vision.rs`, `tests/engine_and_crafting.rs`, `tests/upgrades_and_convert.rs` | nothing |
-| `test_stash` | `tests/stash.rs`, `crates/poe2-app/tests/app.rs` | nothing |
-| `test_upgrades`, `test_convert` | `tests/upgrades_and_convert.rs` | nothing |
-| `test_app`, `test_engine`, `test_pob_mcp` | `crates/poe2-cli/tests/mcp_and_cli.rs`, `crates/poe2-app/tests/app.rs` | nothing |
+## Checks
+
+Run from `rust/`:
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+All tests run offline without Path of Building, the game, or the network. Every `.rs` source file carries the `// SPDX-License-Identifier: AGPL-3.0-only` header.

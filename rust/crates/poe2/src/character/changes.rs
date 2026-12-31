@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Any changes of the build measured together: items, runes, passives, instilled notable, supports, skills, levels, quality.
 use super::wear::augment;
 use crate::{store, trade::listings::pob_text};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Expedition page state, reach learning, map canvas math, and live game overlay control matching `poe2/app/expedition.py`.
 use crate::{
     look::{BAD, BUSY, GOLD, GOOD, ProgressBar, to_render_image},
@@ -886,7 +887,8 @@ impl ExpeditionState {
         dirty
     }
 
-    /// Rebuild only the lightweight 1/4-resolution semi-transparent wall + paint-brush mask texture (< 0.5ms).
+    /// Rebuild only the lightweight 1/4-resolution semi-transparent paint-brush mask texture (< 0.5ms).
+    /// Auto-detected walls still constrain the planner when `use_walls` is on, without tinting the map red.
     pub fn rebuild_mask_layer(&mut self) {
         if self.brush_w == 0 || self.brush_h == 0 {
             self.mask_render = None;
@@ -896,36 +898,7 @@ impl ExpeditionState {
         let mut mask = RgbaImage::from_pixel(bw, bh, Rgba([0, 0, 0, 0]));
         let mut any = false;
 
-        // 1. Subtle auto-detected wall shading (reach = 60, strictly inside computed open-ground margin; decoupled from Icon frames slider)
-        if self.use_walls
-            && let Some(m) = &self.marks
-            && let Some(g) = &self.lines
-        {
-            let mut all_icons = m.targets();
-            if let Some((sx, sy)) = m.start {
-                all_icons.push(Target::new("detonator", sx, sy));
-            }
-            if !all_icons.is_empty() {
-                let (shaded, (ox, oy)) = walls::shade(g, &all_icons, 60);
-                let cx0 = (ox / walls::CELL) as u32;
-                let cy0 = (oy / walls::CELL) as u32;
-                for sy in 0..shaded.height() {
-                    let dy = cy0 + sy;
-                    if dy >= bh {
-                        continue;
-                    }
-                    for sx in 0..shaded.width() {
-                        let dx = cx0 + sx;
-                        if dx < bw && shaded.get_pixel(sx, sy).0[3] > 127 {
-                            mask.put_pixel(dx, dy, Rgba([255, 45, 45, 52]));
-                            any = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Semi-transparent paint-brush overlay (+1 = priority emerald green, -1 = avoid crimson red)
+        // Semi-transparent paint-brush overlay (+1 = priority emerald green, -1 = avoid crimson red)
         for y in 0..self.brush_h {
             for x in 0..self.brush_w {
                 let v = self.brush[y * self.brush_w + x];

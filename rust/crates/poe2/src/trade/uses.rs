@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What a unique is good for besides being sold as it is, so that a cheap one is not thrown away.
 use super::Market;
 use crate::items::Item;

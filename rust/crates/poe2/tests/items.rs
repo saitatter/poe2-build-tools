@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What tests/test_tools.py and tests/test_stash_scan.py ask of items.py, and what every other test takes for granted.
 use poe2::items::{bare, is_item, parse, read_items};
 use std::fs;

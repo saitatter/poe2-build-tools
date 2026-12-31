@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Tests of modifier combinations, unique uses and item pricing (from tests/test_tools.py and tests/test_stash_scan.py).
 mod common;
 

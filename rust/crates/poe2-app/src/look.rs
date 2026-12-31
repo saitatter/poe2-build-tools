@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Visual constants, color palette, icons, image conversion, and GPUI widgets matching `poe2/app/look.py`.
 use gpui::{AnyElement, AnyView, App, FontWeight, Hsla, Render, RenderImage, Rgba, Window, div, img, prelude::*, px, rgb, rgba};
 use image::{Frame, RgbaImage};

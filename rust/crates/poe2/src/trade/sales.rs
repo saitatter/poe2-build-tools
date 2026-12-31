@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What was listed and what it really sold for, so that the income of a plan is not a guess.
 //!
 //! The triage adds every item whose copied text has a price note ("Note: ~price 2 chaos"). Everything stays in the database; the sales are

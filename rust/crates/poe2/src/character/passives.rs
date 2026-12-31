@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What passives are worth in PoB, which swaps gain damage, and campaign rewards the build does not have.
 use crate::{
     config::Settings,

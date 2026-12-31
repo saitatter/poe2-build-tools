@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Selection of tabs to price and new-item counts for background jobs.
 use crate::{
     stash_jobs,

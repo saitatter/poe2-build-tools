@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What the buttons of the app do, without the window: settings, tabs, removed tabs, wealth history, progress and the shared job board.
 use crate::{
     items::parse,

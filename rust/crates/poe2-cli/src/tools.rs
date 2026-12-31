@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The 41 tools of the MCP server: descriptions, schemas, build-change rules, and execution against `poe2`.
 use crate::mcp::Engines;
 use chrono::{DateTime, Local};
@@ -69,15 +70,15 @@ pub fn pob_install(settings: &Settings) -> PathBuf {
 
 pub fn lua_dir(home: &Path) -> PathBuf {
     for candidate in [
-        home.join("poe2").join("lua"),
+        home.join("lua"),
         env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("lua"))).unwrap_or_default(),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../poe2/lua"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../lua"),
     ] {
         if candidate.is_dir() {
             return candidate;
         }
     }
-    home.join("poe2").join("lua")
+    home.join("lua")
 }
 
 pub fn builds_dir() -> PathBuf {

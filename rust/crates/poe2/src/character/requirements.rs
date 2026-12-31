@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Ways to meet the attribute requirements of an item (or of what is worn): attribute passives that can be switched, runes,
 //! and a spare amulet for the moment of equipping.
 use crate::{

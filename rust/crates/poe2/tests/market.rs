@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The part of tests/test_market.py about prices, and that of tests/test_tools.py about what makes the price of a rare item.
 mod common;
 use common::{Fake, Hands, good, know, market, refusing, reply, selling};

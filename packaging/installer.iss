@@ -1,4 +1,4 @@
-; Usage: iscc /DVersion=1.2.3 packaging\installer.iss      after PyInstaller. Installs for the user alone, so no administrator is needed.
+; Usage: iscc /DVersion=1.2.3 packaging\installer.iss      after staging dist\PoE2 Tools. Installs for the user alone, so no administrator is needed.
 #ifndef Version
   #define Version "0.0.0"
 #endif
@@ -13,7 +13,7 @@ DefaultDirName={localappdata}\Programs\PoE2 Tools
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\PoE2 Tools.exe
-SetupIconFile=..\poe2\app\icon.ico
+SetupIconFile=icon.ico
 LicenseFile=..\LICENSE
 SourceDir=.
 OutputDir=..\dist

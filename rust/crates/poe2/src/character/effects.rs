@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What the changes between two saves of a build did to its damage and defence, and which change did it.
 use crate::{
     builds,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The part of tests/test_stash_scan.py about reading everything an account lists. Making tabs of it is not ported yet.
 mod common;
 use common::{Fake, Hands, good, market};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Records the sales that the trade site lists in your history: the price each item really brought.
 use crate::{
     items::{bare, parse},

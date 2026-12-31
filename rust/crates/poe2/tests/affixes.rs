@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The parts of tests/test_stash_scan.py about the text of a listing, and about the name, tier and range of modifiers.
 use poe2::{
     affixes::{self, Above, Part, Sent, Shown, Side, Style, bare_words, look, of_listing, rows},

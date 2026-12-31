@@ -1,15 +1,26 @@
-"""Writes poe2/items/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
+"""Writes rust/crates/poe2/src/waystone_mods.json, the modifiers a waystone can have, from the RePoE export of the game's data and the modifier ids of the trade site.
 Usage: python tools/waystone_mods.py [mods.min.json]      run it again after a patch of the game
 """
 import json, os, re, sys, urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from poe2.trade.market import Market  # noqa: E402
-
 SOURCE = "https://repoe-fork.github.io/poe2/mods.min.json"
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "poe2", "items", "waystone_mods.json")
+STATS_URL = "https://www.pathofexile.com/api/trade2/data/stats"
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rust", "crates", "poe2", "src", "waystone_mods.json")
 # what a modifier adds to the waystone, which the item shows as totals at its top, and not among its modifiers
 YIELD = re.compile(r"found in (this )?Area|Pack size|Magic and Rare|Rare Monsters have .*Monster Modifiers|Monsters have .*% more Effectiveness")
+
+
+def fetch_stat_ids():
+    req = urllib.request.Request(STATS_URL, headers={"User-Agent": "poe2-tools"})
+    with urllib.request.urlopen(req, timeout=60) as answer:
+        data = json.load(answer)
+    stats = {}
+    for group in data.get("result", []):
+        for entry in group.get("entries", []):
+            text = (entry.get("text") or "").lower()
+            if text and text not in stats:
+                stats[text] = entry.get("id")
+    return stats
 
 
 def words(line):
@@ -51,7 +62,7 @@ if __name__ == "__main__":
     else:
         with urllib.request.urlopen(urllib.request.Request(SOURCE, headers={"User-Agent": "poe2-tools"}), timeout=120) as answer:
             data = json.load(answer)
-    made = read(data, Market()._stat_ids())
+    made = read(data, fetch_stat_ids())
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(made, f, indent=1)
         f.write("\n")

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Crafting modifier identification, spawn weights, orb simulation (Bench), Shield, Judge, and odds.
 pub mod corruption;
 pub mod plan;

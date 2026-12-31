@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The game's own pictures: of the orbs that prices are given in, and of the pages in the menu.
 use crate::trade::{Market, Result, TRADE};
 use sha1::{Digest, Sha1};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What fight conditions and affinities are worth to the build.
 use crate::{
     config::Settings,

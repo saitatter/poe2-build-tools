@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The stash tabs as text for an agent and for the To Do list, without a window.
 use crate::{
     stash_jobs, stash_run,

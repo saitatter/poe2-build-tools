@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Is a second weapon set worth it? Passives that only count with one weapon set, and a different weapon per skill.
 use super::passives::{ComboRow, Tree, best_swaps};
 use crate::{

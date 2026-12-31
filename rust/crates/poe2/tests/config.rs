@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The settings part of tests/test_store.py, and where the data are, from tests/test_program.py.
 use poe2::{config, program};
 use serde_json::json;
@@ -59,7 +60,7 @@ fn where_the_data_are() {
     let repo = folder.path().join("repo");
     let target_debug = repo.join("rust").join("target").join("debug");
     fs::create_dir_all(&target_debug).unwrap();
-    fs::write(repo.join("pyproject.toml"), "").unwrap();
+    fs::write(repo.join("rust").join("Cargo.toml"), "[workspace]").unwrap();
     fs::write(repo.join("config.example.json"), "{}").unwrap();
     assert_eq!(program::source_root(&target_debug).as_deref(), Some(repo.as_path()));
     assert_eq!(program::source_root(&app), None);

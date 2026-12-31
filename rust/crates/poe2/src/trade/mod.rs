@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The official trade site and poe.ninja: what may be asked, what things cost, and what is learned from it. Searching never buys or messages anyone.
 pub mod best_set;
 pub mod check_set;

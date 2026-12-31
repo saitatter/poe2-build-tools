@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Expedition overlay over the game's map + background `Watch` tracker matching `poe2/app/map_marks.py`.
 use crate::{
     canvas2d::{Canvas2D, measure_text},

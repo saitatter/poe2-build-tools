@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "pob": {
-      "command": "python",
-      "args": ["-m", "poe2.server.pob_mcp"]
+      "command": "rust/target/release/poe2-cli.exe",
+      "args": ["mcp"]
     }
   }
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The part of tests/test_market.py about how many requests may be sent, and what answers mean.
 mod common;
 use common::{Fake, Hands, good, know, market, refusing, reply};

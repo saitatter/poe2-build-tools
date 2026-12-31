@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What each modifier, and each pair of modifiers, adds to the price of an item: learned from the prices seen so far.
 //!
 //! It learns from three sources, none of which costs a request: the prices of searched items (history.rs), every listing that any search

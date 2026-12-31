@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! What is marked by hand on the map of an Expedition, and the plan that follows from it.
 use super::{Chain, Ground, MARGIN, MARKED, Plan, Point, REMNANT, SQUASH, Spot, Target, Values, apart, in_order};
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};

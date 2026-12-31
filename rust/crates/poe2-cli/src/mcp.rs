@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! MCP server (JSON-RPC 2.0 over stdio) with concurrent tool execution and build-change serialization.
 use crate::tools::{ToolSpec, changes_build, no_build};
 use serde_json::{Map, Value, json};

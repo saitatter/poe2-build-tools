@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Rules learned from what was really sold: which items go for more or less than similar ones are listed for, and which do not sell.
 //!
 //! They are worked out again from the ledger every time, greedily: the condition (kind, rarity, price range or modifier, or two of them)

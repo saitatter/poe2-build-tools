@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Trade site requests with the login made in Path of Building, sent by PoB's own code inside the headless engine.
 use super::{Reply, Wire};
 use crate::{character::pob_sync, pob_engine::Runner};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Fast 2D FFT helpers using rustfft, shared by Expedition icon matching, wall reading and map tracking.
 use rustfft::{FftPlanner, num_complex::Complex};
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Prices already learned, so that the trade site is asked less.
 //!
 //! Every price a search gave is kept with the shape of the item (kind and modifiers). An item then needs no search when

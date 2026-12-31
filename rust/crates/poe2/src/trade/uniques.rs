@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Uniques for find_upgrades: Path of Building knows them all, so they are measured first and only the good ones are searched for.
 use super::{kinds::by_name, searches::SearchQuery};
 use crate::{

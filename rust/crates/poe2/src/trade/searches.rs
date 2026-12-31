@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The searches sent to the trade site for one kind of item, from what its modifiers are worth.
 use super::kinds::{by_name, is_armour, is_attack};
 use regex::Regex;

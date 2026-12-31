@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Offline integration tests of `poe2-app` ported from `tests/test_app.py`.
 //! No real windows, screen, clipboard, network, or Path of Building installation are used.
 use image::{Rgb, RgbImage};
@@ -627,4 +628,46 @@ fn stash_paint_draws_orb_icons_and_plate_assets_load() {
     }
     let loaded = plate::PlateAssets::load(tmp.path());
     assert!(loaded.header_for("Rare", true).is_some(), "falls back from missing runic header to rarity header");
+}
+
+#[test]
+fn plate_layout_and_ornate_button_match_python() {
+    use poe2::{affixes, items::parse};
+    use poe2_app::{look::pob_install_dir, price_panel};
+    use std::collections::HashSet;
+
+    let essence = "Item Class: Stackable Currency\nRarity: Currency\nPerfect Essence of Ice\n--------\nStack Size: 1/10\n--------\nRemoves a random modifier and augments a Rare item with a new guaranteed modifier\nOne Handed Melee Weapon or Bow: Gain (15-20)% of Damage as Extra Cold Damage\nTwo Handed Melee Weapon, Trap or Crossbow: Gain (25-33)% of Damage as Extra Cold Damage\n--------\nRight click this item then left click a Rare item to apply it.";
+    let rare = "Item Class: Rings\nRarity: Rare\nBrimstone Coil\nBreach Ring\n--------\nQuality: +20% (augmented)\n--------\nItem Level: 82\n--------\n+84 to maximum Life\n+38% to Cold Resistance\n+42% to Lightning Resistance\nAdds 12 to 24 Fire Damage to Attacks\n+28 to Dexterity";
+
+    let home = poe2::program::home();
+    let pob_dir = pob_install_dir(&home);
+    let assets = plate::PlateAssets::load_with_home(&pob_dir, &home);
+
+    let e_item = parse(essence);
+    let e_rows = affixes::rows(essence, None, &pob_dir);
+    let e_look = affixes::look(&e_item, &e_rows, None);
+    let e_layout = plate::PlateLayout::build(&e_item, &e_rows, &e_look, 1.0, 416.0, Some(0.0), &assets);
+    assert_eq!(e_layout.head, 34.0);
+    assert!(e_layout.height > 150.0 && e_layout.height < 340.0, "essence plate height {}", e_layout.height);
+    let e_img = e_layout.paint(&HashSet::new(), &assets);
+    assert_eq!(e_img.width(), 416);
+
+    let r_item = parse(rare);
+    let r_rows = affixes::rows(rare, None, &pob_dir);
+    let r_look = affixes::look(&r_item, &r_rows, None);
+    let r_layout = plate::PlateLayout::build(&r_item, &r_rows, &r_look, 1.0, 536.0, Some(66.0), &assets);
+    assert_eq!(r_layout.head, 54.0);
+    let marked: HashSet<usize> = [2, 4, 5].into_iter().collect();
+    let r_img = r_layout.paint(&marked, &assets);
+    assert_eq!(r_img.width(), 536);
+
+    let btn_img = price_panel::paint_ornate_button(536.0, false, None, assets.ui_font.as_deref().map(Vec::as_slice).unwrap_or(&[]));
+    assert_eq!((btn_img.width(), btn_img.height()), (536, 48));
+
+    if let Ok(dump) = std::env::var("POE2_DUMP_PLATES") {
+        let dir = std::path::PathBuf::from(dump);
+        e_img.save(dir.join("rust_plate_essence.png")).unwrap();
+        r_img.save(dir.join("rust_plate_rare.png")).unwrap();
+        btn_img.save(dir.join("rust_ornate_btn.png")).unwrap();
+    }
 }

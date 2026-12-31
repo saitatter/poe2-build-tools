@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white" alt="Python 3.13 or newer"></a>
+  <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/MCP-41%20tools-b45309" alt="MCP server with 41 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
@@ -24,7 +24,7 @@
   <a href="#plan-an-expedition">Expedition</a> ·
   <a href="#all-tools">All Tools</a> ·
   <a href="CHANGELOG.md">What's New</a> ·
-  <a href="poe2/README.md">Code Guide</a>
+  <a href="rust/README.md">Code Guide</a>
 </p>
 
 <p align="center">
@@ -233,12 +233,12 @@ that is measured on your character.
 2. Open **PoE2 Tools** and fill in the **Settings**: league, account, character, build, skills.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
 4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
-   `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `_internal/skills`.
+   `poe2-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `skills/`.
 
-**From the source** (Python 3.13 or newer):
+**From the source** (Rust toolchain):
 
-1. `python -m pip install -r requirements.txt` for the app. The MCP server needs no packages.
-2. `python -m poe2.app.shortcut` puts **PoE2 Tools** on your desktop; it opens without a console. `poe2-tools.bat` works too.
+1. `cargo build --release --manifest-path rust/Cargo.toml --bins` builds both `poe2-app.exe` and `poe2-cli.exe`.
+2. Run `poe2-tools.bat` (or `rust/target/release/poe2-app.exe`) to open the app.
 3. Start your MCP client (for example `claude`) in this folder and approve the `pob` server.
 
 | Without Path of Building | |
@@ -336,48 +336,19 @@ that is measured on your character.
 
 ## Command Line
 
-Most tools also run without an MCP client, from the project folder. Add `--help` for the options.
+Most tools also run without an MCP client via `poe2-cli.exe`. Add `--help` for the options.
 
 ```
-python -m poe2.character.pob_sync                          import your character
-python -m poe2.character.what_next --budget 150            everything to improve, up to 150 exalted
-python -m poe2.trade.find_upgrades boots "Breach Ring"     search slots, kinds of items or bases
-python -m poe2.trade.best_set 300                          best set for 300 exalted from the found listings
-python -m poe2.trade.check_set "Item A" "Item B @ Ring 2"  found listings worn together
-python -m poe2.crafting.crafting item.txt --goal 5         odds of improving a Rare
-python -m poe2.crafting.sell_plan item.txt                 sell now, or improve first
-python -m poe2.items.triage items.txt --plan               a whole tab in one table
-python -m poe2.trade.sales                                 listings, sales and your real income share
-python -m poe2.trade.sales rules                           price rules learned from your sales
-python -m poe2.items.expedition --window                   plan an Expedition from the copied screenshot
+poe2-cli mcp                                start the MCP server over stdio
+poe2-cli triage items.txt                   triage a tab of copied items
+poe2-cli prices "divine,chaos"              poe.ninja prices
+poe2-cli search "Inscribed Ultimatum"       search listings on the trade site
+poe2-cli one item.txt                       price check a single item
+poe2-cli public-tabs                        import public stash tabs
+poe2-cli expedition screenshot.png          plan explosives on a map screenshot
+poe2-cli build-to-pob                       convert Maxroll .build files to PoB XML
+poe2-cli stash todo                         inspect stash tabs or to-do items
 ```
-
-<details>
-<summary><strong>More commands</strong></summary>
-
-```
-python -m poe2.character.polish
-python -m poe2.character.extras conditions
-python -m poe2.character.extras affinities
-python -m poe2.character.weapon_sets
-python -m poe2.character.timeless
-python -m poe2.character.passives --swaps --points 5
-python -m poe2.character.passives --loadout "Hybrid Endgame"
-python -m poe2.character.instills --conditions conditionEnemyShocked --sometimes conditionEnemyElectrocuted
-python -m poe2.character.augments helmet
-python -m poe2.character.spirit --spirit 30
-python -m poe2.character.simulate --loadout "Mana Aspirational" "Item Name"
-python -m poe2.trade.combos Rings --refresh 20
-python -m poe2.trade.search_item "Inscribed Ultimatum" --min-ilvl 75
-python -m poe2.trade.search_item --prices "regal orb"
-```
-
-- `item.txt` holds the text you get with Ctrl+Alt+C on an item in the game.
-- `find_upgrades` takes `--base`, `--require`, `--min-es` and `--min-ev` to narrow the search. Its page is `data/upgrades_report.html`.
-- For many items: run `collect-items.bat`, press Ctrl+C on each item in the game, then run `triage-items.bat`.
-- Or press **Collect a tab** in the app and see the prices on its picture.
-
-</details>
 
 ---
 
@@ -392,8 +363,7 @@ python -m poe2.trade.search_item --prices "regal orb"
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](poe2/README.md). The tests in `tests/` run offline, except that
-`test_engine.py` needs Path of Building; `test_pob_mcp.py` needs Path of Building and a build of your own.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code guide](rust/README.md). Run `cargo test` in `rust/` for the offline test suite.
 
 ## License
 

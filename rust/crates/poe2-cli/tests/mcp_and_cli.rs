@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Tests ported from tests/test_program.py: MCP initialize/tools/list/tools/call, Engines pool, Calls concurrency & ordering,
 //! check_in diff, and poe2-cli triage without Path of Building.
 use poe2_cli::{

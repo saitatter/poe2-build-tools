@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Support gems for a skill, also for one that sits inside another skill (Mirage Deadeye and other gems that hold skills).
 use crate::{config::Settings, pob_engine::Runner};
 use regex::Regex;

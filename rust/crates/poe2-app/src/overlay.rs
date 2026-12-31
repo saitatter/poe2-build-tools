@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Windows OS integration: foreground window check, mouse/key state, screen capture,
 //! clipboard, single-instance IPC, native click-through layered overlay windows, and the
 //! single user-permitted `Ctrl+C` on one press of Alt+E (or configured hotkey) in the game.

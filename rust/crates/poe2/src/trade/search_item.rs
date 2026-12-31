@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Cheapest instant-buyout listings of a named base or unique, or currency prices.
 use super::{
     Error, Market, Result,

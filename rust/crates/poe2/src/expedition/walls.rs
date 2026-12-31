@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! Where the ground is open on the map of an Expedition, read from the thin outline the game draws around walls.
 use super::{
     Ground, Target,

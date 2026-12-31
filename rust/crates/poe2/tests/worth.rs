@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! tests/test_worth.py: what is learned about the worth of modifiers.
 mod common;
 use common::{Hands, market, refusing};

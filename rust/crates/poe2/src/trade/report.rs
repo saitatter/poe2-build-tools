@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! An HTML page with upgrades or search listings and short links, properly HTML-escaped.
 use crate::store;
 use chrono::{Local, TimeZone};

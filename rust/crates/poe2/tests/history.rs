@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 //! The parts of tests/test_stash_scan.py about prices learned before, and about what the sales say.
 use poe2::{
     items::{Item, parse},
