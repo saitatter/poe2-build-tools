@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use exilekit::temple::{
     Board, DOOR, ENTRY, KINDS, Room, Stat, Tile, cell_by_name, cell_name,
+    medal::{MEDALLIONS, Medallion, plan_all},
     plan::{Goal, Judge, Wishes, dream, place_hand},
 };
 use serde_json::json;
@@ -177,4 +178,31 @@ fn two_real_temples_give_what_the_game_says() {
     let both = [(Stat::Magic, 113.0), (Stat::UniquePower, 30.0), (Stat::ConstructPower, 30.0), (Stat::ChestRarity, 32.0)];
     says(open, &[&both[..], &[(Stat::Experience, 55.0), (Stat::Packs, 12.0), (Stat::HumanoidPower, 20.0), (Stat::NormalPower, 10.0)]].concat());
     says(after, &[&both[..], &[(Stat::Experience, 50.0), (Stat::HumanoidPower, 10.0)]].concat());
+}
+
+#[test]
+fn medallions_go_where_they_help_most_and_wait_otherwise() {
+    let b = board(json!({"E8": "path", "E7": "path", "D8": "alchemy", "F8": "synthflesh", "D7": "vault", "F7": {"room": "commander", "tier": 3}}));
+    let advise = |medals: &[Medallion]| plan_all(&b, &[], medals, Wishes::default(), None, &[]).advice;
+    // rarity is worth the most, a room at its last tier is left alone, and the second one takes another room
+    let raised = advise(&[Medallion::Tier, Medallion::Tier]);
+    assert_eq!((raised[0].cell, raised[0].now), (Some(at("D8")), true), "{raised:?}");
+    assert_ne!(raised[1].cell, Some(at("D8")));
+    assert_ne!(raised[1].cell, Some(at("F7")));
+    // kept is what the temple would miss most
+    assert_eq!(advise(&[Medallion::Keep])[0].cell, Some(at("D7")));
+    // a room that fits goes on a free cell, one without any use waits
+    let added = advise(&[Medallion::Add(Room::Vault)]);
+    assert!(added[0].now && b[added[0].cell.unwrap()].is_none(), "{added:?}");
+    let empty = plan_all(&Board::default(), &[], &[Medallion::Tier, Medallion::Keep, Medallion::MoreReward], Wishes::default(), None, &[]).advice;
+    assert!(empty.len() == 3 && empty.iter().all(|a| !a.now && a.cell.is_none()), "{empty:?}");
+}
+
+#[test]
+fn medallions_keep_their_names() {
+    for (medal, ..) in MEDALLIONS {
+        let medal = if let Medallion::Add(_) = medal { Medallion::Add(Room::Golem) } else { medal };
+        assert_eq!(Medallion::from_json(&medal.to_json()), Ok(medal));
+    }
+    assert!(Medallion::from_json(&json!("add nothing")).is_err() && Medallion::from_json(&json!("add")).is_err());
 }

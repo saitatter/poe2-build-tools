@@ -294,6 +294,9 @@ impl AppWindow {
         if let Some(state) = LazyCell::get_mut(&mut self.expedition) {
             state.end_over();
         }
+        if let Some(state) = LazyCell::get_mut(&mut self.temple) {
+            state.end_over();
+        }
     }
 
     fn poll_price_panel(&mut self, cx: &mut Context<Self>) -> bool {

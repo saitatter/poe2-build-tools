@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Where to put the cards of a hand, and what a full temple could look like.
-use super::{ALL_SIDES, Board, CELLS, DOOR, Room, STATS, Stat, Tile, Yield, beside, card_name, cell_name};
+use super::{
+    ALL_SIDES, Board, CELLS, DOOR, Room, STATS, Stat, Tile, Yield, beside, card_name, cell_name,
+    medal::{self, Medallion},
+};
 use std::{
     collections::{HashSet, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
@@ -297,16 +300,20 @@ pub fn told(plan: &Plan, hand: &[Tile]) -> Vec<String> {
 }
 
 /// Everything about a hand in words: where the cards go and what the temple gives before and after.
-pub fn report(board: &Board, hand: &[Tile], wishes: Wishes, target: Option<&Board>, closed: &[usize]) -> String {
+pub fn report(board: &Board, hand: &[Tile], medals: &[Medallion], wishes: Wishes, target: Option<&Board>, closed: &[usize]) -> String {
     let target = target_for(board, target, wishes);
-    let plan = place_hand(board, hand, &Judge::new(wishes, Some(&target)).closed(closed));
+    let medal::Whole { plan, advice } = medal::plan_all(board, hand, medals, wishes, Some(&target), closed);
     let (before, after) = (board.yields(wishes.most_tier), plan.board.yields(wishes.most_tier));
     let mut out = vec![];
     if !hand.is_empty() {
         out.push("PLACE IN THIS ORDER (cells: A to I along the columns, 1 to 9 along the rows, E9 at the Foyer, E1 at Atziri):".to_owned());
         out.extend(told(&plan, hand));
     }
-    out.push("\nBONUSES, now and after:".into());
+    if !medals.is_empty() {
+        out.push("\nMEDALLIONS, after the cards:".into());
+        out.extend(medal::told(medals, &advice));
+    }
+    out.push("\nBONUSES, now and after the cards:".into());
     for stat in Stat::ALL {
         let (a, b) = (before.of(stat), after.of(stat));
         if a.max(b) >= 0.5 {

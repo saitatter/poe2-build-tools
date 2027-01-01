@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The Temple page: the grid of Atziri's Temple, the cards in hand, and where they go.
+mod over;
 mod view;
 use crate::{
     canvas2d::Canvas2D,
@@ -11,7 +12,8 @@ use exilekit::{
     store,
     temple::{
         Board, CELLS, DOOR, ENTRY, Room, SIDE, SIDES, Tile, beside, cell_name, effect_text,
-        plan::{Goal, Judge, Plan, Wishes, place_hand, target_for},
+        medal::{self, Advice, Medallion, Whole},
+        plan::{Goal, Plan, Wishes, target_for},
         sight::{self, Icons, Seen},
         tile_from_json,
     },
@@ -36,6 +38,10 @@ pub const TEMPLE_BUTTONS: &[(&str, &str)] = &[
         "Read from the game",
         "Waits until the game is in front with the Temple Console open, takes pictures of it until the temple is read, then stops. Two minutes at most. Nothing is pressed or clicked in the game.",
     ),
+    (
+        "Show over the game",
+        "Draws the plan on the Temple Console in the game, with the number of every card and a letter for every medallion, and follows what you place. It takes pictures of the game while it is on. Nothing is pressed or clicked in the game.",
+    ),
     ("Copied screenshot", "Reads the temple and the cards from the picture you copied last: take it with the Temple Console open."),
     ("Open file", "Reads the temple from a screenshot in a file."),
     ("Plan", "Looks for the best places for the cards in hand, in an order that the game accepts."),
@@ -45,7 +51,7 @@ pub const TEMPLE_BUTTONS: &[(&str, &str)] = &[
     ("Cards in hand", "A click on a card below adds it to your hand."),
     ("Rooms in the temple", "A click on a card below chooses it, and a click on the grid puts it there."),
     ("Tier 4", "Switch on when you have the atlas passive Transcendent Progress: rooms can then reach tier 4."),
-    ("Show the layout to grow into", "Shows faintly where the plan is heading, as if every card came when it is wanted."),
+    ("Show the layout to grow into", "Shows faintly where the plan is heading, as if every card came when it is wanted. Also over the game."),
 ];
 const PATIENCE: Duration = Duration::from_secs(120);
 /// A cell is this much lower than it is wide.
@@ -57,7 +63,8 @@ enum Reply {
     Icons(Icons),
     Read(Box<Result<Seen, String>>),
     /// The number of the run, its plan and the layout to grow into.
-    Planned(Box<(u64, Plan, Board)>),
+    Planned(Box<(u64, Whole, Board)>),
+    Live(over::News),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +77,9 @@ pub struct TempleState {
     data: PathBuf,
     pub board: Board,
     pub hand: Vec<Tile>,
+    pub medals: Vec<Medallion>,
+    pub advice: Vec<Advice>,
+    pub over: over::Over,
     pub wishes: Wishes,
     pub target: Option<Board>,
     pub plan: Option<Plan>,
@@ -85,6 +95,7 @@ pub struct TempleState {
     icons: Icons,
     asked_icons: bool,
     pub(crate) small: BTreeMap<(Room, u8), Arc<RenderImage>>,
+    medal_small: std::cell::RefCell<BTreeMap<String, Arc<RenderImage>>>,
     pub(crate) drawn: Option<Arc<RenderImage>>,
     size: (u32, u32),
     stale: bool,
@@ -101,6 +112,9 @@ impl TempleState {
             data: data.to_owned(),
             board: Board::from_json(&saved["board"]).unwrap_or_default(),
             hand: saved["hand"].as_array().into_iter().flatten().filter_map(|c| tile_from_json(c).ok()).collect(),
+            medals: saved["medals"].as_array().into_iter().flatten().filter_map(|m| Medallion::from_json(m).ok()).collect(),
+            advice: vec![],
+            over: over::Over::default(),
             wishes: Wishes {
                 goal: saved["goal"].as_str().and_then(Goal::by_id).unwrap_or(Goal::Loot),
                 walk: saved["walk"].as_f64().unwrap_or(1.0) as f32,
@@ -119,6 +133,7 @@ impl TempleState {
             icons: Icons::new(),
             asked_icons: false,
             small: BTreeMap::new(),
+            medal_small: Default::default(),
             drawn: None,
             size: (0, 0),
             stale: true,
@@ -131,6 +146,7 @@ impl TempleState {
     fn save(&self) {
         let value = json!({
             "board": self.board.to_json(), "hand": self.hand.iter().map(|t| t.to_json()).collect::<Vec<Value>>(), "goal": self.wishes.goal.id(),
+            "medals": self.medals.iter().map(|m| m.to_json()).collect::<Vec<Value>>(),
             "walk": self.wishes.walk, "tier4": self.wishes.most_tier == 4, "target": self.target.map(|t| t.to_json()), "show_target": self.show_target,
         });
         let _ = store::save(self.data.join("temple"), &value);
@@ -143,7 +159,7 @@ impl TempleState {
             let (tx, folder) = (self.tx.clone(), self.icon_folder());
             std::thread::spawn(move || tx.send(Reply::Icons(sight::icons(&folder, &sight::download))));
         }
-        if self.plan.is_none() && !self.hand.is_empty() {
+        if self.plan.is_none() && !(self.hand.is_empty() && self.medals.is_empty()) {
             self.start_plan();
         }
     }
@@ -168,9 +184,11 @@ impl TempleState {
     fn changed(&mut self) {
         self.run += 1;
         self.plan = None;
+        self.advice.clear();
         self.stale = true;
+        self.over.touch();
         self.save();
-        if !self.hand.is_empty() {
+        if !(self.hand.is_empty() && self.medals.is_empty()) {
             self.start_plan();
         }
     }
@@ -187,8 +205,16 @@ impl TempleState {
         self.remember();
         (self.board, self.target) = (Board::default(), None);
         self.hand.clear();
+        self.medals.clear();
         self.unsure.clear();
         self.changed();
+    }
+
+    pub fn drop_medal(&mut self, at: usize) {
+        if at < self.medals.len() {
+            self.medals.remove(at);
+            self.changed();
+        }
     }
 
     pub fn wish(&mut self, change: impl FnOnce(&mut Wishes)) {
@@ -205,6 +231,7 @@ impl TempleState {
 
     pub fn toggle_target(&mut self) {
         self.show_target = !self.show_target;
+        self.over.touch();
         self.stale = true;
         self.save();
         if self.show_target && self.target.is_none() {
@@ -268,12 +295,12 @@ impl TempleState {
     pub fn start_plan(&mut self) {
         self.run += 1;
         let closed = self.unsure.clone();
-        let (run, board, hand, wishes, known, tx) = (self.run, self.board, self.hand.clone(), self.wishes, self.target, self.tx.clone());
+        let (run, board, hand, medals, wishes, known, tx) = (self.run, self.board, self.hand.clone(), self.medals.clone(), self.wishes, self.target, self.tx.clone());
         self.say("Trying the cards on every free cell...", BUSY);
         std::thread::spawn(move || {
             let target = target_for(&board, known.as_ref(), wishes);
-            let plan = place_hand(&board, &hand, &Judge::new(wishes, Some(&target)).closed(&closed));
-            tx.send(Reply::Planned(Box::new((run, plan, target))))
+            let whole = medal::plan_all(&board, &hand, &medals, wishes, Some(&target), &closed);
+            tx.send(Reply::Planned(Box::new((run, whole, target))))
         });
     }
 
@@ -343,8 +370,8 @@ impl TempleState {
         });
     }
 
-    fn take(&mut self, seen: Seen) {
-        self.remember();
+    /// The grid of a picture, with what this page knows where the picture does not tell.
+    fn merged(&self, seen: &Seen) -> Board {
         let mut board = seen.board;
         for cell in 0..CELLS {
             match (board[cell], self.board[cell]) {
@@ -354,13 +381,19 @@ impl TempleState {
                 _ => {}
             }
         }
-        self.board = board;
+        board
+    }
+
+    fn take(&mut self, seen: Seen) {
+        self.remember();
+        self.board = self.merged(&seen);
         self.unsure = seen.unsure;
+        self.medals = seen.medals.iter().map(|m| m.0).collect();
         let unread = seen.hand.iter().filter(|c| c.is_none()).count();
         let none = seen.hand.is_empty();
         self.hand = seen.hand.into_iter().flatten().collect();
         self.changed();
-        let mut words = format!("Read {} tiles and {} cards.", self.board.0.iter().flatten().count(), self.hand.len());
+        let mut words = format!("Read {} tiles, {} cards and {} medallions.", self.board.0.iter().flatten().count(), self.hand.len(), self.medals.len());
         if !self.unsure.is_empty() {
             words.push_str(&format!(" Not clear: {}. Right click or set them yourself.", self.unsure.iter().map(|c| cell_name(*c)).collect::<Vec<_>>().join(", ")));
         }
@@ -386,6 +419,8 @@ impl TempleState {
                     }
                     self.icons = icons;
                     self.small.clear();
+                    self.medal_small.borrow_mut().clear();
+                    self.over.touch();
                     self.stale = true;
                 }
                 Reply::Read(seen) => {
@@ -396,7 +431,9 @@ impl TempleState {
                     }
                 }
                 Reply::Planned(found) if found.0 == self.run => {
-                    let (_, plan, target) = *found;
+                    let (_, Whole { plan, advice }, target) = *found;
+                    self.advice = advice;
+                    self.over.touch();
                     self.target = Some(target);
                     if self.bar.color == BUSY {
                         let words = if self.hand.is_empty() { "Add the cards of your hand to get a plan." } else { "Place the cards in the order of the numbers." };
@@ -407,8 +444,10 @@ impl TempleState {
                     self.save();
                 }
                 Reply::Planned(_) => {}
+                Reply::Live(news) => self.live(news),
             }
         }
+        self.draw_over();
         any
     }
 
@@ -454,6 +493,26 @@ impl TempleState {
             canvas.draw_image(icon, 0, 0, 44, 44);
         }
         canvas.into_rgba()
+    }
+
+    fn paint_medal(&self, medal: Medallion) -> image::RgbaImage {
+        let mut canvas = Canvas2D::new(44, 44);
+        if let Some(icon) = self.icons.get(medal.icon()) {
+            canvas.draw_image(icon, 0, 0, 44, 44);
+        }
+        if let Medallion::Add(room) = medal
+            && let Some(icon) = self.icons.get(room.kind().icon)
+        {
+            canvas.draw_image(icon, 11, 6, 22, 22);
+        }
+        canvas.into_rgba()
+    }
+
+    /// The pictures of the medallions, drawn when they are first shown.
+    pub(crate) fn medal_picture(&self, medal: Medallion) -> Option<Arc<RenderImage>> {
+        self.icons
+            .contains_key(medal.icon())
+            .then(|| self.medal_small.borrow_mut().entry(medal.to_json().to_string()).or_insert_with(|| to_render_image(self.paint_medal(medal))).clone())
     }
 
     fn paint(&self) -> image::RgbaImage {
@@ -514,6 +573,15 @@ impl TempleState {
             let (x, y) = place(step.cell);
             canvas.fill_polygon(&diamond((x, y), half * 0.92), None, Some(([120, 230, 140, 255], 2.5)));
             canvas.draw_text(&(n + 1).to_string(), x - half * 0.42, y - half * 0.26, half * 0.5, [140, 255, 160, 255], Some(([0, 0, 0, 255], 3.0)), true, true);
+        }
+        for (advice, letter) in self.used_medals() {
+            let Some(cell) = advice.cell else { continue };
+            let (x, y) = place(cell);
+            if let Medallion::Add(room) = self.medals[advice.medal] {
+                self.paint_tile(&mut canvas, Tile::new(room), (x, y), half, 150);
+            }
+            canvas.fill_polygon(&diamond((x, y), half * 0.8), None, Some(([120, 200, 255, 255], 2.5)));
+            canvas.draw_text(letter, x + half * 0.42, y - half * 0.26, half * 0.5, [120, 200, 255, 255], Some(([0, 0, 0, 255], 3.0)), true, true);
         }
         canvas.into_rgba()
     }

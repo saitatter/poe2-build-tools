@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Reads the Temple Console from a picture of the game: where the grid is, what stands on it, and the cards.
 //! It only looks at pictures. Nothing here can act in the game.
-use super::{ALL_SIDES, Board, CELLS, ENTRY, KINDS, Room, SIDE, Tile};
+use super::{
+    ALL_SIDES, Board, CELLS, ENTRY, KINDS, Room, SIDE, Tile,
+    medal::{MEDALLIONS, Medallion},
+};
 use image::{RgbImage, RgbaImage, imageops};
 use std::{collections::BTreeMap, fs, io::Read, path::Path, time::Duration};
 
-const SOURCE: &str = "https://cdn.poe2db.tw/image/Art/Textures/Interface/2D/2DArt/UIImages/InGame/Incursion2/RoomIcons/Icon";
+const SOURCE: &str = "https://cdn.poe2db.tw/image/Art/Textures/Interface/2D/2DArt/UIImages/InGame/Incursion2/";
 const ATZIRI: &str = "Atziri";
 /// A cell is this much lower than it is wide.
 const FLAT: f32 = 6.0 / 7.0;
@@ -18,7 +21,11 @@ const AHEAD: f32 = 0.05;
 pub type Icons = BTreeMap<&'static str, RgbaImage>;
 
 pub fn icon_names() -> impl Iterator<Item = &'static str> {
-    KINDS.iter().map(|k| k.icon).filter(|n| !n.is_empty()).chain([ATZIRI])
+    KINDS.iter().map(|k| k.icon).filter(|n| !n.is_empty()).chain([ATZIRI]).chain(MEDALLIONS.iter().map(|m| m.3))
+}
+
+fn address(name: &str) -> String {
+    format!("{SOURCE}{}{name}.webp", if name.starts_with("Medallion") { "" } else { "RoomIcons/Icon" })
 }
 
 /// The pictures kept in `folder`. Those that are missing are fetched once; what cannot be had is left out.
@@ -30,7 +37,7 @@ pub fn icons(folder: &Path, get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Icons {
             if let Ok(known) = image::open(&path) {
                 return Some((name, known.to_rgba8()));
             }
-            let picture = image::load_from_memory(&get(&format!("{SOURCE}{name}.webp"))?).ok()?.to_rgba8();
+            let picture = image::load_from_memory(&get(&address(name))?).ok()?.to_rgba8();
             let _ = picture.save(&path);
             Some((name, picture))
         })
@@ -80,6 +87,10 @@ pub struct Seen {
     pub unsure: Vec<usize>,
     /// The cards beside the grid from top to bottom; nothing for one that could not be told.
     pub hand: Vec<Option<Tile>>,
+    /// The middle of each of those cards in the picture.
+    pub cards: Vec<(f32, f32)>,
+    /// The medallions and the middle of each in the picture.
+    pub medals: Vec<(Medallion, (f32, f32))>,
 }
 
 struct Look {
@@ -87,6 +98,9 @@ struct Look {
     /// Place from the middle, and the three colours less their mean.
     points: Vec<(i32, i32, [f32; 3])>,
     length: f32,
+    /// Every 5th of the points, for a first look, and their length.
+    few: Vec<(i32, i32, [f32; 3])>,
+    few_length: f32,
 }
 
 impl Look {
@@ -95,11 +109,14 @@ impl Look {
         let half = size as i32 / 2;
         let mut points: Vec<(i32, i32, [f32; 3])> =
             small.enumerate_pixels().filter(|(_, _, p)| p.0[3] > 200).map(|(x, y, p)| (x as i32 - half, y as i32 - half, [0, 1, 2].map(|c| f32::from(p.0[c])))).collect();
-        let n = (points.len() * 3).max(1) as f32;
-        let mean = points.iter().flat_map(|p| p.2).sum::<f32>() / n;
-        points.iter_mut().for_each(|p| p.2 = p.2.map(|v| v - mean));
-        let length = points.iter().flat_map(|p| p.2).map(|v| v * v).sum::<f32>().sqrt().max(1e-3);
-        Look { size, points, length }
+        let level = |points: &mut Vec<(i32, i32, [f32; 3])>| {
+            let mean = points.iter().flat_map(|p| p.2).sum::<f32>() / (points.len() * 3).max(1) as f32;
+            points.iter_mut().for_each(|p| p.2 = p.2.map(|v| v - mean));
+            points.iter().flat_map(|p| p.2).map(|v| v * v).sum::<f32>().sqrt().max(1e-3)
+        };
+        let mut few: Vec<_> = points.iter().step_by(5).copied().collect();
+        let (few_length, length) = (level(&mut few), level(&mut points));
+        Look { size, points, length, few, few_length }
     }
 }
 
@@ -133,12 +150,16 @@ impl Picture {
 
     /// How well a picture fits at a place, from -1 to 1.
     fn fit(&self, look: &Look, x: i32, y: i32) -> f32 {
+        self.fit_points(look, &look.points, look.length, x, y)
+    }
+
+    fn fit_points(&self, look: &Look, points: &[(i32, i32, [f32; 3])], length: f32, x: i32, y: i32) -> f32 {
         let reach = look.size as i32 / 2 + 1;
         if x < reach || y < reach || x + reach >= self.w || y + reach >= self.h {
             return -1.0;
         }
         let (mut sum, mut squares, mut both) = (0.0f32, 0.0f32, 0.0f32);
-        for (dx, dy, colour) in &look.points {
+        for (dx, dy, colour) in points {
             let p = self.px[((y + dy) * self.w + x + dx) as usize];
             for c in 0..3 {
                 sum += p[c];
@@ -146,26 +167,50 @@ impl Picture {
                 both += p[c] * colour[c];
             }
         }
-        let n = (look.points.len() * 3) as f32;
+        let n = (points.len() * 3) as f32;
         let spread = (squares - sum * sum / n).max(0.0);
-        if spread < n * 60.0 { -1.0 } else { both / (spread.sqrt() * look.length) }
+        if spread < n * 60.0 { -1.0 } else { both / (spread.sqrt() * length) }
     }
 
     fn best_near(&self, looks: &[Look], x: f32, y: f32, reach: i32) -> (f32, i32, i32, usize) {
         let (x, y) = (x.round() as i32, y.round() as i32);
-        let mut best = (-1.0, x, y, 0);
+        // Every other place with a part of the points, then all of them around the best ones.
+        let mut first: Vec<(f32, i32, i32, usize)> = vec![];
         for (i, look) in looks.iter().enumerate() {
-            for dy in -reach..=reach {
-                for dx in -reach..=reach {
-                    let score = self.fit(look, x + dx, y + dy);
-                    if score > best.0 {
-                        best = (score, x + dx, y + dy, i);
-                    }
+            let places = (-reach..=reach).step_by(2).flat_map(|dy| (-reach..=reach).step_by(2).map(move |dx| (dx, dy)));
+            first.extend(places.map(|(dx, dy)| (self.fit_points(look, &look.few, look.few_length, x + dx, y + dy), x + dx, y + dy, i)));
+        }
+        first.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut best = (-1.0, x, y, 0);
+        for (rough, x, y, i) in first.into_iter().take(3) {
+            if rough < 0.3 {
+                break; // nothing alike: the exact number does not matter
+            }
+            for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+                let score = self.fit(&looks[i], x + dx, y + dy);
+                if score > best.0 {
+                    best = (score, x + dx, y + dy, i);
                 }
             }
         }
         best
     }
+}
+
+/// Where the game draws the grid in a window of this size, as measured at 2560x1440.
+pub fn usual(w: u32, h: u32) -> Grid {
+    let high = h as f32 / 1440.0;
+    Grid { x: w as f32 / 2.0 - 0.4 * high, y: 217.86 * high, half: 69.28 * high }
+}
+
+/// Whether the console is open with its grid at this place. Looks only at Atziri's picture, so it takes no time.
+pub fn there(image: &RgbImage, icons: &Icons, grid: Grid) -> bool {
+    let Some(atziri) = icons.get(ATZIRI) else { return false };
+    let (x, y) = grid.at(-1.0, 4.0);
+    let (left, top, side) = ((x - grid.half).max(0.0), (y - grid.half).max(0.0), (grid.half * 2.0) as u32);
+    let part = Picture::new(&imageops::crop_imm(image, left as u32, top as u32, side, side).to_image());
+    let looks: Vec<Look> = (-2..=2).map(|n| Look::new(atziri, (grid.half * 0.86 * (1.0 + n as f32 * 0.03)).round() as usize)).collect();
+    part.best_near(&looks, x - left.floor(), y - top.floor(), 2).0 > SURE
 }
 
 /// Looks for Atziri's picture, which every temple shows at the same cell, and lays the grid from there.
@@ -348,8 +393,15 @@ fn tier(picture: &Picture, (x, y): (f32, f32), half: f32) -> u8 {
 
 /// Reads a picture of the game with the Temple Console open.
 pub fn read(image: &RgbImage, icons: &Icons) -> Result<Seen, String> {
+    read_again(image, icons, None)
+}
+
+/// The same, much faster while the grid is still where it was. Atziri's picture tells that.
+pub fn read_again(image: &RgbImage, icons: &Icons, before: Option<Grid>) -> Result<Seen, String> {
     let atziri = icons.get(ATZIRI).ok_or("The pictures of the rooms are missing. They are fetched once, which needs the internet.")?;
-    let grid = find_grid(image, atziri).ok_or("There is no Temple Console in this picture. Open it in the game, with Atziri's corner of the grid in view.")?;
+    let same = before.filter(|grid| there(image, icons, *grid));
+    let grid =
+        same.or_else(|| find_grid(image, atziri)).ok_or("There is no Temple Console in this picture. Open it in the game, with Atziri's corner of the grid in view.")?;
     let picture = Picture::new(image);
     let looks: Vec<(Room, Vec<Look>)> = KINDS
         .iter()
@@ -394,13 +446,41 @@ pub fn read(image: &RgbImage, icons: &Icons) -> Result<Seen, String> {
         board.0[ENTRY] = Some(Tile::path(ALL_SIDES));
         unsure.retain(|c| *c != ENTRY);
     }
-    let hand = hand(&picture, grid, &looks);
-    Ok(Seen { grid, board, unsure, hand })
+    let (hand, cards) = hand(&picture, grid, &looks).into_iter().unzip();
+    let medals = medals(&picture, grid, icons);
+    Ok(Seen { grid, board, unsure, hand, cards, medals })
+}
+
+/// The medallions at the right edge of the game: two columns of three, filled from the right one.
+/// Measured on two pictures of the game at 2560x1440, in halves of a cell.
+fn medals(picture: &Picture, grid: Grid, icons: &Icons) -> Vec<(Medallion, (f32, f32))> {
+    const SIZES: [f32; 5] = [1.66, 1.72, 1.78, 1.84, 1.9];
+    let sized = |name: &str, sizes: &[f32]| sizes.iter().map(|f| Look::new(icons.get(name)?, (grid.half * f).round() as usize).into()).collect::<Option<Vec<_>>>();
+    let looks: Vec<(Medallion, Vec<Look>)> = MEDALLIONS.iter().filter_map(|m| Some((m.0, sized(m.3, &SIZES)?))).collect();
+    let rooms: Vec<(Room, Vec<Look>)> = KINDS.iter().filter(|k| !k.icon.is_empty()).filter_map(|k| Some((k.room, sized(k.icon, &ICON)?))).collect();
+    let reach = (grid.half * 0.1).ceil() as i32;
+    let best = |looks: &[Look], x: f32, y: f32| picture.best_near(looks, x, y, reach).0;
+    let found = parallel(6, |n| {
+        let (row, column) = ((n % 3) as f32, (n / 3) as f32);
+        let (x, y) = (picture.w as f32 - (1.155 + 2.093 * column) * grid.half, grid.y + (7.566 + 2.0786 * row) * grid.half);
+        let mut fits: Vec<(f32, Medallion)> = looks.iter().map(|(medal, looks)| (best(looks, x, y), *medal)).collect();
+        fits.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let (score, medal) = *fits.first()?;
+        if score < SURE {
+            return None;
+        }
+        let Medallion::Add(_) = medal else { return Some((medal, (x, y))) };
+        // The room is drawn inside the frame, above the foot.
+        let mut inside: Vec<(f32, Room)> = rooms.iter().map(|(room, looks)| (best(looks, x, y - 0.27 * grid.half), *room)).collect();
+        inside.sort_by(|a, b| b.0.total_cmp(&a.0));
+        inside.first().filter(|r| r.0 > 0.5).map(|r| (Medallion::Add(r.1), (x, y)))
+    });
+    found.into_iter().flatten().collect()
 }
 
 /// The cards stand in a column left of the grid, a little below the height of its middle, drawn as large as the rooms.
 /// Measured on a picture of the game with six cards: 144 pixels apart where a cell is 138.5 wide.
-fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<Option<Tile>> {
+fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<(Option<Tile>, (f32, f32))> {
     let middle = grid.y + (8.0 * FLAT + 0.08) * grid.half;
     let right = grid.x - 9.75 * grid.half;
     let (from, step, reach) = (grid.half * 0.55, grid.half * 0.12, (grid.half * 0.07).ceil() as i32);
@@ -436,19 +516,20 @@ fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<Optio
         .filter(|i| (i - best.3) % 2 == 0)
         .filter_map(|i| {
             if let Some(room) = rooms.get(&i).filter(|r| (r.2 - best.2).abs() as f32 <= grid.half * 0.15) {
-                return Some(Some(Tile::new(room.1)));
+                return Some((Some(Tile::new(room.1)), i));
             }
             // The column is known now, so every size can be tried there.
             let again = looks.iter().map(|(room, looks)| (picture.best_near(looks, best.2 as f32, height(i), reach).0, *room)).max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, room)) = again.filter(|a| a.0 > SURE) {
-                return Some(Some(Tile::new(room)));
+                return Some((Some(Tile::new(room)), i));
             }
             match ground(picture, (best.2 as f32, height(i)), grid.half) {
-                Ground::Path(exits) if framed(picture, best.2 as f32, height(i), grid.half) => Some(Some(Tile::path(exits))),
-                Ground::Other => framed(picture, best.2 as f32, height(i), grid.half).then_some(None),
+                Ground::Path(exits) if framed(picture, best.2 as f32, height(i), grid.half) => Some((Some(Tile::path(exits)), i)),
+                Ground::Other => framed(picture, best.2 as f32, height(i), grid.half).then_some((None, i)),
                 _ => None,
             }
         })
+        .map(|(tile, i)| (tile, (best.2 as f32, height(i))))
         .collect()
 }
 

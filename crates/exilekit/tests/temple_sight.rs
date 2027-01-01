@@ -2,7 +2,8 @@
 //! Reads a Temple Console that the test draws itself, so no picture of the game is needed.
 use exilekit::temple::{
     Board, Room, Tile, cell_by_name,
-    sight::{Icons, icon_names, read},
+    medal::Medallion,
+    sight::{Icons, icon_names, read, read_again, there, usual},
 };
 use image::{Rgb, RgbImage, Rgba, RgbaImage, imageops};
 use serde_json::json;
@@ -166,4 +167,32 @@ fn a_picture_without_the_console_says_so() {
     let icons = icons();
     assert!(read(&RgbImage::from_pixel(800, 600, Rgb([30, 30, 30])), &icons).unwrap_err().contains("no Temple Console"));
     assert!(read(&RgbImage::new(800, 600), &Icons::new()).unwrap_err().contains("missing"));
+}
+
+#[test]
+fn the_medallions_at_the_right_edge_are_read() {
+    let icons = icons();
+    let half = 67.0;
+    let mut picture = console(half, (1920, 1200), &temple(), &[Tile::new(Room::Vault)], &icons);
+    let grid = read(&picture, &icons).unwrap().grid;
+    let medals = [Medallion::Add(Room::Golem), Medallion::Tier, Medallion::Keep];
+    for (n, medal) in medals.iter().enumerate() {
+        let (x, y) = (1920.0 - 1.155 * half, grid.y + (7.566 + 2.0786 * n as f32) * half);
+        let mut draw = |name: &str, size: f32, y: f32| {
+            let size = (size * half).round() as u32;
+            for (dx, dy, p) in imageops::resize(&icons[name], size, size, imageops::FilterType::Triangle).enumerate_pixels().filter(|(_, _, p)| p.0[3] > 128) {
+                picture.put_pixel((x - size as f32 / 2.0) as u32 + dx, (y - size as f32 / 2.0) as u32 + dy, Rgb([p.0[0], p.0[1], p.0[2]]));
+            }
+        };
+        draw(medal.icon(), 1.78, y);
+        if let Medallion::Add(room) = medal {
+            draw(room.kind().icon, 0.86, y - 0.27 * half);
+        }
+    }
+    let seen = read(&picture, &icons).unwrap();
+    assert_eq!(seen.medals.iter().map(|m| m.0).collect::<Vec<_>>(), medals);
+    // looked at again where the grid was, it says the same
+    assert!(there(&picture, &icons, seen.grid) && !there(&picture, &icons, usual(1920, 1200)));
+    let again = read_again(&picture, &icons, Some(seen.grid)).unwrap();
+    assert_eq!((again.board, again.hand, again.medals, again.cards), (seen.board, seen.hand, seen.medals, seen.cards));
 }

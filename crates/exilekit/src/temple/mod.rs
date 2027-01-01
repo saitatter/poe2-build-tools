@@ -5,6 +5,7 @@
 //! - tiers, effects, upgrades and conversions: the game's files as shown on <https://exiledb.com/tools/temple>;
 //! - grid, links, placing and the weaker 4th copy of a room: players' tests, as in
 //!   <https://github.com/HonorCodes/a-temple-solver> and the patch notes of 0.4.0c to 0.5.0.
+pub mod medal;
 pub mod plan;
 pub mod sight;
 

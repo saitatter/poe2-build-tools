@@ -55,7 +55,7 @@ item to buy, run `augment_value` with `item` and with `owned` (what the user has
   tabs again, `price` to price in the background; ask `status` now and then instead of waiting. What an import no longer finds is sold or
   moved: ask before marking it. Uncertain prices (?) are said as such.
 - Atziri's (Vaal) Temple: `temple` with a screenshot of the Temple Console, or without arguments for what the Temple page of the app has. Ask for the cells and
-  cards that it says were not read. The user places the cards.
+  cards that it says were not read. It also says what to do with the medallions. The user places the cards.
 - When the user wants to add a tab that is not public: open `stash_map`. There they press Collect a tab, PrintScreen once and Ctrl+C on each item;
   then `stash` with `action=price` and `tab=Tab 1` (the window updates itself). Never offer to read the tab for them.
   In the table "not tried" is an open question, never "not worth crafting": say which items that is. The window also works on its own

@@ -91,6 +91,13 @@ impl AppWindow {
                 this.temple.watch();
                 cx.notify();
             }));
+        let over = render_icon_button("Show over the game", Some("show"), false, t.over.on(), true)
+            .id("temple-over")
+            .tooltip(|_, cx| tooltip_view("Show over the game", help("Show over the game"), "", cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.temple.toggle_over();
+                cx.notify();
+            }));
         let open = render_icon_button("Open file", Some("open"), false, false, true)
             .id("temple-open")
             .tooltip(|_, cx| tooltip_view("Open file", help("Open file"), "", cx))
@@ -128,7 +135,9 @@ impl AppWindow {
                     .flex_row()
                     .items_center()
                     .gap(px(6.0))
+                    .flex_wrap()
                     .child(watch)
+                    .child(over)
                     .child(self.temple_button("Copied screenshot", "paste", false, true, "Ctrl+V", |w| w.temple.paste(), cx))
                     .child(open)
                     .child(div().w(px(8.0)))
@@ -223,6 +232,7 @@ impl AppWindow {
             .child(self.temple_wishes(cx))
             .child(self.temple_hand(cx))
             .when_some(self.temple_steps(), |el, steps| el.child(steps))
+            .when_some(self.temple_medals(cx), |el, medals| el.child(medals))
             .child(self.temple_gives())
             .into_any_element()
     }
@@ -364,6 +374,45 @@ impl AppWindow {
             let Some(tile) = self.temple.hand.get(*card) else { continue };
             let why = if tile.room.special() { "on a lit cell beside your way" } else { "leave it, no cell makes the temple better" };
             out = out.child(line(String::new(), format!("{}: {why}", card_name(*tile)), MUTED));
+        }
+        Some(out)
+    }
+
+    fn temple_medals(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let t = &self.temple;
+        if t.medals.is_empty() {
+            return None;
+        }
+        let letters: Vec<(usize, &str)> = t.used_medals().map(|(a, letter)| (a.medal, letter)).collect();
+        let mut out = div().flex().flex_col().gap(px(5.0)).child(section_head("Medallions, after the cards"));
+        for (n, medal) in t.medals.iter().enumerate() {
+            let advice = t.advice.iter().find(|a| a.medal == n);
+            let letter = letters.iter().find(|(at, _)| *at == n).map_or("", |(_, letter)| letter);
+            let (name, does) = (medal.name(), format!("It {}. Click to take it off this list.", medal.does()));
+            out = out.child(
+                div()
+                    .id(SharedString::from(format!("temple-medal-{n}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .child(div().w(px(12.0)).text_size(px(13.0)).font_weight(FontWeight::BOLD).text_color(hex(0x78c8ff)).child(letter))
+                    .child(div().size(px(32.0)).flex_none().when_some(t.medal_picture(*medal), |el, picture| el.child(img(picture).size(px(32.0)))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(hex(if advice.is_some_and(|a| a.now) { TEXT } else { MUTED }))
+                            .child(advice.map_or_else(|| medal.does(), |a| a.words.clone())),
+                    )
+                    .tooltip(move |_, cx| tooltip_view(name.clone(), does.clone(), "", cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.temple.drop_medal(n);
+                        cx.notify();
+                    })),
+            );
         }
         Some(out)
     }

@@ -203,14 +203,18 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 ### Plan Atziri's Temple
 Open the Temple Console in the game and press **Read from the game** on the Temple page, then go back to the game. The page waits until the console is in front, takes pictures of it until the temple is read and stops. **Copied screenshot** and **Open file** read a picture of yours. Nothing is pressed or clicked in the game: you place the cards.
 
-The plan numbers the cards in the order to place them, on a grid with the game's own pictures, and shows what the temple gives before and after. Choose what the temple is for (loot, experience or reaching Atziri) and how much a longer walk counts against a layout. **Show the layout to grow into** shows where the plan is heading. Everything can be changed by hand: click a card and then a cell, click a room to raise its tier, right click to remove it.
+The plan numbers the cards in the order to place them, on a grid with the game's own pictures, and shows what the temple gives before and after. Choose what the temple is for (loot, experience or reaching Atziri) and how much a longer walk counts against a layout. **Show the layout to grow into** shows where the plan is heading. The **medallions** are read too: the plan says which to use now and where, and which to save. Everything can be changed by hand: click a card and then a cell, click a room to raise its tier, right click to remove it.
+
+**Show over the game** draws all of this on the Temple Console itself: a number beside every card and on its cell, a letter on every medallion and where it goes. It follows what you place, makes a new plan when you choose another cell, and goes away with the console. A card on its way with the mouse changes nothing.
 
 <details>
 <summary><strong>Rules and limits</strong></summary>
 
 - What each room gives is taken from the game files of patch 1.0.1, as published by [exiledb.com](https://exiledb.com/tools/temple). Which rooms connect and raise each other, and that the fourth and later rooms of a kind count less, was found out by players and is not official. For two real temples the bonuses came out exactly as the game lists them.
 - How much each bonus counts for a goal is a judgement. The game does not tell which tiles it removes after a run, so read the temple again before the next hand.
-- Restricted rooms are left to you: the plan names them, and you choose the lit cell.
+- Restricted rooms are left to you: the plan names them, and you choose the lit cell. So are the medallions for restricted rooms, which are used behind the Architect.
+- A medallion is saved when it adds little now, unless all six places are taken. That limit is a judgement too. Medallions were tried on two real pictures with the same four of them.
+- Over the game the app takes pictures of the game about four times a second while the switch is on. The marks were tried on a picture of the game, not yet while placing cards.
 - Reading was tried on five real pictures, up to 2560x1440, one of them with six **cards in hand**: all rooms, tiers, paths and cards were right where nothing covered them. Still compare the cards with the game before you place anything. Cells that are not clear are marked with a question mark, and nothing is planned there.
 - The pictures of the rooms are downloaded once from poe2db.tw.
 

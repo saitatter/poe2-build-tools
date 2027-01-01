@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Features
+- **Show over the game** draws the temple plan on the Temple Console in the game: a number on every card and its cell, a letter on every medallion, and on request the layout to grow into. It follows what you place.
+- The Temple page and the `temple` tool read the medallions and say which to use now, where, and which to save.
+
+### Refactors
+- The Temple Console is read about twice as fast, and about eight times as fast while it stays open.
+
 ## v0.2.1 (2027-01-01)
 
 ### Fixes
