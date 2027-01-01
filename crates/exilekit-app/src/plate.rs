@@ -29,6 +29,8 @@ pub const DIM: u32 = 0x858585;
 pub const CARD_BG: u32 = 0x0b0a09;
 
 const AS_IN_GAME: f32 = 1.5;
+/// The size of the tiers and of Prefix and Suffix, next to 16 for a modifier.
+const SMALL: f32 = 14.0;
 
 pub const RARITY_HEX: &[(&str, u32)] =
     &[("Unique", 0xe8803a), ("Rare", 0xf8e392), ("Magic", 0x928df5), ("Normal", 0xdedcd8), ("Currency", 0xaa9e82), ("Gem", 0x1ba29b), ("Foil", 0x82ad6a)];
@@ -400,7 +402,7 @@ fn tier_spans(parts: &[Part]) -> Vec<Span> {
             out.push(Span::new("+", LABEL, false));
         }
         let prefix = if part.guess { "~" } else { "" };
-        out.push(Span::new(format!("{prefix}T{}", part.tier), if part.tier == 1 { 0xe2b64c } else { 0xc8c8c8 }, false));
+        out.push(Span::new(format!("{prefix}T{}", part.tier), if part.tier == 1 { 0xe2b64c } else { WHITE }, false));
         if let Some(of) = part.of {
             out.push(Span::new(format!("/{of}"), LABEL, false));
         }
@@ -538,7 +540,7 @@ impl PlateLayout {
 
         let name_sz = (19.0 * scale).round().max(7.0);
         let body_sz = (16.0 * scale).round().max(7.0);
-        let small_sz = (11.0 * scale).round().max(7.0);
+        let small_sz = (SMALL * scale).round().max(7.0);
 
         let fit = |bytes: &[u8], sz: f32, pieces: &[Span]| -> f32 { measure_text_font(&whole(&plain(pieces)), sz, bytes).0 };
 
@@ -653,7 +655,7 @@ impl PlateLayout {
         let small_bytes = if assets.game_font_is_fontin && has_tilde { ui_bytes } else { game_bytes };
 
         let body_sz = (16.0 * s).round().max(7.0);
-        let small_sz = (11.0 * s).round().max(7.0);
+        let small_sz = (SMALL * s).round().max(7.0);
         let row_h = 20.0 * s;
 
         for (idx, pl) in self.placed.iter().enumerate() {
@@ -834,18 +836,20 @@ pub struct PlateRow {
     pub tier: Option<String>,
 }
 
-/// The card of an item as a GPUI image element.
-pub fn render_item_plate(
-    item_text: &str,
-    sent: Option<&serde_json::Value>,
-    pob_dir: &Path,
-    widest: f32,
-    aside: Option<f32>,
-    marked: &HashSet<usize>,
-    assets: &PlateAssets,
-) -> (AnyElement, PlateLayout) {
-    let (card, layout) = item_card(item_text, sent, pob_dir, widest, aside, marked, assets);
-    (card.element(), layout)
+/// The card of an item as wide as its place, with everything on it larger in step. An item with many lines is enlarged less, so that
+/// it stays within `highest` where that is possible.
+pub fn large_card(item_text: &str, sent: Option<&serde_json::Value>, pob_dir: &Path, wide: f32, highest: f32, assets: &PlateAssets) -> ItemCard {
+    let parsed = exilekit::items::parse(item_text);
+    let known = sent.map(affixes::of_listing);
+    let rows = affixes::rows(item_text, known.as_ref(), pob_dir);
+    let look = affixes::look(&parsed, &rows, known.as_ref());
+    let build = |scale: f32| PlateLayout::build(&parsed, &rows, &look, scale, wide, Some(0.0), assets);
+    let most = (wide / 400.0).max(1.0);
+    let mut layout = build(most);
+    if layout.height > highest {
+        layout = build((most * highest / layout.height).max(1.0));
+    }
+    ItemCard { picture: to_render_image(layout.paint(&HashSet::new(), assets)), width: layout.width, height: layout.height }
 }
 
 pub fn item_card(

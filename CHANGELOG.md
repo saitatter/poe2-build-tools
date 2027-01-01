@@ -7,6 +7,7 @@
 - The price panel also says what the item does on your character, a few seconds after it opens.
 - The Settings list the damage skills of your build to choose from, instead of a field to type them in.
 - To do, Wealth, Sales and Temple have the game's own pictures in the menu too, and all of them are larger, smoother and lighter.
+- The panel of the Stash is right next to the tab and takes the room that is left: the item card grows with it. Prices on the items are larger, with larger orbs, and so are the tiers on every card.
 - **Show over the game** draws the temple plan on the Temple Console in the game: a number on every card and its cell, a letter on every medallion, and on request the layout to grow into. It follows what you place.
 - The Temple page and the `temple` tool read the medallions and say which to use now, where, and which to save.
 

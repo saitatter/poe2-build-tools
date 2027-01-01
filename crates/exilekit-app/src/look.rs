@@ -229,15 +229,15 @@ impl IconBank {
 
 /// Render text containing currency tokens (`ex`, `chaos`, `div`) with inline orb PNG icons when available.
 pub fn price_inline(text: &str, icons: &IconBank, font_size: f32, text_color: u32, bold: bool) -> AnyElement {
-    price_inline_gap(text, icons, font_size, text_color, bold, 4.0)
+    price_inline_gap(text, icons, font_size, text_color, bold, 4.0, 1.0)
 }
 
-/// Compact centered variant for stash item cell badges (tight spacing between price, orb icon, and `?`).
+/// The price on an item in the stash: bold and close together, with a larger orb.
 pub fn badge_inline(text: &str, icons: &IconBank, font_size: f32, text_color: u32) -> AnyElement {
-    price_inline_gap(text, icons, font_size, text_color, true, 2.0)
+    price_inline_gap(text, icons, font_size, text_color, true, 3.0, 1.35)
 }
 
-fn price_inline_gap(text: &str, icons: &IconBank, font_size: f32, text_color: u32, bold: bool, gap: f32) -> AnyElement {
+fn price_inline_gap(text: &str, icons: &IconBank, font_size: f32, text_color: u32, bold: bool, gap: f32, larger: f32) -> AnyElement {
     let mut row = div().flex().flex_row().items_center().justify_center().gap(px(gap));
     let mut tokens = text.split_whitespace().peekable();
     let mut buf = String::new();
@@ -264,7 +264,7 @@ fn price_inline_gap(text: &str, icons: &IconBank, font_size: f32, text_color: u3
             && let Some(ic) = icons.get(key)
         {
             row = flush(row, &mut buf);
-            let icon_sz = (font_size + 2.0).max(13.0);
+            let icon_sz = ((font_size + 2.0) * larger).round().max(13.0);
             row = row.child(img(ic).w(px(icon_sz)).h(px(icon_sz)));
             if !suffix.is_empty() {
                 buf.push_str(suffix);

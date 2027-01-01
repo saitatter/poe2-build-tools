@@ -7,7 +7,7 @@ use crate::{
         hex_alpha, pob_install_dir, price_inline, render_button_visual, render_icon_button, section_head, tooltip_view,
     },
     pages::ActiveDialog,
-    plate::{rarity_color, render_item_plate},
+    plate::{ItemCard, large_card, rarity_color},
     window::{AppWindow, NARROW, TextFieldFocus, WIDE},
 };
 use exilekit::{
@@ -19,7 +19,10 @@ use gpui::{
     AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Window, anchored, canvas, deferred, div, img, prelude::*, px,
 };
 use serde_json::{Map, json};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Debug, Clone)]
 pub struct StashContextMenu {
@@ -52,6 +55,43 @@ impl Render for DraggedTab {
 pub(crate) struct StashView {
     img_bounds: Rc<Cell<Bounds<Pixels>>>,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The card in the panel, painted again only when something on it changes.
+    card: RefCell<Option<(CardKey, ItemCard)>>,
+}
+
+/// The text of the item, its worth, the width of the card and the height of the window.
+type CardKey = (String, Option<u64>, u32, u32);
+
+/// The least width of the panel next to the stash, and of the card in it.
+const PANEL_LEAST: f32 = 428.0;
+const CARD_LEAST: f32 = 400.0;
+/// 1.75 times the size in the game; more is not easier to read.
+const CARD_MOST: f32 = 700.0;
+/// Around the picture of a tab.
+const GAP: f32 = 20.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Room {
+    picture: f32,
+    card: f32,
+}
+
+impl Room {
+    fn of(wide: f32, high: f32, shows_picture: bool) -> Room {
+        let picture = (wide - PANEL_LEAST - GAP).max(320.0).min(high.max(320.0));
+        let left = if shows_picture { wide - picture - GAP } else { PANEL_LEAST };
+        Room { picture, card: (left - (PANEL_LEAST - CARD_LEAST)).clamp(CARD_LEAST, CARD_MOST).round() }
+    }
+}
+
+#[test]
+fn the_panel_takes_what_the_tab_leaves() {
+    // a wide window: the height limits the tab
+    assert_eq!(Room::of(2374.0, 1233.0, true), Room { picture: 1233.0, card: CARD_MOST });
+    assert_eq!(Room::of(1800.0, 1233.0, true), Room { picture: 1233.0, card: 519.0 });
+    // a narrow one: the panel keeps its least width
+    assert_eq!(Room::of(1300.0, 1233.0, true), Room { picture: 852.0, card: CARD_LEAST });
+    assert_eq!(Room::of(2374.0, 1233.0, false).card, CARD_LEAST);
 }
 
 fn group_help(name: &str) -> &'static str {
@@ -382,7 +422,8 @@ impl AppWindow {
             .child(tabs_row)
             .when(!summary.is_empty(), |el| el.child(price_inline(&summary, &self.stash.icons, 13.0, GOLD, false)));
 
-        let picture_mode = !self.stash.listing_mode && self.stash.tab != ALL && self.stash.tab_render.is_some();
+        let picture_mode = self.shows_picture();
+        let room = self.stash_room();
         let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
         let right_panel = self.render_stash_right_panel(cx);
 
@@ -402,7 +443,9 @@ impl AppWindow {
                     .flex()
                     .flex_row()
                     .overflow_hidden()
-                    .child(div().flex_1().h_full().overflow_hidden().child(main_view))
+                    .child(
+                        div().h_full().overflow_hidden().map(|el| if picture_mode { el.w(px(room.picture + GAP)).flex_shrink_0() } else { el.flex_1() }).child(main_view),
+                    )
                     .child(right_panel),
             )
             .into_any_element()
@@ -411,8 +454,15 @@ impl AppWindow {
     fn render_stash_detail_body(&self, idx: usize, pinned: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.stash.items.get(idx)?;
         let pob_dir = pob_install_dir(&self.home);
-        let sent = exilekit::affixes::sent(&self.stash.data_dir, &d.item.text).ok().flatten();
-        let (plate_el, _) = render_item_plate(&d.item.text, sent.as_ref(), &pob_dir, 400.0, None, &std::collections::HashSet::new(), &self.plate_assets);
+        let wide = self.stash_room().card;
+        // the modifiers the trade site sent can come with the price
+        let key = (d.item.text.clone(), d.item.worth.map(f64::to_bits), wide.to_bits(), self.viewport_h.to_bits());
+        let mut kept = self.stash_view.card.borrow_mut();
+        if kept.as_ref().is_none_or(|(of, _)| *of != key) {
+            let sent = exilekit::affixes::sent(&self.stash.data_dir, &d.item.text).ok().flatten();
+            *kept = Some((key, large_card(&d.item.text, sent.as_ref(), &pob_dir, wide, self.viewport_h * 0.62, &self.plate_assets)));
+        }
+        let plate_el = kept.as_ref().map(|(_, card)| card.element());
         let worth_str =
             d.item.worth.map_or_else(|| "No price".into(), |w| format!("{}{}", money(Some(w), &self.stash.rates, false), if unsure(&d.item) { "?" } else { "" }));
         let verdict = d.item.verdict.as_deref();
@@ -431,31 +481,31 @@ impl AppWindow {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(plate_el)
+                .children(plate_el)
                 .child(
-                    div().flex().flex_row().items_center().justify_between().child(price_inline(&worth_str, &self.stash.icons, 15.0, GOLD, true)).child(
+                    div().flex().flex_row().items_center().justify_between().child(price_inline(&worth_str, &self.stash.icons, 20.0, GOLD, true)).child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
                             .gap(px(6.0))
                             .child(div().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(hex(v_col)))
-                            .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(hex(v_col)).child(says.to_owned())),
+                            .child(div().text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(v_col)).child(says.to_owned())),
                     ),
                 )
-                .when(!why_text.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(why_text)))
+                .when(!why_text.is_empty(), |el| el.child(div().text_size(px(13.5)).text_color(hex(MUTED)).child(why_text)))
                 .when_some(fit, |el, fit| {
                     el.child(
                         div().flex().flex_col().children(
                             crate::price_panel::fit_lines(&crate::stash_state::OnYou::Known(fit))
                                 .into_iter()
-                                .map(|(words, color)| div().text_size(px(12.0)).text_color(hex(color)).child(words)),
+                                .map(|(words, color)| div().text_size(px(13.5)).text_color(hex(color)).child(words)),
                         ),
                     )
                 })
                 .when(!pinned, |el| el.child(div().text_size(px(11.5)).text_color(hex(MUTED)).child("Click the item in the stash to pin it and show actions.")))
                 .when_some(plan_text, |el, plan| {
-                    el.child(div().p(px(6.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).text_size(px(11.5)).text_color(hex(TEXT)).child(plan))
+                    el.child(div().p(px(6.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).text_size(px(13.0)).text_color(hex(TEXT)).child(plan))
                 })
                 .when(pinned, |el| {
                     el.child(
@@ -690,12 +740,12 @@ impl AppWindow {
                         .child(sw_row),
                 );
             }
-            rows = rows.child(div().pt(px(4.0)).child(render_button_visual("Reset defaults", false, false, !self.stash.colors.is_empty()).id("col-reset").on_click(
-                cx.listener(|this, _, _, cx| {
+            rows = rows.child(div().flex().pt(px(4.0)).child(
+                render_button_visual("Reset defaults", false, false, !self.stash.colors.is_empty()).id("col-reset").on_click(cx.listener(|this, _, _, cx| {
                     this.stash.reset_colors();
                     cx.notify();
-                }),
-            )));
+                })),
+            ));
             rows.into_any_element()
         } else if let Some(body) = idx.and_then(|i| self.render_stash_detail_body(i, pinned, cx)) {
             body
@@ -744,7 +794,7 @@ impl AppWindow {
                 })
                 .child(section_head("Color coding"))
                 .child(legend)
-                .child(div().pt(px(2.0)).child(render_button_visual("Edit colors", false, false, true).id("panel-edit-colors").on_click(cx.listener(
+                .child(div().flex().pt(px(2.0)).child(render_button_visual("Edit colors", false, false, true).id("panel-edit-colors").on_click(cx.listener(
                     |this, _, _, cx| {
                         this.stash.legend_open = true;
                         cx.notify();
@@ -755,8 +805,7 @@ impl AppWindow {
 
         div()
             .id("stash-right-panel")
-            .w(px(428.0))
-            .flex_shrink_0()
+            .map(|el| if self.shows_picture() { el.flex_1() } else { el.w(px(PANEL_LEAST)).flex_shrink_0() })
             .h_full()
             .overflow_y_scroll()
             .bg(hex(PANEL))
@@ -765,8 +814,7 @@ impl AppWindow {
             .p(px(12.0))
             .flex()
             .flex_col()
-            .child(header)
-            .child(content)
+            .child(div().w_full().max_w(px(self.stash_room().card)).flex().flex_col().child(header).child(content))
             .into_any_element()
     }
 
@@ -863,16 +911,22 @@ impl AppWindow {
         stash_paint::item_at(&raw_items, grid, self.stash.tab_scale, self.stash.tab_at, lx, ly).filter(|&i| self.stash.item_matches(&self.stash.items[i]))
     }
 
+    /// The picture of the tab is as large as the window lets it, and the panel takes all that is left next to it.
+    fn stash_room(&self) -> Room {
+        let side = if self.narrow { NARROW } else { WIDE };
+        let banners = if self.pob_installed { 0.0 } else { 46.0 } + if self.version_banner.is_some() { 44.0 } else { 0.0 };
+        Room::of(self.viewport_w - side, self.viewport_h - banners - 136.0, self.shows_picture())
+    }
+
+    fn shows_picture(&self) -> bool {
+        !self.stash.listing_mode && self.stash.tab != ALL && self.stash.tab_render.is_some()
+    }
+
     fn render_stash_picture(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(pic) = self.stash.tab_render.clone() else {
             return div().size_full().bg(hex(BACK)).flex().items_center().justify_center().text_color(hex(MUTED)).child("No stash tab picture yet.").into_any_element();
         };
-        let side_w = if self.narrow { NARROW } else { WIDE };
-        let banner_h = if self.pob_installed { 0.0 } else { 46.0 } + if self.version_banner.is_some() { 44.0 } else { 0.0 };
-        let inspector_w = 428.0;
-        let avail_w = (self.viewport_w - side_w - inspector_w - 24.0).max(320.0);
-        let avail_h = (self.viewport_h - banner_h - 136.0).max(320.0);
-        let pic_side = avail_w.min(avail_h);
+        let pic_side = self.stash_room().picture;
         let display_scale = pic_side / 900.0;
 
         let img_bounds_tracker = self.stash_view.img_bounds.clone();
@@ -881,8 +935,8 @@ impl AppWindow {
         let mut img_box = div().relative().w(px(pic_side)).h(px(pic_side)).child(img(pic).size_full());
 
         if let Some(grid) = self.stash.tab_grid {
-            let badge_h = (grid.cell as f32 * self.stash.tab_scale as f32 * display_scale * 0.22).clamp(14.0, 21.0);
-            let font_sz = (badge_h - 4.5).clamp(10.0, 13.5);
+            let badge_h = (grid.cell as f32 * self.stash.tab_scale as f32 * display_scale * 0.28).clamp(16.0, 30.0);
+            let font_sz = (badge_h * 0.66).clamp(11.0, 19.0);
             for (idx, d) in self.stash.items.iter().enumerate() {
                 if !self.stash.item_matches(d) {
                     continue;
