@@ -29,6 +29,7 @@ pub mod store;
 pub mod temple;
 pub mod trade;
 pub mod triage;
+pub mod update;
 mod util;
 pub mod version;
 pub mod waystone;

@@ -372,7 +372,7 @@ exilekit-cli stash todo                         inspect stash tabs or to-do item
 ## Good to Know
 
 - **Searches take minutes.** The trade site limits requests, and the tools stay well below the limit.
-- **New versions are announced, not installed.** The app asks GitHub once a day when it starts, and sends nothing about you. Settings > The app turns it off.
+- **New versions are installed only when you click.** The app asks GitHub once a day when it starts, and sends nothing about you. Settings > The app turns it off. **Update now** downloads the installer, compares it with the checksum on GitHub, and the app closes and opens again. An AI assistant that uses ExileKit has to be connected again afterwards. The portable version and a build from the source are replaced by hand.
 - **Your data stays with you.** What the tools remember is in `data/exilekit.db`, an SQLite database, and your settings are in `config.json`. To make a backup, close the app and copy both.
 - **Numbers are for comparing.** Path of Building's damage is not your exact in-game damage, and some triggers and buffs are not counted. The tools say so where they can.
 - **Crafting odds are rough.** They use community estimates of the spawn weights, because the game does not publish them.

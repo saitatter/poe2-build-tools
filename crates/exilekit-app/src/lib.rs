@@ -14,6 +14,7 @@ pub mod scrollbar;
 pub mod session;
 pub mod stash_state;
 pub mod temple;
+pub mod updating;
 pub mod upkeep;
 pub mod waystones;
 pub mod webview;

@@ -45,3 +45,11 @@ Name: "{autodesktop}\ExileKit"; Filename: "{app}\ExileKit.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\ExileKit.exe"; Description: "{cm:LaunchProgram,ExileKit}"; Flags: nowait postinstall skipifsilent
+; The app started this installer to update itself, and opens again.
+Filename: "{app}\ExileKit.exe"; Flags: nowait; Check: Updated
+
+[Code]
+function Updated: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATED|0}') = '1';
+end;

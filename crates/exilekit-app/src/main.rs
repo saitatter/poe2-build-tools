@@ -4,7 +4,6 @@
 use exilekit::{config, stash_jobs};
 use exilekit_app::{look, overlay, window::AppWindow};
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
-use serde_json::{Map, json};
 use std::io::Write;
 use std::sync::mpsc;
 
@@ -68,22 +67,11 @@ fn main() {
         };
         let page = initial_page.clone();
         let settings_c = settings.clone();
-        let opts_save = data_dir.clone();
         cx.open_window(win_opts, move |window, cx| {
             let view = cx.new(|cx| AppWindow::new(settings_c, page, Some(ipc_rx), cx));
             let view_close = view.clone();
             window.on_window_should_close(cx, move |window, cx| {
-                let b = window.bounds();
-                let rect = [
-                    f32::from(b.origin.x).round() as i32,
-                    f32::from(b.origin.y).round() as i32,
-                    f32::from(b.size.width).round() as i32,
-                    f32::from(b.size.height).round() as i32,
-                ];
-                let mut m = Map::new();
-                m.insert("window".into(), json!(rect));
-                let _ = stash_jobs::remember(&opts_save, &m);
-                view_close.update(cx, |win, _| win.shutdown());
+                view_close.update(cx, |win, _| win.shutdown(window));
                 true
             });
             view

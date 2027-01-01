@@ -80,6 +80,22 @@ jobs:
           Start-Process dist\exilekit-windows-x64-installer.exe "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$to`"" -Wait
           python tools/smoke_package.py $to
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Update it the way the app does (crates/exilekit/src/update.rs): over itself, and it opens again.
+          $before = Start-Process "$to\ExileKit.exe" -PassThru
+          Start-Sleep 5
+          Start-Process dist\exilekit-windows-x64-installer.exe "/SILENT /NORESTART /UPDATED=1 `"/DIR=$to`""
+          $again = $null
+          foreach ($i in 1..60) {
+            Start-Sleep 2
+            $again = Get-Process ExileKit -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $before.Id -and $_.Path -eq "$to\ExileKit.exe" }
+            if ($again) { break }
+          }
+          if (-not $again) { throw "the app did not open again after the update" }
+          if (-not $before.HasExited) { throw "the old app still runs after the update" }
+          Start-Sleep 5
+          if ($again.HasExited) { throw "the updated app ended" }
+          $again | Stop-Process -Force
+          $again.WaitForExit()
           Start-Process "$to\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
           if (Test-Path "$to\ExileKit.exe") { throw "the uninstaller left the app" }
 

@@ -16,6 +16,7 @@ use crate::{
     price_panel::{self, PricePanelView},
     stash_state::{STASH_BUTTONS, StashState},
     temple::{TEMPLE_BUTTONS, TempleState},
+    updating::{Updating, program_dir},
     waystones::{self, WAYSTONE_BUTTONS, WaystonesState},
     webview::WebEvent,
 };
@@ -23,6 +24,7 @@ use exilekit::{
     config::Settings,
     expedition as exp_core, pob_engine,
     stash_jobs::{self, ALL},
+    version::Release,
 };
 use gpui::{
     AnyElement, Context, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseMoveEvent, Render, Window, WindowBounds, WindowHandle, WindowKind,
@@ -116,7 +118,8 @@ pub struct AppWindow {
     pub status_hint: String,
     pub pob_installed: bool,
     pub plate_assets: Deferred<PlateAssets>,
-    pub version_banner: Option<(String, String)>,
+    pub version_banner: Option<Release>,
+    pub update: Updating,
     pub stash: StashState,
     pub todo: ToDoState,
     pub expedition: Deferred<ExpeditionState>,
@@ -186,6 +189,7 @@ impl AppWindow {
                     dirty |= win.poll_web_events();
                     dirty |= win.poll_character_import();
                     dirty |= win.poll_models_install();
+                    dirty |= win.poll_update(cx);
 
                     let mut ipc_msgs = vec![];
                     if let Some(rx) = &win.ipc_rx {
@@ -217,11 +221,14 @@ impl AppWindow {
         .detach();
 
         if opts.check_version {
-            let (vtx, vrx) = mpsc::channel::<Option<(String, String)>>();
+            let (vtx, vrx) = mpsc::channel::<Option<Release>>();
             let version_file = data_dir.join("version");
             let _ = std::thread::Builder::new().name("version-check".into()).spawn(move || {
                 let res = exilekit::version::newer(&version_file, exilekit::version::current(), exilekit::version::ask_github, exilekit::store::now());
-                let _ = vtx.send(res.map(|n| (n.version, n.page)));
+                let _ = vtx.send(res);
+                if exilekit::update::installed(&program_dir()) {
+                    exilekit::update::clean_up(&exilekit::update::folder());
+                }
             });
             cx.spawn(async move |this, cx| {
                 for _ in 0..100 {
@@ -250,6 +257,7 @@ impl AppWindow {
             pob_installed: false,
             plate_assets,
             version_banner: None,
+            update: Updating::No,
             stash,
             todo,
             expedition,
@@ -281,7 +289,7 @@ impl AppWindow {
         app
     }
 
-    pub fn shutdown(&mut self) {
+    pub(crate) fn end_work(&mut self) {
         self.stash.close();
         if let Some(state) = LazyCell::get_mut(&mut self.expedition) {
             state.end_over();
@@ -735,8 +743,9 @@ impl AppWindow {
                     ),
             );
         }
-        if let Some((ver, url)) = &self.version_banner {
-            let url_open = url.clone();
+        if let Some(release) = &self.version_banner {
+            let url_open = release.page.clone();
+            let (says, offer) = self.update.says(release, exilekit::update::installed(&program_dir()));
             stack = stack.child(
                 div()
                     .w_full()
@@ -749,17 +758,27 @@ impl AppWindow {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(format!("Version {ver} is out.")))
+                    .child(div().text_size(px(12.5)).text_color(hex(MUTED)).child(says))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .gap(px(8.0))
-                            .child(render_icon_button("See what is new", Some("web"), true, false, true).id("open-release").on_click(move |_, _, _| {
+                            .children(offer.map(|label| {
+                                render_icon_button(label, None, true, false, true).id("update-now").on_click(cx.listener(|this, _, window, cx| {
+                                    match this.update {
+                                        Updating::Ready(_) => this.install_update(window, cx),
+                                        _ => this.download_update(),
+                                    }
+                                    cx.notify();
+                                }))
+                            }))
+                            .child(render_icon_button("See what is new", Some("web"), offer.is_none(), false, true).id("open-release").on_click(move |_, _, _| {
                                 overlay::open_url(&url_open);
                             }))
                             .child(render_icon_button("Not now", Some("withdrawn"), false, false, true).id("dismiss-release").on_click(cx.listener(|this, _, _, cx| {
                                 this.version_banner = None;
+                                this.update = Updating::No;
                                 cx.notify();
                             }))),
                     ),
