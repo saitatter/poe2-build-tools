@@ -106,6 +106,7 @@ impl AppWindow {
                     .w_full()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
                     .child(self.exp_picture_buttons(cx))
