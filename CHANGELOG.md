@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- `find_upgrades` compares the best offers in their final form again: with quality, catalysts, augments, an instilled notable and runeforging that pay for themselves, against the worn item with the same. It also names better items that need a repair first.
 - ExileKit now uses a gold E and teal gemstone icon for its Windows executable, window, installer and README.
 - Renamed the desktop app and Windows packages to ExileKit while retaining the installer identity and access to existing profiles.
 - Left-aligned the Stash tab canvas with a permanent right-hand inspector panel (showing hovered/pinned item `Plate`, verdict, crafting plan, actions, and tab overview) and added customizable per-verdict Stash color coding (borders, subtle cell tints, list labels, and filter dots) editable live from the right-hand panel and persisted in `data/exilekit.db`.

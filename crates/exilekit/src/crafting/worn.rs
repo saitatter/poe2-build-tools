@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What one bone or one trip to the Reforging Bench would do to every Rare item worn now: the chance that it gets better or worse.
 use super::{
-    Bench, Judge, Mod,
-    plan::{self, GRADES, LORDS, LOST, SIDES, Step, StepKind, Steps, bone_kind, reforge_metals},
+    Bench, Judge, Mod, Studied,
+    plan::{GRADES, LORDS, LOST, SIDES, Step, StepKind, Steps, bone_kind, reforge_metals},
     study,
 };
-use crate::{config::Settings, pob_engine::Runner, trade::Market};
+use crate::{config::Settings, measure::TempTextFile, pob_engine::Runner, trade::Market};
 use std::collections::HashMap;
 
 pub const RUNS: usize = 1500;
@@ -29,7 +29,18 @@ pub struct WornRow {
 
 /// `{slot: item text}` of the worn Rare items.
 pub fn texts(engine: &mut dyn Runner, xml: &[u8]) -> Result<Vec<(String, String)>, String> {
-    let out = engine.run("worn.lua", xml, &std::collections::BTreeMap::new())?;
+    parted(engine, xml, &std::collections::BTreeMap::new())
+}
+
+/// The same for items that are not worn, by their number from 1.
+pub fn plain_texts(engine: &mut dyn Runner, xml: &[u8], items: &[String]) -> Result<HashMap<usize, String>, String> {
+    let file = TempTextFile::write(items).map_err(|e| e.to_string())?;
+    let found = parted(engine, xml, &[("items".to_owned(), file.slash())].into())?;
+    Ok(found.into_iter().filter_map(|(number, text)| Some((number.parse().ok()?, text))).collect())
+}
+
+fn parted(engine: &mut dyn Runner, xml: &[u8], args: &std::collections::BTreeMap<String, String>) -> Result<Vec<(String, String)>, String> {
+    let out = engine.run("worn.lua", xml, args)?;
     let mut found = vec![];
     for chunk in out.split("=====").skip(1) {
         if let Some((slot, body)) = chunk.split_once('\n') {
@@ -175,13 +186,16 @@ pub fn rank(
         if !done.is_empty() {
             notes.push(format!("{slot}: {}", done.join(", ")));
         }
-        let j = Judge::new(item.worn.clone(), item.start.clone(), settings.skills.len(), settings.ehp_weight, 0.0, Some(item.shield.clone()));
-        let bench = Bench::new(item.pool.clone(), item.limit, 1);
-        let mut tools =
-            plan::Steps::new(&item.rarity, &item.class, item.level, item.mods, item.essences, item.upgrades, item.desecrated, item.bloodforged, j, bench, known.clone());
-        rows.extend(judge(&slot, &mut tools, known));
+        rows.extend(judge(&slot, &mut steps_of(item, known, settings), known));
     }
     Ok((rows, notes))
+}
+
+/// What can be tried on an item, judged against what is worn now.
+pub fn steps_of(item: Studied, known: &HashMap<String, f64>, settings: &Settings) -> Steps {
+    let judge = Judge::new(item.worn, item.start, settings.skills.len(), settings.ehp_weight, 0.0, Some(item.shield));
+    let bench = Bench::new(item.pool, item.limit, 1);
+    Steps::new(&item.rarity, &item.class, item.level, item.mods, item.essences, item.upgrades, item.desecrated, item.bloodforged, judge, bench, known.clone())
 }
 
 pub fn worthwhile(row: &WornRow) -> bool {

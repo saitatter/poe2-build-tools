@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Find upgrades for one or more equipment slots on the official trade site and rank them with Path of Building.
 use super::{
-    Market, flasks,
+    Market, finish, flasks,
     kinds::{by_name, facts, is_armour, is_attack, is_flask, resolve},
     listings::{drawbacks, item_link, mods, pob_text, query_link_sorted, search, summary},
     report,
@@ -1037,6 +1037,36 @@ pub fn unranked(market: &mut Market, name: &str, budgets: &[i64], level: u32, op
     Ok(lines.join("\n"))
 }
 
+/// The comparison of finish.rs, for the kinds of items that can be improved after buying. Rings: in the slot that gains more.
+fn final_form(
+    engine: &mut dyn Runner,
+    xml: &[u8],
+    market: &mut Market,
+    name: &str,
+    results: &HashMap<(usize, String), Numbers>,
+    owners: &[(Value, f64, String)],
+    budget: f64,
+    settings: &Settings,
+) -> Vec<String> {
+    if ["jewel", "quiver", "belt"].contains(&name) || owners.is_empty() {
+        return vec![];
+    }
+    let gain = |slot: &str| {
+        let old = &results[&(0, slot.to_owned())];
+        results.iter().filter(|((n, place), _)| *n > 0 && place == slot).map(|(_, new)| gains(new, old, settings.ehp_weight).2).fold(f64::NEG_INFINITY, f64::max)
+    };
+    let mut slots: Vec<&String> = results.keys().filter(|(n, _)| *n == 0).map(|(_, slot)| slot).collect();
+    slots.sort();
+    let Some(slot) = slots.into_iter().rev().max_by(|a, b| gain(a).total_cmp(&gain(b))) else { return vec![] };
+    let found = market.ninja().map_err(|e| e.to_string()).and_then(|known| {
+        let known: HashMap<String, f64> = known.iter().map(|(name, &price)| (name.clone(), price)).collect();
+        let wanted = if name == "amulet" { finish::notables(engine, xml, &known, settings)? } else { HashMap::new() };
+        finish::report(engine, xml, market, slot, results, owners, &known, budget, &wanted, settings)
+    });
+    // the list above is still good without it
+    found.unwrap_or_else(|error| vec![format!("\nThe final form of the items could not be compared: {error}")])
+}
+
 pub fn rank(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -1119,6 +1149,7 @@ pub fn rank(
             }
         }
     }
+    lines.extend(final_form(engine, xml, market, &name, &results, &owners, budgets.last().map_or(0.0, |&b| b as f64), settings));
     let shown_ids: HashSet<String> = chosen.iter().map(id_of).collect();
     lines.extend(left_out(&refused, &flawed, &shown_ids, &owners, market));
     let off = if settings.disabled_skills.is_empty() { "nothing" } else { &settings.disabled_skills };

@@ -432,3 +432,68 @@ fn character_tools_and_trade_helpers() {
     assert!(finish::pick(&[r(0.4, 5.0, &[])], 1000.0, 4).is_empty());
     assert_eq!(finish::nearly(&rows, 1000.0, 2).iter().map(|x| x.score).collect::<Vec<_>>(), vec![40.0]);
 }
+
+/// Path of Building that answers what the scripts of the final form would.
+struct FinishEngine {
+    asked: Vec<String>,
+}
+
+impl exilekit::pob_engine::Runner for FinishEngine {
+    fn run(&mut self, script: &str, _: &[u8], args: &std::collections::BTreeMap<String, String>) -> Result<String, String> {
+        self.asked.push(script.to_owned());
+        let texts = fs::read_to_string(&args["items"]).unwrap();
+        match script {
+            "finish.lua" => {
+                assert!(fs::read_to_string(&args["prices"]).unwrap().contains("greater body rune\t1.0000"));
+                let worn = "final\t0\t2.00\t20% quality\tWORN\x1f+1".to_owned();
+                let rest = texts.split('\x1e').enumerate().map(|(n, text)| {
+                    let price = if text.contains("Cheap") { "5.00\tGreater Body Rune; Greater Body Rune" } else { "0.00\t" };
+                    format!("final\t{}\t{price}\tFINAL {}", n + 1, if text.contains("Cheap") { "cheap" } else { "dear" })
+                });
+                Ok(std::iter::once(worn).chain(rest).collect::<Vec<_>>().join("\n"))
+            }
+            // dps, ehp: the cheap item wins once both are finished, though the dear one is better as it is sold
+            "upgrades.lua" => {
+                let line = |n: usize, dps: u32| format!("row\t{n}\tHelmet\t{dps}\t1000\t75\t75\t75");
+                let of = |text: &str| {
+                    if text.contains("WORN") {
+                        110
+                    } else if text.contains("cheap") {
+                        130
+                    } else {
+                        121
+                    }
+                };
+                let mut lines = vec!["worn\tHelmet\tOld Hat\tOld".to_owned(), line(0, 100)];
+                lines.extend(texts.split('\x1e').enumerate().map(|(n, text)| line(n + 1, of(text))));
+                Ok(lines.join("\n"))
+            }
+            other => panic!("{other}"),
+        }
+    }
+}
+
+#[test]
+fn offers_are_compared_in_their_final_form() {
+    let home = tempfile::tempdir().unwrap();
+    let mut settings = exilekit::config::Settings::of(home.path()).unwrap();
+    (settings.skills, settings.ehp_weight) = (vec!["Bow".into()], 0.5);
+    let number = |dps: f64| exilekit::measure::Numbers { dps: vec![dps], ehp: 1000.0, fire: 75.0, cold: 75.0, lightning: 75.0, ..Default::default() };
+    let slot = || "Helmet".to_owned();
+    let results =
+        std::collections::HashMap::from([((0, slot()), number(100.0)), ((1, slot()), number(120.0)), ((2, slot()), number(105.0)), ((3, slot()), number(300.0))]);
+    let item = |name: &str| json!({"item": {"name": name, "typeLine": "Hood", "rarity": "Rare", "ilvl": 80}});
+    let owners = vec![(item("Dear"), 200.0, String::new()), (item("Cheap"), 10.0, String::new()), (item("With runes"), 1.0, "runes".to_owned())];
+    assert_eq!(finish::promising(&results, &owners, "Helmet", 10, 0.5), vec![1, 2], "one with other runes is the same item again");
+    assert_eq!(finish::promising(&results, &owners, "Helmet", 1, 0.5), vec![1]);
+
+    let known = std::collections::HashMap::from([("greater body rune".to_owned(), 1.0)]);
+    let mut engine = FinishEngine { asked: vec![] };
+    let (mine, rows) = finish::compare(&mut engine, b"", "Helmet", &results, &owners, &known, 500.0, &Default::default(), &settings).unwrap().unwrap();
+    assert_eq!(engine.asked, ["finish.lua", "upgrades.lua"]);
+    assert!((mine.score - 10.0).abs() < 1e-9 && mine.text == "WORN\n+1" && mine.done == ["20% quality"]);
+    assert_eq!(rows.iter().map(|row| row.entry["item"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Cheap", "Dear"]);
+    let cheap = &rows[0];
+    assert!((cheap.score - (130.0 / 110.0 - 1.0) * 100.0).abs() < 1e-9, "against the finished worn item: {}", cheap.score);
+    assert!((cheap.plain - 5.0).abs() < 1e-9 && cheap.total == 15.0 && cheap.done.len() == 2);
+}
