@@ -217,6 +217,23 @@ impl Marks {
         found
     }
 
+    /// Whether the chain is known now to go through a wall, or to stand in one. The way from the detonator to the first is not looked at.
+    pub fn broken(&self, chain: &[Spot]) -> bool {
+        let Some(ground) = self.ground.as_ref().filter(|_| !chain.is_empty()) else { return false };
+        let spots: Vec<Point> = chain.iter().map(|spot| spot.at).collect();
+        let route: Vec<Point> = self.placed.last().copied().into_iter().chain(spots.iter().copied()).collect();
+        ground.crossed(&route[..route.len() - 1], &route[1..]).contains(&true) || ground.on(&spots).contains(&false)
+    }
+
+    /// How far apart the game let explosives be placed: from the newest one to the closest of the others. 0 while some were not seen.
+    pub fn longest(&self, latest: Point) -> f64 {
+        if self.unseen > 0 {
+            return 0.0;
+        }
+        let far = self.placed.iter().filter(|p| **p != latest).chain(&self.start).map(|p| apart(latest, *p)).fold(f64::INFINITY, f64::min);
+        if far.is_finite() { far } else { 0.0 }
+    }
+
     /// Whether the rest of the chain still holds after an explosive was placed there instead of at its first place.
     pub fn follows(&self, place: Point, chain: &[Spot], reach: f64, radius: f64) -> bool {
         let targets = self.targets();

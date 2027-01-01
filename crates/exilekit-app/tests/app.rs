@@ -680,3 +680,23 @@ fn plate_layout_and_ornate_button_match_python() {
         btn_img.save(dir.join("rust_ornate_btn.png")).unwrap();
     }
 }
+
+#[test]
+fn a_placed_explosive_keeps_the_plan_and_teaches_the_reach() {
+    let tmp = tempdir().unwrap();
+    let folder = tmp.path().join("exp");
+    let mut exp = ExpeditionState::new(folder.clone(), 3, None, 110.0, 38.0, expedition::parse_values("").unwrap(), true);
+    exp.show_map(RgbImage::new(600, 400), None, folder.join("marks"));
+    exp.marks = Some(Marks::new(vec![Target::new("remnant", 100.0, 200.0), Target::new("currency", 500.0, 200.0)], Some((300.0, 200.0))));
+    exp.plan_now(&[]);
+    assert!(exp.chain.len() > 1);
+    let (first, rest) = (exp.chain[0].at, exp.chain[1..].iter().map(|spot| spot.at).collect::<Vec<_>>());
+    exp.put(&[first], None, &[first]);
+    assert_eq!(exp.chain.iter().map(|spot| spot.at).collect::<Vec<_>>(), rest, "the rest of the plan stays as it is");
+
+    let (usual, start) = (exp.usual, 300.0);
+    let far = (start, 200.0 + usual * 1.3);
+    exp.marks.as_mut().unwrap().placed.clear();
+    exp.put(&[far], None, &[far]);
+    assert!(exp.reach > usual * 1.05, "{} {usual}", exp.reach);
+}

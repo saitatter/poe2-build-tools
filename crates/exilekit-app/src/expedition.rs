@@ -58,7 +58,7 @@ impl Default for ShownSliders {
 pub enum ExpReply {
     Read { loaded: u64, marks: Marks, guessed: bool, sight: Option<Sight>, lines: Option<Ground>, err: Option<String> },
     Planned { run: u64, chain: Chain, score: f64, done: Option<f64>, err: Option<String> },
-    Walls { loaded: u64, ground: Option<Ground>, broken: bool },
+    Walls { loaded: u64, ground: Option<Ground>, sight: Sight },
 }
 
 pub struct ExpeditionState {
@@ -110,7 +110,6 @@ pub struct ExpeditionState {
     pub watch_rx: Option<Receiver<WatchNews>>,
     pub reply_tx: Sender<ExpReply>,
     pub reply_rx: Receiver<ExpReply>,
-    pub looking_walls: bool,
 }
 
 impl ExpeditionState {
@@ -175,7 +174,6 @@ impl ExpeditionState {
             watch_rx: None,
             reply_tx,
             reply_rx,
-            looking_walls: false,
         }
     }
 
@@ -333,16 +331,6 @@ impl ExpeditionState {
         let (l, t) = self.corner();
         let sc = self.scale();
         (l + x / sc, t + y / sc)
-    }
-
-    pub fn on_canvas(&self, x: f64, y: f64) -> Point {
-        let (l, t) = self.corner();
-        let sc = self.scale();
-        ((x - l) * sc, (y - t) * sc)
-    }
-
-    pub fn pulled(&self, start: Point, x: f64, y: f64) -> f64 {
-        apart(start, self.on_map(x, y))
     }
 
     pub fn move_view(&mut self, dx: f64, dy: f64) {
@@ -704,6 +692,28 @@ impl ExpeditionState {
         }
     }
 
+    /// Explosives were placed in the game, or one was taken back: the rest of the plan goes on from there.
+    /// left: what the game's counter says; latest: those that were placed just now.
+    pub fn put(&mut self, placed: &[Point], left: Option<(usize, bool)>, latest: &[Point]) {
+        let Some(m) = self.marks.as_mut() else { return };
+        let before = m.placed.clone();
+        m.lie(placed, latest);
+        m.left = left.or(m.left);
+        self.count = m.tally(self.count);
+        let rest = self.count.saturating_sub(m.placed.len() + m.unseen);
+        let same = placed == before && self.chain.len() == rest;
+        let far = if let [one] = latest { m.longest(*one) } else { 0.0 };
+        self.learn_reach(far);
+        let Some(m) = &self.marks else { return };
+        let one_more = matches!(latest, [one] if placed.len() == before.len() + 1 && m.follows(*one, &self.chain, self.reach, self.radius));
+        if one_more || same {
+            let chain = self.chain.split_off(usize::from(one_more));
+            self.run_id += 1; // a plan still on its way is about what was before
+            return self.apply_planned(chain, self.score);
+        }
+        self.start_plan(self.chain.clone());
+    }
+
     pub fn learned_reach(&self) -> f64 {
         let path = self.folder.join(REACH);
         let saved = store::load(&path).unwrap_or_else(|_| json!({}));
@@ -822,17 +832,13 @@ impl ExpeditionState {
                         self.apply_planned(chain, score);
                     }
                 }
-                ExpReply::Walls { loaded, ground, broken } if loaded == self.loaded_id => {
-                    self.looking_walls = false;
-                    self.lines = ground.clone();
-                    if self.use_walls
-                        && let Some(m) = self.marks.as_mut()
-                    {
-                        m.ground = ground;
-                        self.rebuild_preview();
-                        if broken {
-                            self.start_plan(self.chain.clone());
-                        }
+                ExpReply::Walls { loaded, ground, sight } if loaded == self.loaded_id => {
+                    self.sight = Some(sight);
+                    self.lines = ground;
+                    self.apply_brush_to_ground();
+                    self.rebuild_preview();
+                    if self.marks.as_ref().is_some_and(|m| m.broken(&self.chain)) {
+                        self.start_plan(self.chain.clone());
                     }
                 }
                 _ => {}
@@ -858,26 +864,17 @@ impl ExpeditionState {
                     }
                     self.take_image(img);
                 }
-                WatchNews::Placed { placed, left, latest } => {
-                    if let Some(m) = self.marks.as_mut() {
-                        m.lie(&placed, &latest);
-                        if left.is_some() {
-                            m.left = left;
-                        }
-                        self.count = m.tally(self.count);
-                        self.start_plan(self.chain.clone());
-                    }
-                }
+                WatchNews::Placed { placed, left, latest } => self.put(&placed, left, &latest),
                 WatchNews::View { frame, shift } => {
-                    if !self.looking_walls
-                        && let Some(sight) = self.sight.as_mut()
-                    {
-                        self.looking_walls = true;
-                        sight.add(&walls::evidence(&frame, shift));
-                        let outline = sight.outlines();
+                    // the sight is away while another picture is worked on
+                    if let Some(mut sight) = self.sight.take() {
                         let targets = self.marks.as_ref().map_or_else(Vec::new, Marks::targets);
-                        let ground = walls::ground(&outline, &targets);
-                        let _ = self.reply_tx.send(ExpReply::Walls { loaded: self.loaded_id, ground, broken: false });
+                        let (loaded, tx) = (self.loaded_id, self.reply_tx.clone());
+                        let _ = std::thread::Builder::new().name("expedition-walls".into()).spawn(move || {
+                            sight.add(&walls::evidence(&frame, shift));
+                            let ground = walls::ground(&sight.outlines(), &targets);
+                            let _ = tx.send(ExpReply::Walls { loaded, ground, sight });
+                        });
                     }
                 }
                 WatchNews::Blown => {
@@ -949,23 +946,6 @@ impl ExpeditionState {
         self.lines_render = Some(to_render_image(lines));
         self.numbers_render = Some(to_render_image(numbers));
         self.marks_render = Some(to_render_image(user_marks));
-    }
-
-    /// Paint the screenshot + marks + planned chain into a single flat RGBA image (for offline exports/comparisons).
-    pub fn paint_preview(&self) -> Option<RgbaImage> {
-        let img = self.image.as_ref()?;
-        let mut rgba = RgbaImage::from_fn(img.width(), img.height(), |x, y| {
-            let p = img.get_pixel(x, y).0;
-            Rgba([p[0], p[1], p[2], 255])
-        });
-        if !self.hidden
-            && let Some(m) = &self.marks
-        {
-            let mut c = crate::canvas2d::Canvas2D::from_rgba(&rgba);
-            paint_marks_onto(&mut c, m, &self.chain, self.radius, &self.shown, self.use_walls, 60.0);
-            rgba = c.into_rgba();
-        }
-        Some(rgba)
     }
 
     pub fn rebuild_preview(&mut self) {
@@ -1068,108 +1048,6 @@ pub fn kind_color(kind: &str) -> &'static str {
         "cave" => "#00e0ff",
         "remnant" => "#4090ff",
         _ => "#cccccc",
-    }
-}
-
-/// Paint the app onto `canvas` in map-pixel coordinates.
-pub fn paint_marks_onto(c: &mut crate::canvas2d::Canvas2D, m: &Marks, chain: &[Spot], radius: f64, shown: &ShownSliders, use_walls: bool, reach: f64) {
-    use crate::canvas2d::parse_hex_rgba;
-
-    let frames_a = (f32::from(shown.frames) * 2.55).round() as u8;
-    let lines_a = (f32::from(shown.lines) * 2.55).round() as u8;
-    let nums_a = (f32::from(shown.numbers) * 2.55).round() as u8;
-
-    // Wall shading: red at 30% of frames opacity
-    if use_walls
-        && shown.frames > 0
-        && let Some(g) = &m.ground
-    {
-        let wall_a = (f32::from(shown.frames) * 0.30 * 2.55).round() as u8;
-        let targets = m.targets();
-        let (shaded, (ox, oy)) = walls::shade(g, &targets, reach.round() as usize);
-        let cell = walls::CELL as f32;
-        for sy in 0..shaded.height() {
-            for sx in 0..shaded.width() {
-                if shaded.get_pixel(sx, sy).0[3] > 127 {
-                    c.fill_rect(ox as f32 + sx as f32 * cell, oy as f32 + sy as f32 * cell, cell, cell, [255, 40, 40, wall_a]);
-                }
-            }
-        }
-    }
-
-    // Icon frames in each kind's exact color (r = 13, 1px)
-    if shown.frames > 0 {
-        for t in m.targets() {
-            let col = parse_hex_rgba(kind_color(&t.kind), frames_a);
-            c.stroke_rect(t.x as f32 - 13.0, t.y as f32 - 13.0, 26.0, 26.0, 1.0, col);
-        }
-    }
-
-    // User marks stay at 100% opacity: avoid (red ellipse+cross), must (magenta 3px circle r=19), forbid (red 3px cross r=14)
-    let red_full = [255, 48, 48, 255];
-    let mag_full = [255, 64, 255, 255];
-    for &(ax, ay, ar) in &m.avoid {
-        let (x, y, rx, ry) = (ax as f32, ay as f32, ar as f32, (ar * SQUASH) as f32);
-        c.stroke_ellipse(x, y, rx, ry, 2.0, red_full);
-        let (cx, cy) = (rx * 0.7, ry * 0.7);
-        c.stroke_line(x - cx, y - cy, x + cx, y + cy, 2.0, red_full, None);
-        c.stroke_line(x - cx, y + cy, x + cx, y - cy, 2.0, red_full, None);
-    }
-    for &(mx, my) in &m.must {
-        c.stroke_ellipse(mx as f32, my as f32, 19.0, 19.0, 3.0, mag_full);
-    }
-    for &(fx, fy) in &m.forbid {
-        let (x, y) = (fx as f32, fy as f32);
-        c.stroke_line(x - 14.0, y - 14.0, x + 14.0, y + 14.0, 3.0, red_full, None);
-        c.stroke_line(x - 14.0, y + 14.0, x + 14.0, y - 14.0, 3.0, red_full, None);
-    }
-
-    // Placed & planned lines and blast ellipses
-    if shown.lines > 0
-        && let Some(start) = m.start
-    {
-        let grey = [0xb0, 0xb0, 0xb0, lines_a];
-        let green = [0x00, 0xff, 0x60, lines_a];
-        let (rx, ry) = (radius as f32, (radius * SQUASH) as f32);
-
-        for &(px, py) in &m.placed {
-            c.stroke_ellipse(px as f32, py as f32, rx, ry, 1.0, grey);
-        }
-        if !m.placed.is_empty() {
-            let mut laid = Vec::with_capacity(1 + m.placed.len());
-            laid.push((start.0 as f32, start.1 as f32));
-            laid.extend(m.placed.iter().map(|&(x, y)| (x as f32, y as f32)));
-            c.stroke_polyline(&laid, 1.0, grey, None);
-        }
-        if !chain.is_empty() {
-            let origin = m.placed.last().copied().unwrap_or(start);
-            let mut route = Vec::with_capacity(1 + chain.len());
-            route.push((origin.0 as f32, origin.1 as f32));
-            route.extend(chain.iter().map(|s| (s.at.0 as f32, s.at.1 as f32)));
-            c.stroke_polyline(&route, 2.0, green, None);
-            for spot in chain {
-                c.stroke_ellipse(spot.at.0 as f32, spot.at.1 as f32, rx, ry, 1.0, green);
-            }
-        }
-    }
-
-    // Numbers & START label centered at each point with 2px black outline stroke
-    if shown.numbers > 0 {
-        let black = [0, 0, 0, nums_a];
-        let white = [255, 255, 255, nums_a];
-        let laid_col = [0xa0, 0xa0, 0xa0, nums_a];
-        if let Some((sx, sy)) = m.start {
-            c.draw_text("START", sx as f32, sy as f32, 14.0, white, Some((black, 2.0)), true, false);
-        }
-        if m.unseen == 0 {
-            for (i, &(px, py)) in m.placed.iter().enumerate() {
-                c.draw_text(&(i + 1).to_string(), px as f32, py as f32, 14.0, laid_col, Some((black, 2.0)), true, false);
-            }
-        }
-        for (i, spot) in chain.iter().enumerate() {
-            let n = m.placed.len() + m.unseen + i + 1;
-            c.draw_text(&n.to_string(), spot.at.0 as f32, spot.at.1 as f32, 14.0, white, Some((black, 2.0)), true, false);
-        }
     }
 }
 

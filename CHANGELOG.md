@@ -50,6 +50,7 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- Expedition: placing an explosive where the plan has it keeps the rest of the plan. How far apart explosives were placed is learned again, and the plan changes when a newly seen wall is in its way. Pictures of the map no longer hold up the window, and painted areas stay when the walls are read again.
 - Moving the Expedition detonator with Shift+click now preserves brush history for Ctrl+Z.
 - Late remnant prices no longer reopen a dismissed list. A trade rate limit stops the remaining lookups and clears pending indicators.
 - Fixed remnant choice detection when `Skill Level ...` / `Support: ...` rows appear above a single poe.ninja-priced item on the same right edge, and wired live trade-site gem price lookup and icon fetching (with per-row spinners) into the remnant overlay.
