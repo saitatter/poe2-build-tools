@@ -36,6 +36,8 @@ const UNIQUE_TYPES: [&str; 6] = ["UniqueWeapons", "UniqueArmours", "UniqueAccess
 const REFUSED_HOURS: f64 = 1.0;
 const LOGIN_HOURS: f64 = 24.0;
 const CLOSED: &str = "the exchange wants a login";
+/// The prices of poe.ninja are read again after so many hours.
+const NINJA_HOURS: f64 = 1.0;
 /// Rates this old still serve while poe.ninja does not answer.
 const STALE_HOURS: f64 = 72.0;
 
@@ -111,9 +113,15 @@ impl Market {
 
     pub fn ninja(&mut self) -> Result<Arc<Values>> {
         if self.ninja.is_none() {
-            self.ninja = Some(read(self.cached(&self.named("ninja"), 1.0, STALE_HOURS, Self::load_ninja)?)?);
+            self.ninja = Some(read(self.cached(&self.named("ninja"), NINJA_HOURS, STALE_HOURS, Self::load_ninja)?)?);
         }
         Ok(self.ninja.clone().expect("read just now"))
+    }
+
+    /// The prices of poe.ninja that are kept, without asking for new ones, and whether they still count as new.
+    pub fn ninja_kept(&self) -> Result<Option<(Values, bool)>> {
+        let Some((value, age)) = self.known(&self.named("ninja"))? else { return Ok(None) };
+        Ok(serde_json::from_value(value).ok().map(|values| (values, age < NINJA_HOURS)))
     }
 
     /// Reads the prices of poe.ninja again before they are too old, so that no price check has to wait for that.

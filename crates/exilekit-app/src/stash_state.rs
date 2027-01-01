@@ -180,7 +180,12 @@ pub struct StashState {
     pub list_drift: i32,
     pub ocr_seq: u64,
     pub ocr_latest: Arc<AtomicU64>,
-    pub ocr_tx: Option<Sender<(u64, RgbImage)>>,
+    pub ocr_tx: Option<Sender<remnants::Shot>>,
+    /// Since when the list is shown and how often it was read again.
+    reads_again: Option<(f64, usize)>,
+    /// Why no list was read, until it is clear whether an item was meant.
+    no_list: Option<String>,
+    note_until: Option<f64>,
     pub upkeep: Upkeep,
     /// When to look next whether something is due; None until begin_upkeep().
     upkeep_at: Option<f64>,
@@ -278,6 +283,9 @@ impl StashState {
             ocr_seq: 0,
             ocr_latest: Arc::new(AtomicU64::new(0)),
             ocr_tx: None,
+            reads_again: None,
+            no_list: None,
+            note_until: None,
             upkeep: Upkeep::new(),
             upkeep_at: None,
             warmed: 0.0,
@@ -889,14 +897,23 @@ impl StashState {
                     if seq != self.ocr_seq || !self.checking || (self.follows_list && (!self.choices.visible || self.choices.lost)) {
                         continue;
                     }
-                    if let Some(e) = err {
-                        self.choices.show_nothing(&e);
-                    } else if !rows.is_empty() {
+                    if rows.is_empty() {
+                        let words = err.unwrap_or_else(|| "no list of a remnant on the screen".into());
+                        if self.sight_at.is_some() {
+                            self.no_list = Some(words);
+                        } else if !self.follows_list {
+                            self.say_no_list(&words);
+                        } else {
+                            self.choices.stop_waiting();
+                        }
+                    } else {
+                        if !self.follows_list {
+                            self.read_again_soon();
+                        }
                         self.follows_list = true;
+                        self.note_until = None;
                         self.panel.lock().unwrap().visible = false;
                         self.choices.show_choices(rows, rates, false, self.list_drift);
-                    } else if self.choices.visible {
-                        self.choices.show_nothing("no list of a remnant on the screen");
                     }
                 }
                 StashEvent::CraftPlan { text, plan } => {
@@ -959,8 +976,11 @@ impl StashState {
                 && store::now() - t > 0.5
             {
                 self.sight_at = None;
+                self.expect_list();
             }
         }
+        self.end_note();
+        self.choices.turn();
         dirty
     }
 
@@ -988,15 +1008,15 @@ impl StashState {
         let left_w = box_.w.min((f64::from(box_.h) * 0.55).round() as i32);
         let shot = overlay::picture(ScreenBox::new(box_.x, box_.y, left_w, box_.h));
         self.last_clip_seq = overlay::clipboard_change();
-        if let Some(pic) = shot
-            && overlay::copy()
-        {
+        self.no_list = None;
+        if let Some(picture) = shot {
+            overlay::copy();
             self.sight_at = Some(store::now());
             self.choices.place(box_);
             self.list_drift = 0;
             self.strip_prev = None;
             if let Some(tx) = &self.ocr_tx {
-                let _ = tx.send((self.ocr_seq, pic));
+                let _ = tx.send(remnants::Shot { seq: self.ocr_seq, picture, drift: 0, last: false });
             }
         }
     }
@@ -1011,12 +1031,17 @@ impl StashState {
         };
         let Some(pic) = overlay::picture(price_tags::strip(box_)) else { return };
         let now_strip = price_tags::shrink(&pic);
+        let mut moving = true;
         if let Some(prev) = &self.strip_prev {
             let (by, unlike) = price_tags::moved(prev, &now_strip, box_.h);
             self.list_drift += by;
+            moving = by != 0;
             self.choices.move_to(self.list_drift, self.choices.lost || unlike > price_tags::LOST_THRESHOLD);
         }
         self.strip_prev = Some(now_strip);
+        if !self.choices.lost {
+            self.read_again(box_, moving);
+        }
     }
 
     pub fn reload_options(&mut self, opts: &Options) {

@@ -255,6 +255,32 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     rows
 }
 
+/// Adds what another picture of the same list shows: one reading can miss a line or the end of it.
+pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
+    let same = high * SAME_EDGE;
+    for line in more {
+        let (word, beside) = (letters(&line.text), |old: &Line| (old.top - line.top).abs() <= same);
+        if lines.iter().any(|old| beside(old) && ((old.right - line.right).abs() <= same || letters(&old.text).contains(&word))) {
+            continue;
+        }
+        lines.retain(|old| !(beside(old) && word.contains(&letters(&old.text))));
+        lines.push(line);
+    }
+}
+
+/// Where rows of a list are missing: the rows have the same distance from each other.
+pub fn gaps(tops: &[f64], high: f64) -> Vec<f64> {
+    let steps = || tops.windows(2).map(|pair| pair[1] - pair[0]);
+    let Some(step) = steps().filter(|step| *step > high * 0.025).reduce(f64::min) else { return vec![] };
+    let between = |pair: &[f64]| {
+        let times = (pair[1] - pair[0]) / step;
+        let missing = if (1.5..6.5).contains(&times) && (times - times.round()).abs() < 0.15 { times.round() as usize - 1 } else { 0 };
+        let first = pair[0];
+        (1..=missing).map(move |n| first + step * n as f64)
+    };
+    tops.windows(2).flat_map(between).collect()
+}
+
 /// The part of the screen with the list; a picture that was cut out already stays whole.
 pub fn part_of(image: &image::RgbImage) -> image::RgbImage {
     let (w, h) = (image.width(), image.height());

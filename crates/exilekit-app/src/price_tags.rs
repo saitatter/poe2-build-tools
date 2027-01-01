@@ -8,10 +8,17 @@ use crate::{
 };
 use exilekit::stash_tab::money;
 use image::{RgbImage, RgbaImage, imageops};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// Ratios of game window height `(left, top, right, bottom)` for the remnant choice list text column.
 pub const TEXT: (f64, f64, f64, f64) = (0.15, 0.14, 0.50, 0.635);
+/// The text of a tag whose price is still looked for. A ring is painted in its place.
+pub const WAITING: &str = "...";
 pub const ASIDE: f64 = 0.048;
 pub const MIDDLE: f64 = 0.009;
 pub const FARTHEST: f64 = 0.2;
@@ -113,6 +120,9 @@ pub struct Tag {
     pub dim: bool,
 }
 
+/// `(x, y, width, height)` of the box of a tag.
+type Pill = (f32, f32, f32, f32);
+
 pub struct PriceTagsState {
     thumbnails: RefCell<HashMap<String, Rc<RgbaImage>>>,
     pub visible: bool,
@@ -125,6 +135,9 @@ pub struct PriceTagsState {
     pub lost: bool,
     pub note: String,
     pub window: Option<LayeredWindow>,
+    /// How far the spinners have turned, and since when.
+    turned: f32,
+    turned_at: Option<Instant>,
 }
 
 impl Default for PriceTagsState {
@@ -141,6 +154,8 @@ impl Default for PriceTagsState {
             lost: false,
             note: String::new(),
             window: None,
+            turned: 0.0,
+            turned_at: None,
         }
     }
 }
@@ -183,6 +198,23 @@ impl PriceTagsState {
         }
     }
 
+    /// Turns the spinners of the prices that are still looked for.
+    pub fn turn(&mut self) {
+        if !self.visible || self.turned_at.is_some_and(|at| at.elapsed() < Duration::from_millis(75)) || !self.tags().iter().any(|t| t.spinning) {
+            return;
+        }
+        self.turned_at = Some(Instant::now());
+        self.turned = (self.turned + 0.1) % 1.0;
+        self.repaint();
+    }
+
+    /// No more prices come.
+    pub fn stop_waiting(&mut self) {
+        self.rows.iter_mut().for_each(|row| row.gathering = false);
+        self.loading = false;
+        self.repaint();
+    }
+
     // Icon filenames are hashes of their URLs. A new overlay size replaces the old thumbnail.
     fn thumbnail(&self, path: &str, size: u32) -> Option<Rc<RgbaImage>> {
         let mut cache = self.thumbnails.borrow_mut();
@@ -210,7 +242,7 @@ impl PriceTagsState {
 
     pub fn price_text(&self, row: &ChoiceRow) -> (String, bool) {
         let Some(low) = row.low else {
-            return if self.loading || row.gathering { ("...".into(), true) } else { ("no price".into(), false) };
+            return if self.loading || row.gathering { (WAITING.into(), true) } else { (if row.name.is_empty() { "not read" } else { "no price" }.into(), false) };
         };
         let high = row.high.unwrap_or(low);
         let core = if high < 0.1 {
@@ -274,36 +306,53 @@ impl PriceTagsState {
         self.tags().into_iter().map(|t| t.text).collect::<Vec<_>>().join("\n")
     }
 
-    /// Paint the click-through RGBA overlay:
+    fn font_size(&self) -> f32 {
+        (0.0125 * f64::from(self.game.h)).round().max(11.0) as f32
+    }
+
+    /// The tags with their boxes `(x, y, width, height)` in the window of the game.
+    fn placed(&self) -> Vec<(Tag, Pill)> {
+        let font_sz = self.font_size();
+        let icon_sz = (font_sz + 5.0).round();
+        let place = |tag: Tag| {
+            let has_icon = tag.icon.as_deref().is_some_and(|p| self.thumbnail(p, icon_sz as u32).is_some());
+            let (text_w, text_h) = if tag.text == WAITING { (icon_sz, icon_sz) } else { measure_rich_price(&tag.text, font_sz, &self.orbs) };
+            let (w, h) = (if has_icon { icon_sz + 5.0 } else { 0.0 } + text_w + 16.0, text_h.max(if has_icon { icon_sz } else { 0.0 }) + 8.0);
+            let x = (tag.x as f32).clamp(0.0, (self.game.w as f32 - w).max(0.0));
+            let y = (tag.y as f32 - h / 2.0).clamp(0.0, (self.game.h as f32 - h).max(0.0));
+            (tag, (x, y, w, h))
+        };
+        self.tags().into_iter().map(place).collect()
+    }
+
+    /// Paint the click-through RGBA overlay over the whole game:
     /// rounded `#14120f` pill (alpha 235), `2px #d9a441` best border / `1px #8d7446` bronze border,
-    /// choice icon PNG + Segoe UI Bold text + inline orb PNG icons.
+    /// choice icon PNG + Segoe UI Bold text + inline orb PNG icons, a turning ring for a price that is looked for.
     pub fn paint(&self) -> RgbaImage {
-        let w = self.game.w.max(1) as u32;
-        let h = self.game.h.max(1) as u32;
-        let mut c = Canvas2D::new(w, h);
-        let font_sz = (0.0125 * f64::from(self.game.h)).round().max(11.0) as f32;
-        let choice_icon_sz = (font_sz + 5.0).round() as u32;
+        self.paint_part(&self.placed(), ScreenBox::new(0, 0, self.game.w, self.game.h))
+    }
 
-        for tag in self.tags() {
-            let choice_img = tag.icon.as_deref().and_then(|p| self.thumbnail(p, choice_icon_sz));
-            let icon_w = if choice_img.is_some() { choice_icon_sz as f32 + 5.0 } else { 0.0 };
-            let (tw, th) = measure_rich_price(&tag.text, font_sz, &self.orbs);
-            let content_h = th.max(if choice_img.is_some() { choice_icon_sz as f32 } else { 0.0 });
-            let pill_w = icon_w + tw + 16.0;
-            let pill_h = content_h + 8.0;
-            let x0 = (tag.x as f32).clamp(0.0, (self.game.w as f32 - pill_w).max(0.0));
-            let y0 = (tag.y as f32 - pill_h / 2.0).clamp(0.0, (self.game.h as f32 - pill_h).max(0.0));
-
+    fn paint_part(&self, placed: &[(Tag, Pill)], part: ScreenBox) -> RgbaImage {
+        let mut c = Canvas2D::new(part.w.max(1) as u32, part.h.max(1) as u32);
+        let font_sz = self.font_size();
+        let icon_sz = (font_sz + 5.0).round() as u32;
+        for (tag, (x, y, pill_w, pill_h)) in placed {
+            let (x0, y0) = (x - part.x as f32, y - part.y as f32);
             let fill = [0x14, 0x12, 0x0f, 235]; // BOX alpha 235
             let (border, bw) = if tag.best { ([0xd9, 0xa4, 0x41, 255], 2.0) } else { ([0x8d, 0x74, 0x46, 255], 1.0) };
-            c.rounded_rect(x0, y0, pill_w, pill_h, 3.0, Some(fill), Some((border, bw)));
+            c.rounded_rect(x0, y0, *pill_w, *pill_h, 3.0, Some(fill), Some((border, bw)));
 
             let mid_y = y0 + pill_h / 2.0;
             let mut cur_x = x0 + 8.0;
-            if let Some(ic) = choice_img {
-                let iy = (mid_y - choice_icon_sz as f32 / 2.0).round() as i32;
-                c.draw_image(&ic, cur_x.round() as i32, iy, choice_icon_sz, choice_icon_sz);
-                cur_x += choice_icon_sz as f32 + 5.0;
+            if let Some(ic) = tag.icon.as_deref().and_then(|p| self.thumbnail(p, icon_sz)) {
+                let iy = (mid_y - icon_sz as f32 / 2.0).round() as i32;
+                c.draw_image(&ic, cur_x.round() as i32, iy, icon_sz, icon_sz);
+                cur_x += icon_sz as f32 + 5.0;
+            }
+            if tag.text == WAITING {
+                let radius = icon_sz as f32 * 0.36;
+                self.paint_ring(&mut c, (cur_x + icon_sz as f32 / 2.0, mid_y), radius);
+                continue;
             }
             let text_col = if tag.dim {
                 [0x93, 0x8a, 0x7a, 255] // DIM
@@ -317,14 +366,29 @@ impl PriceTagsState {
         c.into_rgba()
     }
 
+    fn paint_ring(&self, c: &mut Canvas2D, (x, y): (f32, f32), radius: f32) {
+        c.stroke_ellipse(x, y, radius, radius, 2.0, [0x4a, 0x3f, 0x2c, 255]);
+        let arc: Vec<(f32, f32)> = (0..=8)
+            .map(|n| {
+                let angle = (self.turned + n as f32 / 8.0 * 0.3) * std::f32::consts::TAU;
+                (x + radius * angle.cos(), y + radius * angle.sin())
+            })
+            .collect();
+        c.stroke_polyline(&arc, 2.5, [0xd9, 0xa4, 0x41, 255], None);
+    }
+
     fn repaint(&self) {
-        if let Some(win) = &self.window {
-            if self.visible {
-                win.show(self.game, self.paint(), false);
-            } else {
-                win.hide();
-            }
+        let Some(win) = &self.window else { return };
+        let placed = if self.visible { self.placed() } else { vec![] };
+        if placed.is_empty() {
+            return win.hide();
         }
+        // Only the part with the tags, because the spinners turn many times a second.
+        let edge = |of: fn(&Pill) -> f32, pick: fn(f32, f32) -> f32| placed.iter().map(|(_, b)| of(b)).reduce(pick).unwrap_or(0.0);
+        let (left, top) = ((edge(|b| b.0, f32::min) - 2.0).max(0.0) as i32, (edge(|b| b.1, f32::min) - 2.0).max(0.0) as i32);
+        let (right, bottom) = (edge(|b| b.0 + b.2, f32::max).ceil() as i32 + 2, edge(|b| b.1 + b.3, f32::max).ceil() as i32 + 2);
+        let part = ScreenBox::new(left, top, right - left, bottom - top);
+        win.show(ScreenBox::new(self.game.x + left, self.game.y + top, part.w, part.h), self.paint_part(&placed, part), false);
     }
 }
 

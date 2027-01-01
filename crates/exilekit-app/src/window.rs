@@ -177,6 +177,9 @@ impl AppWindow {
                 cx.background_executor().timer(Duration::from_millis(40)).await;
                 let keep_going = this.update(cx, |win, cx| {
                     let mut dirty = win.stash.tick();
+                    if win.stash.checking && win.stash.ocr_tx.is_none() && overlay::game().is_some() {
+                        win.stash.warm_ocr();
+                    }
                     dirty |= LazyCell::get_mut(&mut win.expedition).is_some_and(ExpeditionState::poll);
                     dirty |= LazyCell::get_mut(&mut win.temple).is_some_and(TempleState::poll);
                     dirty |= win.poll_price_panel(cx);

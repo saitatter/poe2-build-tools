@@ -3,7 +3,7 @@
 mod common;
 use common::{Fake, Hands, good, know, market, refusing};
 use exilekit::{
-    remnants::{Line, choices, gem_of, gem_price, known_price, picture_address, ratio},
+    remnants::{Line, choices, gaps, gem_of, gem_price, join_lines, known_price, picture_address, ratio},
     trade::asking,
 };
 use serde_json::json;
@@ -141,4 +141,18 @@ fn other_choices_have_the_picture_of_the_site() {
     know(&one, "static pictures", json!({"uncutskillgemlevel17": "/u.png", "verisium": "/v.png"}), 0.0);
     let found = ["Uncut Skill Gem (Level 17-19)", "Verisium Pile", "Unique Jewellery"].map(|name| picture_address(&mut one, name).unwrap());
     assert!(found[0].ends_with("/u.png") && found[1].starts_with("https://") && found[1].ends_with("/v.png") && found[2].is_empty());
+}
+
+#[test]
+fn another_picture_fills_in_what_the_first_one_missed() {
+    let line = |top: f64, right: f64, text: &str| Line { top, right, text: text.into() };
+    let mut seen = vec![line(222.0, 660.0, "lx Swift"), line(348.0, 714.0, "lx Orb of Alchemy")];
+    join_lines(&mut seen, vec![line(223.0, 714.0, "lx Swift Alloy"), line(285.0, 714.0, "lx Cyclonic Alloy"), line(348.0, 713.0, "lx 0rb of Alch")], 1440.0);
+    seen.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert_eq!(seen.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["lx Swift Alloy", "lx Cyclonic Alloy", "lx Orb of Alchemy"]);
+
+    // rows 2 and 6 of a list of 7
+    let round = |tops: &[f64]| gaps(tops, 1440.0).iter().map(|t| t.round()).collect::<Vec<_>>();
+    assert_eq!(round(&[222.0, 348.0, 411.0, 474.0, 600.0]), [285.0, 537.0]);
+    assert!(round(&[222.0, 285.0, 348.0]).is_empty() && round(&[222.0]).is_empty() && round(&[222.0, 285.0, 500.0]).is_empty());
 }
