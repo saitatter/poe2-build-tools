@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.2.1 (2027-01-01)
+
 ### Fixes
 - **Update now** finds the installer under the new name of the project on GitHub.
 
