@@ -352,8 +352,7 @@ impl StashState {
                 let lua_dir = settings.home.join("lua");
                 let cache_dir = settings.home.join("data").join("pob_cache");
                 let mut eng = exilekit::pob_engine::Engine::open(&pob_dir, &lua_dir, &cache_dir)?;
-                let build_path = settings.home.join("builds").join(format!("{}.xml", settings.build));
-                let xml = exilekit::pob_engine::load_build(&build_path)?;
+                let xml = exilekit::builds::chosen(&settings)?;
                 let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
                 market.site.stop = Some(stop);
                 exilekit::crafting::sell_plan::value(&mut eng, &xml, &mut market, &text, opts.max_cost, worth, 4, &settings)

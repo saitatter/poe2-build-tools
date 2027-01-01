@@ -42,6 +42,14 @@ pub fn load(builds_dir: &Path, working: &Path, name: &str) -> Result<Vec<u8>, St
     pob_engine::load_build(&build_path(builds_dir, working, name)?)
 }
 
+/// The build named in the settings, from the folder of Path of Building.
+pub fn chosen(settings: &crate::config::Settings) -> Result<Vec<u8>, String> {
+    if settings.build.is_empty() {
+        return Err("name your build in the Settings first".into());
+    }
+    load(&crate::character::pob_sync::user_dir().join("Builds"), &settings.home.join("data").join("working.xml"), &settings.build)
+}
+
 fn items_map(xml: &str) -> HashMap<String, String> {
     ITEM_TAG.captures_iter(xml).map(|c| (c[1].to_owned(), c[2].trim().to_owned())).collect()
 }

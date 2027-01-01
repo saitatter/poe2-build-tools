@@ -7,6 +7,7 @@
 - The Temple page and the `temple` tool read the medallions and say which to use now, where, and which to save.
 
 ### Fixes
+- **Plan crafting** finds the build named in the Settings; it looked in the wrong folder.
 - The level an item needs is read as the game writes it now.
 - Choices of a remnant with many runes, whose name is on a second line, no longer get a false "not read" between them.
 
