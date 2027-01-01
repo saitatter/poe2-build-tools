@@ -164,7 +164,7 @@ pub const KINDS: [Kind; 31] = [
     Kind {
         room: Commander,
         id: "commander",
-        name: "Commander",
+        name: "Commander's Chamber",
         icon: "Commander",
         links: &[Garrison, Transcendent],
         raisers: &[Garrison, Transcendent],
@@ -182,7 +182,7 @@ pub const KINDS: [Kind; 31] = [
     Kind {
         room: Smithy,
         id: "smithy",
-        name: "Smithy",
+        name: "Bronzeworks",
         icon: "Smithy",
         links: &[Armoury, Golem],
         raisers: &[Golem],
@@ -245,7 +245,7 @@ pub const KINDS: [Kind; 31] = [
     Kind {
         room: Alchemy,
         id: "alchemy",
-        name: "Alchemy Lab",
+        name: "Chamber of Souls",
         icon: "AlchemyLab",
         links: &[Armoury, Thaumaturge],
         raisers: &[Thaumaturge],
@@ -281,7 +281,7 @@ pub const KINDS: [Kind; 31] = [
     Kind {
         room: Sacrificial,
         id: "sacrificial",
-        name: "Sacrificial Chamber",
+        name: "Altar of Sacrifice",
         icon: "SacrificialChamber",
         links: &[Generator, Thaumaturge, Corruption],
         raisers: &[],
@@ -509,7 +509,8 @@ impl Board {
         self.count_beside(cell, &[room]) > 0
     }
 
-    /// How many Generators power each cell. Power runs along 2 cells of path more than the Generator's tier, 5 at most.
+    /// How many Generators power each cell. Power reaches 2 cells farther than the Generator's tier along paths, 5 at most, and the
+    /// powered room is the last of them.
     pub fn power(&self, tiers: &[u8; CELLS]) -> [u8; CELLS] {
         let mut out = [0; CELLS];
         for start in (0..CELLS).filter(|c| self.0[*c].is_some_and(|t| t.room == Generator)) {
@@ -517,7 +518,7 @@ impl Board {
             let mut seen = [false; CELLS];
             seen[start] = true;
             let mut edge = vec![start];
-            for step in 0..=reach {
+            for step in 0..reach {
                 let mut further = vec![];
                 for cell in edge {
                     for (next, side) in beside(cell) {
@@ -525,7 +526,7 @@ impl Board {
                             continue;
                         }
                         let room = self.0[next].map_or(Path, |t| t.room);
-                        if room == Path && step < reach {
+                        if room == Path {
                             seen[next] = true;
                             further.push(next);
                         } else if room.powered() && step > 0 {
@@ -583,6 +584,7 @@ impl Board {
     }
 
     /// What the rooms that can be reached give together. From the 4th room of a kind on, each gives half of the one before.
+    /// The game leaves out the part below a full percent of every room.
     pub fn yields(&self, most: u8) -> Yield {
         self.yields_of(most, &self.steps())
     }
@@ -595,28 +597,22 @@ impl Board {
                 counts[tile.room as usize][tiers[cell].min(4) as usize] += 1;
             }
         }
-        let mut raw = [[0.0f32; STATS]; KINDS.len()];
         let mut stats = [0.0f32; STATS];
-        for (kind, by_tier) in counts.iter().enumerate() {
-            let mut nth = 0;
-            for tier in (1..=4).rev() {
-                let Some(gives) = KINDS[kind].tiers.get(tier - 1) else { continue };
-                for _ in 0..by_tier[tier] {
-                    let share = 0.5f32.powi((nth - 2).max(0));
-                    nth += 1;
-                    for (stat, value) in *gives {
-                        raw[kind][*stat as usize] += value * share;
+        // The bonuses that strengthen other rooms come first.
+        for boosts in [true, false] {
+            for (kind, by_tier) in counts.iter().enumerate() {
+                let more = KINDS[kind].room.boosted_by().map_or(1.0, |b| 1.0 + stats[b as usize] / 100.0);
+                let mut nth = 0;
+                for tier in (1..=4).rev() {
+                    let Some(gives) = KINDS[kind].tiers.get(tier - 1) else { continue };
+                    for _ in 0..by_tier[tier] {
+                        let share = 0.5f32.powi((nth - 2).max(0));
+                        nth += 1;
+                        for (stat, value) in gives.iter().filter(|(stat, _)| (*stat as usize >= Stat::GolemBoost as usize) == boosts) {
+                            stats[*stat as usize] += (value * share * more + 0.001).floor();
+                        }
                     }
                 }
-            }
-        }
-        for boost in [Stat::GolemBoost, Stat::SpyBoost, Stat::ThaumaturgeBoost] {
-            stats[boost as usize] = raw.iter().map(|r| r[boost as usize]).sum();
-        }
-        for (kind, gives) in raw.iter().enumerate() {
-            let more = KINDS[kind].room.boosted_by().map_or(1.0, |b| 1.0 + stats[b as usize] / 100.0);
-            for stat in 0..Stat::GolemBoost as usize {
-                stats[stat] += gives[stat] * more;
             }
         }
         Yield { stats, tiers }
@@ -635,7 +631,7 @@ impl Board {
             return None; // Restricted cards go on the cells that the game lights up, also far from the way.
         }
         if room == Sacrificial && self.0.iter().flatten().any(|t| t.room == Sacrificial) {
-            return Some("a temple holds one Sacrificial Chamber");
+            return Some("a temple holds one Altar of Sacrifice");
         }
         let near: Vec<(usize, u8, Tile)> = beside(cell).filter_map(|(n, side)| Some((n, side, self.0[n].filter(|_| steps[n].is_some())?))).collect();
         if room == Path || room == Generator {

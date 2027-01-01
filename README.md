@@ -208,10 +208,10 @@ The plan numbers the cards in the order to place them, on a grid with the game's
 <details>
 <summary><strong>Rules and limits</strong></summary>
 
-- What each room gives is taken from the game files of patch 1.0.1, as published by [exiledb.com](https://exiledb.com/tools/temple). Which rooms connect and raise each other, and that the fourth and later rooms of a kind count less, was found out by players and is not official.
+- What each room gives is taken from the game files of patch 1.0.1, as published by [exiledb.com](https://exiledb.com/tools/temple). Which rooms connect and raise each other, and that the fourth and later rooms of a kind count less, was found out by players and is not official. For two real temples the bonuses came out exactly as the game lists them.
 - How much each bonus counts for a goal is a judgement. The game does not tell which tiles it removes after a run, so read the temple again before the next hand.
 - Restricted rooms are left to you: the plan names them, and you choose the lit cell.
-- Reading the grid was tried on three real pictures, up to 1920x1080. Reading the **cards in hand** was only tried on drawn pictures, so compare them with the game before you place anything. Cells that are not clear are marked with a question mark, and nothing is planned there.
+- Reading was tried on five real pictures, up to 2560x1440, one of them with six **cards in hand**: all rooms, tiers, paths and cards were right where nothing covered them. Still compare the cards with the game before you place anything. Cells that are not clear are marked with a question mark, and nothing is planned there.
 - The pictures of the rooms are downloaded once from poe2db.tw.
 
 </details>

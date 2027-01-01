@@ -398,16 +398,17 @@ pub fn read(image: &RgbImage, icons: &Icons) -> Result<Seen, String> {
     Ok(Seen { grid, board, unsure, hand })
 }
 
-/// The cards stand in a column left of the grid, around the height of its middle, drawn as large as the rooms.
+/// The cards stand in a column left of the grid, a little below the height of its middle, drawn as large as the rooms.
+/// Measured on a picture of the game with six cards: 144 pixels apart where a cell is 138.5 wide.
 fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<Option<Tile>> {
-    let middle = grid.y + 8.0 * grid.half * FLAT;
+    let middle = grid.y + (8.0 * FLAT + 0.08) * grid.half;
     let right = grid.x - 9.75 * grid.half;
     let (from, step, reach) = (grid.half * 0.55, grid.half * 0.12, (grid.half * 0.07).ceil() as i32);
     if right < from {
         return vec![];
     }
     let places: Vec<(i32, f32)> = (-11..=11).flat_map(|i| (0..=((right - from) / step) as i32).map(move |n| (i, from + n as f32 * step))).collect();
-    let height = |i: i32| middle + i as f32 * 1.035 * grid.half;
+    let height = |i: i32| middle + i as f32 * 1.0386 * grid.half;
     let fits = parallel(places.len(), |n| {
         let (i, x) = places[n];
         if matches!(ground(picture, (x, height(i)), grid.half), Ground::Empty) {
@@ -437,8 +438,13 @@ fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<Optio
             if let Some(room) = rooms.get(&i).filter(|r| (r.2 - best.2).abs() as f32 <= grid.half * 0.15) {
                 return Some(Some(Tile::new(room.1)));
             }
+            // The column is known now, so every size can be tried there.
+            let again = looks.iter().map(|(room, looks)| (picture.best_near(looks, best.2 as f32, height(i), reach).0, *room)).max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, room)) = again.filter(|a| a.0 > SURE) {
+                return Some(Some(Tile::new(room)));
+            }
             match ground(picture, (best.2 as f32, height(i)), grid.half) {
-                Ground::Path(exits) if exits != ALL_SIDES || framed(picture, best.2 as f32, height(i), grid.half) => Some(Some(Tile::path(exits))),
+                Ground::Path(exits) if framed(picture, best.2 as f32, height(i), grid.half) => Some(Some(Tile::path(exits))),
                 Ground::Other => framed(picture, best.2 as f32, height(i), grid.half).then_some(None),
                 _ => None,
             }

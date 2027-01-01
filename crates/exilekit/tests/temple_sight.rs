@@ -115,7 +115,7 @@ fn console(half: f32, size: (u32, u32), board: &Board, hand: &[Tile], icons: &Ic
         canvas.put((atziri.0 - icon.width() as f32 / 2.0) as i32 + x as i32, (atziri.1 - icon.height() as f32 / 2.0) as i32 + y as i32, [p.0[0], p.0[1], p.0[2]]);
     }
     for (n, card) in hand.iter().enumerate() {
-        let y = at(4.0, 4.0).1 + (2.0 * n as f32 - hand.len() as f32 + 1.0) * 1.035 * half;
+        let y = at(4.0, 4.0).1 + ((2.0 * n as f32 - hand.len() as f32 + 1.0) * 1.0386 + 0.08) * half;
         let middle = (left - 11.0 * half, y);
         canvas.fill(middle, 1.12, GOLD);
         canvas.fill(middle, 1.02, FLOOR);

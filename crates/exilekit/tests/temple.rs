@@ -40,12 +40,12 @@ fn neighbours_raise_the_tier() {
 fn power_runs_along_paths_only_and_ends() {
     let mut cells = json!({"E8": "path", "E7": "path", "E6": "path", "E5": "path", "D9": "generator", "D7": "smithy", "D5": "golem"});
     let b = board(cells.clone());
-    // Generator tier 1 reaches 3 paths: E9, E8 and E7.
-    assert_eq!((tier(&b, "D7", 3), tier(&b, "D5", 3)), (2, 1));
+    // Generator tier 1 reaches 3 cells, the room included: Bronzeworks lie behind E9, E8 and E7.
+    assert_eq!((tier(&b, "D7", 3), tier(&b, "D5", 3)), (1, 1));
     cells["D8"] = json!("sacrificial");
     let b = board(cells);
     assert_eq!(tier(&b, "D9", 3), 2);
-    assert_eq!(tier(&b, "D5", 3), 1, "tier 2 reaches 4 paths, and Golem Works lies beside the 5th");
+    assert_eq!((tier(&b, "D7", 3), tier(&b, "D5", 3)), (2, 1), "tier 2 reaches one cell more");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn the_fourth_room_of_a_kind_gives_half() {
         }
         board(v).yields(3).of(Stat::Rarity)
     };
-    assert_eq!((cells(3), cells(4), cells(5)), (75.0, 87.5, 93.75));
+    assert_eq!((cells(3), cells(4), cells(5)), (75.0, 87.0, 93.0));
 }
 
 #[test]
@@ -156,4 +156,25 @@ fn nothing_is_planned_on_a_cell_that_was_not_read() {
     let second = free(&[first]).unwrap();
     assert_ne!(first, second);
     assert_eq!(free(&[at("E8"), at("D9"), at("F9")]), None);
+}
+
+/// A temple of the user on 2027-01-01 while it was open, and after the run without the rooms that the game took. What it gives is
+/// compared with the list "Temple Mods" of the game.
+#[test]
+fn two_real_temples_give_what_the_game_says() {
+    let open = json!({"D1": "transcendent", "E1": "synthflesh", "F1": "transcendent", "C2": "transcendent", "D2": "synthflesh", "E2": {"room": "transcendent", "tier": 3}, "H2": "architect", "C3": "path 7", "D3": "armoury", "E3": {"room": "garrison", "tier": 2}, "C4": "thaumaturge", "D4": {"room": "thaumaturge", "tier": 2}, "E4": {"room": "surgeon", "tier": 3}, "B5": "golem", "C5": "path 15", "D5": "path 15", "E5": {"room": "synthflesh", "tier": 3}, "F5": {"room": "transcendent", "tier": 3}, "G5": {"room": "smithy", "tier": 2}, "A6": "synthflesh", "B6": "path 11", "C6": "path 15", "D6": "path 15", "E6": "path 15", "F6": "path 11", "G6": "path 13", "C7": "armoury", "D7": "generator", "E7": "path 15", "F7": "path 10", "G7": "generator", "D8": "generator", "E8": "path 15", "E9": "path 15"});
+    let mut after = open.clone();
+    ["A6", "C7", "D4", "D5", "E3"].iter().for_each(|cell| drop(after.as_object_mut().unwrap().remove(*cell)));
+    let says = |cells: serde_json::Value, wanted: &[(Stat, f32)]| {
+        let b = board(cells);
+        for stat in Stat::ALL.into_iter().filter(|s| !matches!(s, Stat::GolemBoost | Stat::SpyBoost | Stat::ThaumaturgeBoost)) {
+            let game = wanted.iter().find(|(s, _)| *s == stat).map_or(0.0, |(_, v)| *v);
+            assert_eq!(b.yields(3).of(stat), game, "{}", stat.label());
+        }
+        let tiers = b.tiers(3);
+        assert!((0..81).all(|c| b[c].is_none_or(|t| t.tier == tiers[c])), "no room is thought higher than the game shows it");
+    };
+    let both = [(Stat::Magic, 113.0), (Stat::UniquePower, 30.0), (Stat::ConstructPower, 30.0), (Stat::ChestRarity, 32.0)];
+    says(open, &[&both[..], &[(Stat::Experience, 55.0), (Stat::Packs, 12.0), (Stat::HumanoidPower, 20.0), (Stat::NormalPower, 10.0)]].concat());
+    says(after, &[&both[..], &[(Stat::Experience, 50.0), (Stat::HumanoidPower, 10.0)]].concat());
 }
