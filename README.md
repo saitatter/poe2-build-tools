@@ -343,6 +343,7 @@ exilekit-cli prices "divine,chaos"              poe.ninja prices
 exilekit-cli search "Inscribed Ultimatum"       search listings on the trade site
 exilekit-cli one item.txt                       price check a single item
 exilekit-cli public-tabs                        import public stash tabs
+exilekit-cli price "Tab 1"                      price a stash tab; without a name what has no price yet
 exilekit-cli expedition screenshot.png          plan explosives on a map screenshot
 exilekit-cli build-to-pob                       convert Maxroll .build files to PoB XML
 exilekit-cli stash todo                         inspect stash tabs or to-do items

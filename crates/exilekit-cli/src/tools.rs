@@ -14,6 +14,7 @@ use exilekit::{
     measure::UPTIME,
     pob_engine::{self, Engine, Runner},
     stash, stash_jobs,
+    stash_run::{self, Job, Work},
     trade::{
         Market, World, best_set, check_set, combos, find_upgrades,
         kinds::KINDS,
@@ -64,8 +65,19 @@ pub fn changes_build(name: &str, args: &Map<String, Value>) -> bool {
 }
 
 pub fn pob_install(settings: &Settings) -> PathBuf {
-    let chosen = [env::var("POB_DIR").unwrap_or_default(), settings.pob_dir.clone()].into_iter().find(|s| !s.is_empty());
-    chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(exilekit::games::current::POB_INSTALL), PathBuf::from)
+    exilekit::config::pob_install(&settings.pob_dir)
+}
+
+/// Starts a stash job beside the other tools. It goes on until it ends, is stopped or this server closes.
+fn begin_stash_job(settings: &Settings, work: Work) -> Result<String, String> {
+    let job = Job::start(&settings.home.join("data"), work, "an agent", exilekit::store::now())?;
+    let said = format!("Started in the background: {}. action=\"status\" says how far it is, action=\"stop\" ends it.", job.steps.join(", "));
+    let settings = settings.clone();
+    std::thread::Builder::new()
+        .name("stash-job".into())
+        .spawn(move || drop(job.run(|| Market::open(&settings), &exilekit::stash_icons::download, &|_, _, _| {})))
+        .map_err(|error| error.to_string())?;
+    Ok(said)
 }
 
 pub fn lua_dir(home: &Path) -> PathBuf {
@@ -134,7 +146,6 @@ fn text_prop(description: &str) -> Value {
 
 /// Shared check-in diff logic: runs `update`, compares against `data/last_check/<build>.xml` when an out-of-band import happened,
 /// updates the snapshot, and appends `what_next`.
-#[allow(clippy::too_many_arguments)]
 pub fn check_in_with(
     home: &Path,
     build_name: &str,
@@ -227,8 +238,8 @@ fn run_script(pool: &Engines<Engine>, settings: &Settings, script: &str, args: &
 fn stash_context(settings: &Settings) -> stash::Context {
     let data = settings.home.join("data");
     stash::Context {
-        base: data.join("stash_open.txt"),
-        first_details: data.join("triage_items"),
+        base: stash_run::open_file(&data),
+        first_details: stash_run::details_file(&data),
         data,
         league: settings.league.clone(),
         pob: pob_install(settings),
@@ -1238,9 +1249,8 @@ pub fn registry(settings: Settings) -> HashMap<String, ToolSpec> {
                     "todo" => stash::to_do_text(&ctx, i_arg(&args, "limit").unwrap_or(40) as usize),
                     "status" => Ok(stash::status(&ctx)),
                     "stop" => {
-                        let board = ctx.data.join("stash_job");
-                        let _ = stash_jobs::ask_to_stop(&board, ctx.clock.now());
-                        Ok("Asked the running background job to stop.".into())
+                        let asked = stash_jobs::ask_to_stop(&stash_run::board_file(&ctx.data), ctx.clock.now()).map_err(|e| e.to_string())?;
+                        Ok(if asked { "Asked the running background job to stop." } else { "Nothing runs in the background." }.into())
                     }
                     "mark" => stash::mark(
                         &ctx,
@@ -1250,7 +1260,11 @@ pub fn registry(settings: Settings) -> HashMap<String, ToolSpec> {
                         s_arg(&args, "tab"),
                         b_arg(&args, "off"),
                     ),
-                    "price" | "import" => Ok(format!("Use exilekit-cli {action} to run a background stash {action} job.")),
+                    "price" => {
+                        let tabs: Vec<String> = s_arg(&args, "tab").map(str::to_owned).into_iter().collect();
+                        begin_stash_job(&s, Work::Price { only_new: tabs.is_empty(), tabs })
+                    }
+                    "import" => begin_stash_job(&s, Work::Import { account: exilekit::config::account(&s.home), keep_away: false }),
                     other => Err(format!("unknown action {other}")),
                 }
             }),

@@ -59,11 +59,18 @@ impl Default for Options {
     }
 }
 
-pub fn options(path: &Path) -> Options {
-    store::load(path).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+/// Where the options are kept, in the folder with the data.
+fn options_file(data: &Path) -> PathBuf {
+    data.join("window")
 }
 
-pub fn remember(path: &Path, kept: &Map<String, Value>) -> store::Result<()> {
+/// data: the folder, as in everything about the options, so that nobody can read them from another place than they are kept in.
+pub fn options(data: &Path) -> Options {
+    store::load(options_file(data)).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+}
+
+pub fn remember(data: &Path, kept: &Map<String, Value>) -> store::Result<()> {
+    let path = &options_file(data);
     store::transaction(path, || {
         let mut current = store::load(path)?;
         if let Some(obj) = current.as_object_mut() {
@@ -130,12 +137,22 @@ pub fn hotkey(text: &str) -> Result<(String, Vec<u32>), String> {
     Ok((ordered_names.join("+"), vk))
 }
 
-pub fn price_key(options_path: &Path) -> (String, Vec<u32>) {
-    hotkey(&options(options_path).price_key).unwrap_or_else(|_| hotkey("Alt+E").unwrap())
+pub fn price_key(data: &Path) -> (String, Vec<u32>) {
+    hotkey(&options(data).price_key).unwrap_or_else(|_| hotkey("Alt+E").unwrap())
 }
 
+/// When the public tabs were last read to the end, whoever asked for it.
 pub fn last_import(base: &Path) -> f64 {
-    store::load(base.parent().unwrap_or(Path::new(".")).join("imported")).ok().and_then(|v| v["time"].as_f64()).unwrap_or(0.0)
+    store::load(import_file(base)).ok().and_then(|v| v["time"].as_f64()).unwrap_or(0.0)
+}
+
+fn import_file(base: &Path) -> PathBuf {
+    base.parent().unwrap_or(Path::new(".")).join("imported")
+}
+
+/// The public tabs were read to the end.
+pub fn imported(base: &Path, now: f64) -> store::Result<()> {
+    store::save(import_file(base), &json!({"time": now}))
 }
 
 pub fn last_search(data: &Path) -> f64 {
@@ -374,7 +391,8 @@ pub fn wealth(path: &Path, rows: &[sales::Row]) -> store::Result<WealthSeries> {
     let mut latest: HashMap<String, f64> = HashMap::new();
     let mut listed = vec![];
     for (_, point) in entries {
-        if let (Some(tab), Some(val), Some(t)) = (point["tab"].as_str(), point["value"].as_f64(), point["time"].as_f64()) {
+        // a sum of all tabs, as an earlier version noted it, would count every tab twice
+        if let (Some(tab), Some(val), Some(t)) = (point["tab"].as_str().filter(|tab| *tab != ALL), point["value"].as_f64(), point["time"].as_f64()) {
             latest.insert(tab.to_owned(), val);
             listed.push((t, latest.values().sum()));
         }
@@ -617,7 +635,6 @@ pub fn learn(data: &Path, league: &str, pob: &Path, clock: Arc<dyn Clock>, items
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn mark(
     data: &Path,
     league: &str,
@@ -631,9 +648,4 @@ pub fn mark(
 ) -> crate::trade::Result<Option<sales::Row>> {
     let mut ledger = sales::Ledger::new(data, league, pob, clock)?;
     ledger.mark(rates, text, state, price, worth)
-}
-
-pub fn history_report(data: &Path, league: &str, pob: &Path, clock: Arc<dyn Clock>) -> crate::trade::Result<String> {
-    let ledger = sales::Ledger::new(data, league, pob, clock)?;
-    Ok(format!("{}\n\n{}", ledger.report(), ledger.learned()))
 }

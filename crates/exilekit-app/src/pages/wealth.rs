@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::look::{AppClock, BACK, EDGE, GOLD, MUTED, Rates, TEXT, hex, pob_install_dir};
+use crate::look::{BACK, EDGE, GOLD, MUTED, Rates, TEXT, hex, pob_install_dir};
 use crate::stash_state::StashState;
 use crate::window::AppWindow;
-use exilekit::stash_jobs;
 use exilekit::trade::sales::Ledger;
+use exilekit::{stash_jobs, trade::World};
 use gpui::{AnyElement, Bounds, Context, FontWeight, PathBuilder, Pixels, Point, canvas, div, prelude::*, px};
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ impl WealthState {
         self.listed_series.clear();
         self.sold_series.clear();
         let pob_dir = pob_install_dir(&stash.settings.home);
-        let rows = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(AppClock)).map(|l| l.rows).unwrap_or_default();
+        let rows = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(World)).map(|l| l.rows).unwrap_or_default();
         if let Ok((listed, sold)) = stash_jobs::wealth(&stash.wealth_file, &rows) {
             self.listed_series = listed;
             self.sold_series = sold;

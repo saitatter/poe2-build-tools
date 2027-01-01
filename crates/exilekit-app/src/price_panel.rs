@@ -3,7 +3,7 @@
 use crate::{
     canvas2d::Canvas2D,
     card::Rect,
-    look::{BAD, GOOD, IconBank, Rates, glyph, hex, options_path, pob_install_dir, price_inline, to_render_image},
+    look::{BAD, GOOD, IconBank, Rates, glyph, hex, pob_install_dir, price_inline, to_render_image},
     overlay,
     plate::{PlateAssets, PlateLayout},
 };
@@ -22,7 +22,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub const WIDE: f32 = 560.0;
@@ -54,10 +53,6 @@ fn format_g(v: f64) -> String {
     } else {
         format!("{:.2}", r)
     }
-}
-
-fn now_secs() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 fn listed_at(iso: &str) -> Option<f64> {
@@ -200,7 +195,7 @@ impl Default for PricePanelState {
 
 impl PricePanelState {
     pub fn load_with_options(data_dir: &Path) -> Self {
-        let opts = stash_jobs::options(&options_path(data_dir));
+        let opts = stash_jobs::options(data_dir);
         let mut s = Self::default();
         if let Some(arr) = opts.extra.get("offers_by").and_then(Value::as_array)
             && arr.len() == 2
@@ -293,6 +288,11 @@ impl PricePanelState {
         self.visible = true;
     }
 
+    /// Whether it is open for this item.
+    pub fn shows(&self, text: &str) -> bool {
+        self.visible && self.item_text == text
+    }
+
     pub fn say(&mut self, message: &str) {
         self.searching = false;
         self.status = message.to_owned();
@@ -343,7 +343,7 @@ impl PricePanelState {
         if let Some(dir) = data_dir {
             let mut m = Map::new();
             m.insert("offers_by".into(), json!([self.sort_by, self.sort_desc]));
-            let _ = stash_jobs::remember(&options_path(dir), &m);
+            let _ = stash_jobs::remember(dir, &m);
         }
     }
 
@@ -445,7 +445,7 @@ pub fn paint_ornate_button(wide: f32, lit: bool, busy_step: Option<f32>, font_by
     c.into_rgba()
 }
 
-/// Draw a crisp 18x18 diamond choice indicator matching `price_panel.py::Drawn(choice=True)`.
+/// Draw a crisp 18x18 diamond choice indicator.
 fn paint_diamond_icon(checked: bool, hovered: bool) -> Arc<RenderImage> {
     let mut c = Canvas2D::new(18, 18);
     let edge = if checked || hovered { [0xd8, 0xbd, 0x84, 255] } else { [0x8d, 0x74, 0x46, 255] };
@@ -575,7 +575,7 @@ impl gpui::Render for PricePanelView {
         let line_map = cached.line_map.clone();
         let line_rects: Vec<(f32, f32)> = cached.layout.placed.iter().map(|p| (p.y, p.height)).collect();
 
-        // Compute exact content height matching price_panel.py (adjustSize) so there is zero dead black space.
+        // Compute exact content height, so there is zero dead black space.
         let mut content_h = 34.0 + 8.0 + plate_h; // header + gap + plate
         if numbered && !snap.is_currency {
             content_h += 8.0 + 26.0; // Exact / -10% / -20% row
@@ -735,8 +735,8 @@ impl gpui::Render for PricePanelView {
             sub_row = sub_row.child(part);
         }
 
-        // Listings table matching price_panel.py::offers_table (right Price, right ilvl, left Seller, right Listed age)
-        let now = now_secs();
+        // Listings table (right Price, right ilvl, left Seller, right Listed age)
+        let now = exilekit::store::now();
         let mut offers_col = div().flex().flex_col().gap(px(2.0)).w_full();
         let mut hdr = div().flex().flex_row().items_center().w_full().pb(px(4.0));
         for &(col, label, w, right_align) in

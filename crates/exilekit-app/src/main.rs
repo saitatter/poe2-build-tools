@@ -46,8 +46,8 @@ fn main() {
         let _ = ipc_tx.send(msg);
     });
 
-    let opts_file = look::options_path(&settings.home.join("data"));
-    let opts = stash_jobs::options(&opts_file);
+    let data_dir = settings.home.join("data");
+    let opts = stash_jobs::options(&data_dir);
     let whole = opts.extra.get("whole").and_then(|v| v.as_bool()).unwrap_or(false);
     let saved_rect = opts
         .extra
@@ -68,7 +68,7 @@ fn main() {
         };
         let page = initial_page.clone();
         let settings_c = settings.clone();
-        let opts_save = opts_file.clone();
+        let opts_save = data_dir.clone();
         cx.open_window(win_opts, move |window, cx| {
             let view = cx.new(|cx| AppWindow::new(settings_c, page, Some(ipc_rx), cx));
             let view_close = view.clone();

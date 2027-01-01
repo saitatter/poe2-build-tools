@@ -45,12 +45,16 @@ pub enum Error {
     /// What was asked for cannot be.
     Wrong(String),
     Store(String),
+    /// The user does not want the rest any more.
+    Stopped,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let (Error::Site(said) | Error::Limited { said, .. } | Error::Wrong(said) | Error::Store(said)) = self;
-        f.write_str(said)
+        f.write_str(match self {
+            Error::Site(said) | Error::Limited { said, .. } | Error::Wrong(said) | Error::Store(said) => said,
+            Error::Stopped => "stopped",
+        })
     }
 }
 

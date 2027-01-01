@@ -402,7 +402,7 @@ pub fn mark(ctx: &Context, wanted: Option<&str>, state: &str, price: Option<&str
 }
 
 pub fn status(ctx: &Context) -> String {
-    let board_path = ctx.data.join("stash_job");
+    let board_path = stash_run::board_file(&ctx.data);
     let state = stash_jobs::last_board(&board_path);
     if !state.is_object() || state.as_object().is_some_and(|m| m.is_empty()) {
         return "Nothing runs in the background.".into();

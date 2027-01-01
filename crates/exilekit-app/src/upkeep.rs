@@ -15,6 +15,8 @@ pub const LIMIT: usize = 200;
 pub const AFTER_FAIL: f64 = 30.0 * 60.0;
 pub const STALE: f64 = 24.0 * 3600.0;
 pub const BY: &str = "Automatic update";
+/// Who starts a job again that the user had started.
+pub const AGAIN: &str = "Going on from last time";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpkeepAction {
@@ -35,12 +37,20 @@ impl Upkeep {
     }
 
     /// Record what was running when the window closes so the next start can resume it.
-    pub fn save_cut_off(cut_off_path: &Path, kind: &str, steps: &[String], now: f64) {
-        let _ = store::save(cut_off_path, &json!({"kind": kind, "steps": steps, "time": now}));
+    pub fn save_cut_off(cut_off_path: &Path, board: &Value, now: f64) {
+        let _ = store::save(cut_off_path, &json!({"kind": board["kind"], "steps": board["steps"], "by": board["by"], "time": now}));
     }
 
     /// Check on startup whether a previous job was cut off (graceful close or crash within `STALE`).
-    pub fn check_resume(&mut self, cut_off_path: &Path, last_board: &Value, new_items: &BTreeMap<String, usize>, now: f64) -> Option<UpkeepAction> {
+    /// Returns what to go on with and for whom. What ran by itself only goes on while that is switched on.
+    pub fn check_resume(
+        &mut self,
+        cut_off_path: &Path,
+        last_board: &Value,
+        auto_import: bool,
+        new_items: impl FnOnce() -> BTreeMap<String, usize>,
+        now: f64,
+    ) -> Option<(UpkeepAction, &'static str)> {
         if self.taken_up {
             return None;
         }
@@ -54,7 +64,7 @@ impl Upkeep {
             let beat = last_board["beat"].as_f64().unwrap_or(0.0);
             let kind = last_board["kind"].as_str()?;
             if running && now - beat <= STALE && matches!(kind, "price" | "public" | "import") {
-                Some(json!({"kind": kind, "steps": last_board["steps"], "time": beat}))
+                Some(json!({"kind": kind, "steps": last_board["steps"], "by": last_board["by"], "time": beat}))
             } else {
                 None
             }
@@ -63,11 +73,17 @@ impl Upkeep {
         if now - when > STALE {
             return None;
         }
+        let own = candidate["by"].as_str() == Some(BY);
+        if own && !auto_import {
+            return None;
+        }
+        let by = if own { BY } else { AGAIN };
         let kind = candidate["kind"].as_str().unwrap_or("");
         if kind == "import" || kind == "public" {
-            return Some(UpkeepAction::Import);
+            return Some((UpkeepAction::Import, by));
         }
         if kind == "price" {
+            let new_items = new_items();
             let steps: Vec<String> = candidate["steps"]
                 .as_array()
                 .into_iter()
@@ -77,14 +93,13 @@ impl Upkeep {
                 .map(str::to_owned)
                 .collect();
             if !steps.is_empty() {
-                return Some(UpkeepAction::Price(steps));
+                return Some((UpkeepAction::Price(steps), by));
             }
         }
         None
     }
 
     /// Periodic check: should an automatic import or follow-up pricing run now?
-    #[allow(clippy::too_many_arguments)]
     pub fn due(
         &mut self,
         now: f64,
@@ -93,17 +108,19 @@ impl Upkeep {
         account: &str,
         last_import: f64,
         last_search: f64,
-        new_public: &BTreeMap<String, usize>,
+        new_public: impl FnOnce() -> BTreeMap<String, usize>,
     ) -> Option<UpkeepAction> {
         if busy || !auto_import || account.is_empty() || now < self.later || now - last_search < QUIET {
             return None;
         }
         if let Some((kind, steps)) = self.interrupted.take() {
             if kind == "price" {
+                let new_public = new_public();
                 let left: Vec<String> = steps.into_iter().filter(|n| new_public.get(n).copied().unwrap_or(0) > 0).collect();
                 if !left.is_empty() {
                     return Some(UpkeepAction::Price(left));
                 }
+                return None; // priced meanwhile
             } else {
                 return Some(UpkeepAction::Import);
             }
@@ -111,11 +128,7 @@ impl Upkeep {
         if now - last_import >= EVERY {
             return Some(UpkeepAction::Import);
         }
-        let total_new: usize = new_public.values().sum();
-        if total_new > 0 && total_new <= LIMIT {
-            return Some(UpkeepAction::Price(new_public.keys().cloned().collect()));
-        }
-        None
+        few(new_public())
     }
 
     /// User started a price check: stop our automatic job and remember to resume after `QUIET`.
@@ -139,7 +152,7 @@ impl Upkeep {
     }
 
     /// Automatic job ended: if it failed without us interrupting it, back off for `AFTER_FAIL`.
-    pub fn ended(&mut self, state: &Value, now: f64, new_public: &BTreeMap<String, usize>) -> Option<UpkeepAction> {
+    pub fn ended(&mut self, state: &Value, now: f64, new_public: impl FnOnce() -> BTreeMap<String, usize>) -> Option<UpkeepAction> {
         if state["by"].as_str() != Some(BY) {
             return None;
         }
@@ -149,12 +162,11 @@ impl Upkeep {
             }
             return None;
         }
-        if state["kind"].as_str() == Some("import") {
-            let total_new: usize = new_public.values().sum();
-            if total_new > 0 && total_new <= LIMIT {
-                return Some(UpkeepAction::Price(new_public.keys().cloned().collect()));
-            }
-        }
-        None
+        if state["kind"].as_str() == Some("import") { few(new_public()) } else { None }
     }
+}
+
+/// Prices what is new, unless it is so much that the user has to start it.
+fn few(new: BTreeMap<String, usize>) -> Option<UpkeepAction> {
+    (1..=LIMIT).contains(&new.values().sum()).then(|| UpkeepAction::Price(new.into_keys().collect()))
 }

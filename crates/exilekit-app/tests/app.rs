@@ -10,7 +10,7 @@ use exilekit::{
 use exilekit_app::{
     card::{self, Rect},
     expedition::ExpeditionState,
-    look::{AppClock, Rates},
+    look::Rates,
     map_marks::{MapMarks, SeenMap},
     overlay::{self, Backend, InstanceServer, ScreenBox},
     pages::{SettingsForm, ToDoState, WealthState, assistant_command},
@@ -19,7 +19,7 @@ use exilekit_app::{
     price_tags::{ChoiceRow, PriceTagsState, StripImage, moved},
     session::{self, HistoryAnswer, Session},
     stash_state::StashState,
-    upkeep::{BY, Upkeep, UpkeepAction},
+    upkeep::{AGAIN, BY, Upkeep, UpkeepAction},
     waystones::{self, WaystonesState},
     window::all_button_explanations,
 };
@@ -303,15 +303,15 @@ fn upkeep_scheduling_yield_stop_and_resume() {
     let new_one = BTreeMap::from([("public 1".to_owned(), 2usize)]);
 
     // Quiet window / no account / switched off -> nothing
-    assert_eq!(upkeep.due(now, false, true, "Me#1", 97.0 * hour, now - 60.0, &new_one), None);
-    assert_eq!(upkeep.due(now, false, true, "", 97.0 * hour, 99.0 * hour, &new_one), None);
-    assert_eq!(upkeep.due(now, false, false, "Me#1", 97.0 * hour, 99.0 * hour, &new_one), None);
+    assert_eq!(upkeep.due(now, false, true, "Me#1", 97.0 * hour, now - 60.0, || new_one.clone()), None);
+    assert_eq!(upkeep.due(now, false, true, "", 97.0 * hour, 99.0 * hour, || new_one.clone()), None);
+    assert_eq!(upkeep.due(now, false, false, "Me#1", 97.0 * hour, 99.0 * hour, || new_one.clone()), None);
 
     // After 2 hours -> Import
-    assert_eq!(upkeep.due(now, false, true, "Me#1", 97.0 * hour, 99.0 * hour, &new_one), Some(UpkeepAction::Import));
+    assert_eq!(upkeep.due(now, false, true, "Me#1", 97.0 * hour, 99.0 * hour, || new_one.clone()), Some(UpkeepAction::Import));
     // After import finishes -> Price new items
     let done_import = json!({"by": BY, "kind": "import", "failed": false});
-    assert_eq!(upkeep.ended(&done_import, now, &new_one), Some(UpkeepAction::Price(vec!["public 1".into()])));
+    assert_eq!(upkeep.ended(&done_import, now, || new_one.clone()), Some(UpkeepAction::Price(vec!["public 1".into()])));
 
     // User price check stops automatic job & waits 10 min
     let steps = vec!["public 1".to_owned()];
@@ -319,33 +319,37 @@ fn upkeep_scheduling_yield_stop_and_resume() {
     assert!(upkeep.give_way(&board_path, Some(&board.state), now));
     assert!(board.asked_to_stop());
     now += 300.0;
-    assert_eq!(upkeep.due(now, false, true, "Me#1", now, 99.0 * hour, &new_one), None);
+    assert_eq!(upkeep.due(now, false, true, "Me#1", now, 99.0 * hour, || new_one.clone()), None);
     now += 301.0;
-    assert_eq!(upkeep.due(now, false, true, "Me#1", now, 99.0 * hour, &new_one), Some(UpkeepAction::Price(vec!["public 1".into()])));
+    assert_eq!(upkeep.due(now, false, true, "Me#1", now, 99.0 * hour, || new_one.clone()), Some(UpkeepAction::Price(vec!["public 1".into()])));
 
     // User Stop -> quiet for 2h
     upkeep.stopped(now);
     now += hour;
-    assert_eq!(upkeep.due(now, false, true, "Me#1", 90.0 * hour, 99.0 * hour, &new_one), None);
+    assert_eq!(upkeep.due(now, false, true, "Me#1", 90.0 * hour, 99.0 * hour, || new_one.clone()), None);
 
     // >200 new items left to user
     let huge = BTreeMap::from([("public 1".to_owned(), 270usize)]);
-    assert_eq!(upkeep.ended(&done_import, now, &huge), None);
+    assert_eq!(upkeep.ended(&done_import, now, || huge.clone()), None);
 
     // Startup resume of cut-off & crashed jobs
     let all_new = BTreeMap::from([("public 1".to_owned(), 2usize), ("Rings".to_owned(), 1usize)]);
-    Upkeep::save_cut_off(&cut_off, "price", &["public 1".into(), "gone".into()], now);
+    Upkeep::save_cut_off(&cut_off, &json!({"kind": "price", "steps": ["public 1", "gone"], "by": BY}), now);
     let mut fresh = Upkeep::new();
-    assert_eq!(fresh.check_resume(&cut_off, &json!({}), &all_new, now + 60.0), Some(UpkeepAction::Price(vec!["public 1".into()])));
-    assert_eq!(fresh.check_resume(&cut_off, &json!({}), &all_new, now + 60.0), None);
+    assert_eq!(fresh.check_resume(&cut_off, &json!({}), true, || all_new.clone(), now + 60.0), Some((UpkeepAction::Price(vec!["public 1".into()]), BY)));
+    assert_eq!(fresh.check_resume(&cut_off, &json!({}), true, || all_new.clone(), now + 60.0), None);
 
     let mut crashed = Upkeep::new();
     let crash_board = json!({"running": true, "beat": now - hour, "by": "Price all tabs", "kind": "price", "steps": ["Rings"]});
-    assert_eq!(crashed.check_resume(&cut_off, &crash_board, &all_new, now), Some(UpkeepAction::Price(vec!["Rings".into()])));
+    assert_eq!(crashed.check_resume(&cut_off, &crash_board, true, || all_new.clone(), now), Some((UpkeepAction::Price(vec!["Rings".into()]), AGAIN)));
+
+    // what ran by itself does not go on once that is switched off
+    Upkeep::save_cut_off(&cut_off, &json!({"kind": "import", "steps": [], "by": BY}), now);
+    assert_eq!(Upkeep::new().check_resume(&cut_off, &json!({}), false, || all_new.clone(), now), None);
 
     let mut stale = Upkeep::new();
     let old_board = json!({"running": true, "beat": now - 48.0 * hour, "kind": "price", "steps": ["Rings"]});
-    assert_eq!(stale.check_resume(&cut_off, &old_board, &all_new, now), None);
+    assert_eq!(stale.check_resume(&cut_off, &old_board, true, || all_new.clone(), now), None);
 }
 
 #[test]
@@ -428,7 +432,7 @@ fn stash_todo_wealth_settings_and_instance_ipc() {
         "corrupted": false, "unidentified": false, "verdict": "SELL", "why": "~30 ex", "worth": 30.0,
         "price": {"low": 5.0, "typical": 30.0, "matches": 9, "how": "x"}, "listed": 90.0
     });
-    store::save(data.join("stash_prices"), &json!({"items": [known], "rates": {"divine": 300.0, "chaos": 15.0}, "left": 0})).unwrap();
+    store::save(data.join("triage_items"), &json!({"items": [known], "rates": {"divine": 300.0, "chaos": 15.0}, "left": 0})).unwrap();
 
     let fake = Arc::new(FakeBackend::new());
     overlay::set_backend(Some(fake.clone()));
@@ -493,7 +497,7 @@ fn stash_todo_wealth_settings_and_instance_ipc() {
     todo.refresh(&st);
     assert!(!todo.lines.is_empty());
     assert!(todo.confirm_sold(&mut st, 0, Some(30.0)));
-    let ledger = Ledger::new(&data, "Test", &home, Arc::new(AppClock)).unwrap();
+    let ledger = Ledger::new(&data, "Test", &home, Arc::new(exilekit::trade::World)).unwrap();
     assert_eq!(ledger.rows.iter().filter(|r| r.state == "sold").count(), 1);
 
     stash_jobs::snapshot(&st.wealth_file, "Tab 1", 20.0, 100.0).unwrap();
@@ -511,7 +515,7 @@ fn stash_todo_wealth_settings_and_instance_ipc() {
     let written = config::read(&cfg_path).unwrap();
     assert_eq!(written.get("league").and_then(|v| v.as_str()), Some("Next"));
     assert_eq!(written.get("kept").and_then(|v| v.as_i64()), Some(1));
-    assert_eq!(stash_jobs::options(&exilekit_app::look::options_path(&data)).max_cost, 50.0);
+    assert_eq!(stash_jobs::options(&data).max_cost, 50.0);
 
     // Single-instance IPC & on_screen check
     let inst = format!("exilekit-test-{}", std::process::id());
@@ -678,6 +682,128 @@ fn plate_layout_and_ornate_button_match_python() {
         e_img.save(dir.join("rust_plate_essence.png")).unwrap();
         r_img.save(dir.join("rust_plate_rare.png")).unwrap();
         btn_img.save(dir.join("rust_ornate_btn.png")).unwrap();
+    }
+}
+
+/// The trade site without an answer.
+fn no_market(_: &config::Settings) -> exilekit::trade::Result<exilekit::trade::Market> {
+    Err(exilekit::trade::Error::Site("no network in a test".into()))
+}
+
+/// A trade site where every item sells for 9 exalted.
+struct Shop;
+
+impl exilekit::trade::Wire for Shop {
+    fn send(&self, url: &str, _: Option<&serde_json::Value>) -> Result<exilekit::trade::Reply, String> {
+        let entry = |id: &str, ask: f64| json!({"id": id, "item": {"ilvl": 80, "rarity": "Rare", "explicitMods": ["+30 to maximum Life"]}, "listing": {"price": {"amount": ask, "currency": "exalted"}}});
+        let body = if url.contains("/data/stats") {
+            json!({"result": [{"id": "explicit", "entries": [{"id": "explicit.life", "text": "+# to maximum Life"}]}]})
+        } else if url.contains("/search/") {
+            json!({"id": "q", "total": 50, "result": ["0", "1", "2"]})
+        } else if url.contains("/fetch/") {
+            json!({"result": [entry("0", 5.0), entry("1", 9.0), entry("2", 12.0)]})
+        } else {
+            json!({"core": {"rates": {"exalted": 300.0}}, "items": [], "lines": []})
+        };
+        Ok(exilekit::trade::Reply { status: 200, headers: vec![], body: body.to_string().into_bytes() })
+    }
+}
+
+fn shop(settings: &config::Settings) -> exilekit::trade::Result<exilekit::trade::Market> {
+    exilekit::trade::Market::new(&settings.home.join("data"), "Test", std::path::Path::new("no pob"), Arc::new(Shop), Arc::new(exilekit::trade::World))
+}
+
+fn stash_with(home: &std::path::Path, account: &str) -> StashState {
+    std::fs::create_dir_all(home.join("data")).unwrap();
+    let mut cfg = serde_json::Map::new();
+    cfg.insert("league".into(), json!("Test"));
+    cfg.insert("account".into(), json!(account));
+    config::write(&home.join("config.json"), &cfg).unwrap();
+    std::fs::write(home.join("data/stash_open.txt"), format!("===== tab 0,0 1x1 =====\n{RING}\n")).unwrap();
+    let mut st = StashState::open(config::Settings::of(home).unwrap());
+    st.checking = false; // the game and the clipboard are not looked at
+    st.open_market = no_market;
+    st
+}
+
+fn until(st: &mut StashState, done: impl Fn(&StashState) -> bool) {
+    for _ in 0..1000 {
+        st.tick();
+        if done(st) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it did not happen: {}", st.message);
+}
+
+#[test]
+fn upkeep_starts_what_is_due_and_goes_on_after_a_restart() {
+    let tmp = tempdir().unwrap();
+    let mut st = stash_with(tmp.path(), "");
+    st.begin_upkeep();
+    st.upkeep_due(store::now());
+    assert_eq!(st.running_kind, None, "nothing is imported without an account");
+
+    let mut st = stash_with(tmp.path(), "Me#1");
+    stash_jobs::imported(&st.base_scan, store::now()).unwrap();
+    st.upkeep_due(store::now());
+    assert_eq!(st.running_kind, None, "the last import is not two hours old");
+    stash_jobs::imported(&st.base_scan, store::now() - 3.0 * 3600.0).unwrap();
+    st.upkeep_due(store::now());
+    assert_eq!(st.running_kind.as_deref(), Some("import"));
+    until(&mut st, |st| st.running_kind.is_none());
+    let board = stash_jobs::last_board(&st.board_path);
+    assert!(board["by"] == BY && board["failed"] == true && st.message.contains("no network"), "{board}");
+    st.upkeep_due(store::now());
+    assert_eq!(st.running_kind, None, "it waits after a failure");
+
+    // the app was closed while it priced
+    Upkeep::save_cut_off(&st.cut_off_path, &json!({"kind": "price", "steps": ["Tab 1"], "by": "the stash window"}), store::now());
+    let mut st = stash_with(tmp.path(), "Me#1");
+    st.open_market = shop;
+    st.begin_upkeep();
+    assert_eq!(st.running_kind.as_deref(), Some("price"));
+    st.start_price_all();
+    until(&mut st, |st| st.running_kind.is_none());
+    assert_eq!(stash_jobs::last_board(&st.board_path)["by"], AGAIN);
+    assert_eq!(st.items[0].item.worth, Some(9.0));
+}
+
+#[test]
+fn what_another_program_priced_is_shown_when_it_ends() {
+    let tmp = tempdir().unwrap();
+    let mut st = stash_with(tmp.path(), "");
+    let mut board = stash_jobs::Board::start(&st.board_path, "an agent", "price", &["Tab 1".into()], None, store::now()).unwrap();
+    st.tick();
+    st.start_price_all();
+    assert!(st.running_kind.is_none() && st.message.starts_with("an agent already"), "{}", st.message);
+    store::save(st.data_dir.join("triage_items"), &json!({"items": [{"text": RING, "worth": 9.0, "state": "done"}]})).unwrap();
+    board.end(false, "Tab 1: 1 items priced", store::now());
+    until(&mut st, |st| st.message == "Tab 1: 1 items priced");
+    assert_eq!(st.items[0].item.worth, Some(9.0));
+}
+
+#[test]
+fn a_searched_price_is_kept_in_its_tab_and_shown_only_for_its_item() {
+    let tmp = tempdir().unwrap();
+    let mut st = stash_with(tmp.path(), "");
+    st.open_market = shop;
+    st.price_one(RING.into(), None, true, false);
+    until(&mut st, |st| st.message.contains("Dire Loop"));
+    assert_eq!(st.items[0].item.worth, Some(9.0), "{}", st.message);
+
+    // the answer comes when the panel shows another item, and when it was closed
+    for (text, visible) in [(BOW, true), (RING, false)] {
+        st.message.clear();
+        {
+            let mut panel = st.panel.lock().unwrap();
+            panel.show_item(text, vec![]);
+            panel.visible = visible;
+        }
+        st.price_one(RING.into(), None, false, true);
+        until(&mut st, |st| st.message.contains("Dire Loop"));
+        assert!(!st.panel_open_requested && st.panel.lock().unwrap().worth.is_none());
     }
 }
 

@@ -2,10 +2,12 @@
 //! CLI entry point (`exilekit-cli`) for MCP server and standalone command-line tools.
 use exilekit::{
     character::build_to_pob,
-    config::Settings,
+    config::{self, Settings},
     expedition::{self, vision},
     items::read_items,
-    one, pob_engine, program, public_tabs,
+    one, pob_engine, program, stash_icons,
+    stash_run::{Job, Work},
+    store,
     trade::{Market, search_item},
     triage::{self, TriageOptions},
 };
@@ -14,7 +16,7 @@ use std::{
     env, io,
     path::{Path, PathBuf},
     process,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 const HELP: &str = "Usage: exilekit-cli <command> [args...]
@@ -25,11 +27,25 @@ Commands:
   search <NAME> [--unique] [--min-ilvl N] [--max-price N]
   one <FILE>                  Price check a single item text file
   public-tabs [--account A]   Import public tabs from the trade site
+  price [TAB...]              Price stash tabs; without a name what has no price yet, in all of them
   expedition <IMAGE>          Plan explosives on an Expedition map screenshot
   build-to-pob [DIR] [OUT]    Convert Maxroll .build files into one PoB XML
   stash [tabs|items|todo|status]
   train-models                Train pure-Rust GBDT price models from data/exilekit.db
 ";
+
+/// Runs a stash job here until it ends. The app and the MCP tool see it on the board and can stop it.
+fn work(settings: &Settings, what: Work) -> Result<String, String> {
+    let job = Job::start(&settings.home.join("data"), what, "the command line", store::now())?;
+    let said = Mutex::new(String::new());
+    job.run(|| Market::open(settings), &stash_icons::download, &|_, _, words| {
+        let mut said = said.lock().unwrap();
+        if *said != words {
+            eprintln!("{words}");
+            *said = words;
+        }
+    })
+}
 
 fn run() -> Result<String, String> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -99,22 +115,11 @@ fn run() -> Result<String, String> {
             Ok(serde_json::to_string_pretty(&entry).unwrap_or_default())
         }
         "public-tabs" => {
-            let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
-            let cfg_account =
-                exilekit::config::read(&settings.home.join("config.json")).ok().and_then(|v| v.get("account")?.as_str().map(str::to_owned)).filter(|s| !s.is_empty());
-            let account = args
-                .windows(2)
-                .find(|w| w[0] == "--account")
-                .map(|w| w[1].clone())
-                .or(cfg_account)
-                .ok_or_else(|| "set account in settings or pass --account Name#1234".to_owned())?;
-            let mut seen = public_tabs::Seen::new();
-            let (entries, _total) = public_tabs::listings(&mut market, &account, &mut seen, &mut |_| {}, &mut |_| {}).map_err(|e| e.to_string())?;
-            let base = settings.home.join("data").join("stash_open.txt");
-            let known = public_tabs::bases(&tools::pob_install(&settings));
-            let saved = public_tabs::save(&mut market, &base, &entries, &known, &exilekit::stash_icons::download, &mut |_| {}, false).map_err(|e| e.to_string())?;
-            Ok(format!("Imported {} listings across {} tabs.", entries.len(), saved.len()))
+            let given = args.windows(2).find(|w| w[0] == "--account").map(|w| w[1].clone());
+            let account = given.unwrap_or_else(|| config::account(&settings.home));
+            work(&settings, Work::Import { account, keep_away: false })
         }
+        "price" => work(&settings, Work::Price { tabs: args[1..].to_vec(), only_new: args.len() == 1 }),
         "expedition" => {
             let path = args.get(1).ok_or_else(|| "give screenshot path".to_owned())?;
             let pic = vision::open_rgb(Path::new(path))?;
@@ -151,6 +156,9 @@ fn run() -> Result<String, String> {
         }
         "stash" => {
             let action = args.get(1).map(String::as_str).unwrap_or("tabs");
+            if matches!(action, "price" | "import") {
+                return Err(format!("use exilekit-cli {}: a job ends with the program that started it", if action == "price" { "price" } else { "public-tabs" }));
+            }
             let reg = tools::registry(settings);
             let mut map = serde_json::Map::new();
             map.insert("action".into(), serde_json::json!(action));

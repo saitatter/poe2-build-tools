@@ -4,40 +4,43 @@
 mod remnants;
 mod view;
 use crate::{
-    look::{AppClock, IconBank, LocalRates, ProgressBar, Rates, options_path, pob_install_dir, to_render_image},
+    look::{IconBank, LocalRates, ProgressBar, Rates, pob_install_dir, to_render_image},
     overlay::{self, ScreenBox},
-    plate::{PlateRow, rows_from_affixes},
     price_panel::PricePanelState,
     price_tags::{self, ChoiceRow, PriceTagsState, StripImage},
     upkeep::{self, Upkeep, UpkeepAction},
 };
 use exilekit::{
-    affixes,
-    config::Settings,
-    items::{is_item, read_items},
-    one, public_tabs,
+    config::{self, Settings},
+    items::is_item,
+    one,
     stash_grid::Grid,
     stash_hand::Collector,
     stash_icons,
-    stash_jobs::{self, ALL, Board, Options},
+    stash_jobs::{self, ALL, Options},
     stash_paint,
+    stash_run::{self, Job, Work},
     stash_tab::{self, GROUPS, StashItem, listed_price, money},
-    trade::{Market, sales::Ledger},
-    triage::{self, TriageOptions},
+    store,
+    trade::{self, Market, World, sales::Ledger},
 };
 use gpui::RenderImage;
 use image::{DynamicImage, RgbImage};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
 };
-use std::time::{SystemTime, UNIX_EPOCH};
 pub use view::StashContextMenu;
 pub(crate) use view::StashView;
+
+/// Who starts what the buttons start, on the board.
+const WINDOW: &str = "the stash window";
+/// Seconds between two looks whether the prices of poe.ninja are still fresh.
+const WARM: f64 = 600.0;
 
 pub const STASH_BUTTONS: &[(&str, &str)] = &[
     ("Import public tabs", "Reads every item in your public stash tabs from the trade site."),
@@ -60,10 +63,6 @@ pub const LIST_COLUMNS: &[(&str, &str, f32)] = &[
     ("verdict", "What to do", 170.0),
 ];
 
-pub fn now_secs() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
-}
-
 #[derive(Debug, Clone)]
 pub struct DisplayItem {
     pub item: StashItem,
@@ -82,12 +81,40 @@ pub struct TakenOff {
 }
 
 pub enum StashEvent {
-    Progress { done: usize, total: usize, words: String },
-    Finished { kind: String, ok: bool, message: String },
-    OneResult { text: String, entry: Value, over: bool, inside_tab: Option<String> },
-    OneFailed { text: String, err: String, over: bool },
-    ChoicesRead { seq: u64, rows: Vec<ChoiceRow>, rates: Rates, err: Option<String> },
-    CraftPlan { text: String, plan: String },
+    Progress {
+        done: usize,
+        total: usize,
+        words: String,
+    },
+    Finished {
+        kind: String,
+        message: String,
+    },
+    /// What is known of an item while it is searched.
+    OneKnown {
+        text: String,
+        entry: Value,
+    },
+    OneResult {
+        text: String,
+        entry: Value,
+        over: bool,
+    },
+    OneFailed {
+        text: String,
+        err: String,
+        over: bool,
+    },
+    ChoicesRead {
+        seq: u64,
+        rows: Vec<ChoiceRow>,
+        rates: Rates,
+        err: Option<String>,
+    },
+    CraftPlan {
+        text: String,
+        plan: String,
+    },
     TabsChanged,
 }
 
@@ -148,7 +175,6 @@ pub struct StashState {
     pub panel_game_hwnd: usize,
     pub panel_open_requested: bool,
     pub choices: PriceTagsState,
-    pub answers: HashMap<String, (f64, Value)>,
     pub follows_list: bool,
     pub strip_prev: Option<StripImage>,
     pub list_drift: i32,
@@ -156,6 +182,14 @@ pub struct StashState {
     pub ocr_latest: Arc<AtomicU64>,
     pub ocr_tx: Option<Sender<(u64, RgbImage)>>,
     pub upkeep: Upkeep,
+    /// When to look next whether something is due; None until begin_upkeep().
+    upkeep_at: Option<f64>,
+    warmed: f64,
+    /// An agent or the command line runs a job; looked at every two seconds.
+    outside: bool,
+    looked: f64,
+    /// Makes the market; tests give one without a network.
+    pub open_market: fn(&Settings) -> trade::Result<Market>,
     pub ev_tx: Sender<StashEvent>,
     pub ev_rx: Receiver<StashEvent>,
 }
@@ -167,15 +201,14 @@ impl StashState {
 
     fn load(settings: Settings, grid_enabled: bool) -> Self {
         let data_dir = settings.home.join("data");
-        let base_scan = data_dir.join("stash_open.txt");
+        let base_scan = stash_run::open_file(&data_dir);
         let icons_dir = data_dir.join("icons");
         let wealth_file = data_dir.join("wealth");
-        let board_path = data_dir.join("stash_job");
+        let board_path = stash_run::board_file(&data_dir);
         let cut_off_path = data_dir.join("cut_off");
         let icons = IconBank::load(&icons_dir);
-        let opts_path = options_path(&data_dir);
-        let opts = stash_jobs::options(&opts_path);
-        let (key_label, _) = stash_jobs::price_key(&opts_path);
+        let opts = stash_jobs::options(&data_dir);
+        let (key_label, _) = stash_jobs::price_key(&data_dir);
         let key_vks = overlay::parse_keys(&key_label);
         let (ev_tx, ev_rx) = mpsc::channel();
 
@@ -239,7 +272,6 @@ impl StashState {
             panel_game_hwnd: 0,
             panel_open_requested: false,
             choices: PriceTagsState::default(),
-            answers: HashMap::new(),
             follows_list: false,
             strip_prev: None,
             list_drift: 0,
@@ -247,6 +279,11 @@ impl StashState {
             ocr_latest: Arc::new(AtomicU64::new(0)),
             ocr_tx: None,
             upkeep: Upkeep::new(),
+            upkeep_at: None,
+            warmed: 0.0,
+            outside: false,
+            looked: 0.0,
+            open_market: Market::open,
             ev_tx,
             ev_rx,
         };
@@ -294,9 +331,11 @@ impl StashState {
             return;
         }
         self.running_kind = Some("plan".into());
+        self.cancel_flag = Arc::default();
+        let stop = self.cancel_flag.clone();
         let tx = self.ev_tx.clone();
         let settings = self.settings.clone();
-        let opts = stash_jobs::options(&options_path(&self.data_dir));
+        let opts = stash_jobs::options(&self.data_dir);
         let text = d.item.text.clone();
         let worth = d.item.worth;
         self.bar.show("Planning crafting...", 0.05, 1.0);
@@ -308,16 +347,17 @@ impl StashState {
                 let build_path = settings.home.join("builds").join(format!("{}.xml", settings.build));
                 let xml = exilekit::pob_engine::load_build(&build_path)?;
                 let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
+                market.site.stop = Some(stop);
                 exilekit::crafting::sell_plan::value(&mut eng, &xml, &mut market, &text, opts.max_cost, worth, 4, &settings)
             })();
             match res {
                 Ok(plan) => {
                     let _ = tx.send(StashEvent::CraftPlan { text, plan });
-                    let _ = tx.send(StashEvent::Finished { kind: "plan".into(), ok: true, message: "crafting plan ready".into() });
+                    let _ = tx.send(StashEvent::Finished { kind: "plan".into(), message: "crafting plan ready".into() });
                 }
                 Err(err) => {
                     let _ = tx.send(StashEvent::CraftPlan { text, plan: format!("No plan: {err}") });
-                    let _ = tx.send(StashEvent::Finished { kind: "plan".into(), ok: false, message: format!("no plan: {err}") });
+                    let _ = tx.send(StashEvent::Finished { kind: "plan".into(), message: format!("no plan: {err}") });
                 }
             }
         });
@@ -348,7 +388,7 @@ impl StashState {
         self.read_items();
         let mut m = Map::new();
         m.insert("tab".into(), json!(self.tab));
-        let _ = stash_jobs::remember(&options_path(&self.data_dir), &m);
+        let _ = stash_jobs::remember(&self.data_dir, &m);
     }
 
     pub fn read_items(&mut self) {
@@ -361,7 +401,7 @@ impl StashState {
         self.rates.clear();
         self.tab_notes.clear();
         let tabs_list = stash_jobs::tabs(&self.base_scan);
-        let default_prices = self.data_dir.join("stash_prices");
+        let default_prices = stash_run::details_file(&self.data_dir);
         let wanted: Vec<(String, PathBuf, PathBuf)> = if self.tab == ALL {
             tabs_list.into_iter().map(|(n, (s, p))| (n, s, p.unwrap_or_else(|| default_prices.clone()))).collect()
         } else if let Some((_, (s, p))) = tabs_list.into_iter().find(|(n, _)| n == &self.tab) {
@@ -459,7 +499,7 @@ impl StashState {
         self.colors.insert(key.to_owned(), hex_col.to_owned());
         let mut m = Map::new();
         m.insert("colors".into(), json!(self.colors));
-        let _ = stash_jobs::remember(&options_path(&self.data_dir), &m);
+        let _ = stash_jobs::remember(&self.data_dir, &m);
         self.rebuild_tab_picture();
     }
 
@@ -467,7 +507,7 @@ impl StashState {
         self.colors.clear();
         let mut m = Map::new();
         m.insert("colors".into(), json!(self.colors));
-        let _ = stash_jobs::remember(&options_path(&self.data_dir), &m);
+        let _ = stash_jobs::remember(&self.data_dir, &m);
         self.rebuild_tab_picture();
     }
 
@@ -569,17 +609,6 @@ impl StashState {
         self.open_tab(&target);
     }
 
-    pub fn current_item(&self) -> Option<&DisplayItem> {
-        self.pinned.or(self.hovered).and_then(|i| self.items.get(i))
-    }
-
-    pub fn plate_rows_for(&self, item: &StashItem) -> Vec<PlateRow> {
-        let sent = affixes::sent(&self.data_dir, &item.text).ok().flatten();
-        let known = sent.as_ref().map(affixes::of_listing);
-        let pob_dir = pob_install_dir(&self.settings.home);
-        rows_from_affixes(&affixes::rows(&item.text, known.as_ref(), &pob_dir))
-    }
-
     pub fn copy_price_note(&mut self, idx: usize) -> Option<String> {
         let d = self.items.get(idx)?;
         let val = d.item.learned.price.or(d.item.worth)?;
@@ -592,7 +621,7 @@ impl StashState {
     pub fn mark_item(&mut self, idx: usize, state: &str, price_ex: Option<f64>, leaves: bool) {
         let Some(d) = self.items.get(idx).cloned() else { return };
         let pob_dir = pob_install_dir(&self.settings.home);
-        let Ok(mut ledger) = Ledger::new(&self.data_dir, &self.settings.league, &pob_dir, Arc::new(AppClock)) else {
+        let Ok(mut ledger) = Ledger::new(&self.data_dir, &self.settings.league, &pob_dir, Arc::new(World)) else {
             return;
         };
         let mut local_rates = LocalRates(self.rates.clone());
@@ -619,7 +648,7 @@ impl StashState {
         let _ = stash_tab::bring_back(&last.scan_path);
         if last.how == "sold" {
             let pob_dir = pob_install_dir(&self.settings.home);
-            if let Ok(mut ledger) = Ledger::new(&self.data_dir, &self.settings.league, &pob_dir, Arc::new(AppClock)) {
+            if let Ok(mut ledger) = Ledger::new(&self.data_dir, &self.settings.league, &pob_dir, Arc::new(World)) {
                 let mut local_rates = LocalRates(self.rates.clone());
                 let _ = ledger.mark(&mut local_rates, &last.item.text, "undo", None, None);
             }
@@ -658,12 +687,6 @@ impl StashState {
         }
     }
 
-    pub fn arrange_tabs(&mut self, mut order: Vec<String>) {
-        order.retain(|n| n != ALL);
-        let _ = stash_jobs::arrange(&self.base_scan, &order);
-        self.reload_tabs();
-    }
-
     pub fn toggle_collect(&mut self) {
         if self.running_kind.is_some() {
             return;
@@ -677,7 +700,7 @@ impl StashState {
             if hand.finish() {
                 self.message = format!("{collected_count} items collected");
                 self.read_items();
-                if stash_jobs::options(&options_path(&self.data_dir)).price_after_collecting && !self.items.is_empty() {
+                if stash_jobs::options(&self.data_dir).price_after_collecting && !self.items.is_empty() {
                     self.start_price_tab();
                 }
             } else {
@@ -716,148 +739,85 @@ impl StashState {
         }
     }
 
-    pub fn start_import_public(&mut self, account: String) {
-        if self.running_kind.is_some() {
+    fn start_job(&mut self, work: Work, by: &str) {
+        if self.running_kind.is_some() || self.collector.is_some() {
             return;
         }
-        self.running_kind = Some("public".into());
-        self.cancel_flag = Arc::new(AtomicBool::new(false));
-        let cancel = self.cancel_flag.clone();
-        let tx = self.ev_tx.clone();
-        let settings = self.settings.clone();
-        let base_scan = self.base_scan.clone();
-        let board_path = self.board_path.clone();
-        self.bar.show("Importing public tabs...", 0.05, 1.0);
-        let _ = std::thread::Builder::new().name("stash-public".into()).spawn(move || {
-            let steps = vec!["public tabs".to_owned()];
-            let mut board = Board::start(&board_path, "the stash window", "public", &steps, None, now_secs()).ok();
-            let res = (|| -> Result<String, String> {
-                let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
-                let mut seen = public_tabs::Seen::new();
-                let (entries, _) = public_tabs::listings(
-                    &mut market,
-                    &account,
-                    &mut seen,
-                    &mut |step| {
-                        let _ = match step {
-                            public_tabs::Step::Limit { wait } => {
-                                tx.send(StashEvent::Progress { done: 0, total: 1, words: format!("waiting {} for the trade site limit", stash_jobs::clock(wait)) })
-                            }
-                            public_tabs::Step::Listing { done, total } => tx.send(StashEvent::Progress { done, total, words: format!("listing {done} of {total}") }),
-                            public_tabs::Step::Public { done, total } => tx.send(StashEvent::Progress { done, total, words: format!("reading {done} of {total}") }),
-                        };
-                    },
-                    &mut |_| {},
-                )
-                .map_err(|e| e.to_string())?;
-                if cancel.load(Ordering::Acquire) {
-                    return Err("stopped".into());
-                }
-                let pob_dir = pob_install_dir(&settings.home);
-                let known = public_tabs::bases(&pob_dir);
-                let _ = public_tabs::changes(&base_scan, &entries, &known, now_secs());
-                let saved = public_tabs::save(&mut market, &base_scan, &entries, &known, &stash_icons::download, &mut |_| {}, false).map_err(|e| e.to_string())?;
-                Ok(format!("Imported {} items across {} tabs", entries.len(), saved.len()))
-            })();
-            if let Some(b) = board.as_mut() {
-                b.end(res.is_err(), res.as_deref().unwrap_or("done"), now_secs());
+        let job = match Job::start(&self.data_dir, work, by, store::now()) {
+            Ok(job) => job,
+            Err(why) => {
+                self.message = why;
+                return;
             }
-            let _ = tx.send(StashEvent::TabsChanged);
-            let _ = tx.send(StashEvent::Finished { kind: "public".into(), ok: res.is_ok(), message: res.unwrap_or_else(|e| format!("import failed: {e}")) });
-        });
-    }
-
-    pub fn start_price_tab(&mut self) {
-        if self.running_kind.is_some() || self.items.is_empty() {
-            return;
-        }
-        let tabs_list = stash_jobs::tabs(&self.base_scan);
-        let default_prices = self.data_dir.join("stash_prices");
-        let targets: Vec<(String, PathBuf, PathBuf)> = if self.tab == ALL {
-            tabs_list.into_iter().map(|(n, (s, p))| (n, s, p.unwrap_or_else(|| default_prices.clone()))).collect()
-        } else if let Some((_, (s, p))) = tabs_list.into_iter().find(|(n, _)| n == &self.tab) {
-            vec![(self.tab.clone(), s, p.unwrap_or_else(|| default_prices.clone()))]
-        } else {
-            return;
         };
-        self.running_kind = Some("price".into());
-        self.cancel_flag = Arc::new(AtomicBool::new(false));
-        let cancel = self.cancel_flag.clone();
-        let tx = self.ev_tx.clone();
-        let settings = self.settings.clone();
-        let data_dir = self.data_dir.clone();
-        let board_path = self.board_path.clone();
-        let step_names: Vec<String> = targets.iter().map(|(n, ..)| n.clone()).collect();
-        self.bar.show("Pricing items...", 0.02, 1.0);
-        let _ = std::thread::Builder::new().name("stash-price".into()).spawn(move || {
-            let mut board = Board::start(&board_path, "the stash window", "price", &step_names, None, now_secs()).ok();
-            let opts = stash_jobs::options(&options_path(&data_dir));
-            let res = (|| -> Result<String, String> {
-                let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
-                for (done_all, (name, scan_path, prices_path)) in targets.into_iter().enumerate() {
-                    if cancel.load(Ordering::Acquire) {
-                        return Err("stopped".into());
-                    }
-                    let texts = read_items(&scan_path).map_err(|e| e.to_string())?;
-                    let files = vec![prices_path; texts.len()];
-                    let tx_c = tx.clone();
-                    let mut progress_cb = move |ev: Value| {
-                        if ev["phase"].as_str() == Some("pricing") {
-                            let d = ev["done"].as_u64().unwrap_or(0) as usize;
-                            let tot = ev["total"].as_u64().unwrap_or(1) as usize;
-                            let item_name = ev["item"].as_str().unwrap_or("");
-                            let _ = tx_c.send(StashEvent::Progress { done: d, total: tot, words: format!("{d} of {tot} done | now: {item_name}") });
-                        }
-                    };
-                    let tri_opts = TriageOptions {
-                        min_sell: opts.min_sell,
-                        reuse: opts.reuse_history,
-                        details_files: Some(files),
-                        progress: Some(&mut progress_cb),
-                        ..TriageOptions::default()
-                    };
-                    let _ = tx.send(StashEvent::Progress { done: done_all, total: done_all + 1, words: format!("Pricing {name}...") });
-                    triage::triage(&texts, &mut market, tri_opts).map_err(|e| e.to_string())?;
-                }
-                Ok("all items are done".into())
-            })();
-            if let Some(b) = board.as_mut() {
-                b.end(res.is_err(), res.as_deref().unwrap_or("done"), now_secs());
-            }
+        let kind = job.kind;
+        self.running_kind = Some(kind.into());
+        self.cancel_flag = job.stop.clone();
+        self.bar.show("Starting...", 0.0, 1.0);
+        let (tx, settings, open) = (self.ev_tx.clone(), self.settings.clone(), self.open_market);
+        let _ = std::thread::Builder::new().name(format!("stash-{kind}")).spawn(move || {
+            let said = job.run(|| open(&settings), &stash_icons::download, &|done, total, words| {
+                let _ = tx.send(StashEvent::Progress { done, total, words });
+            });
             let _ = tx.send(StashEvent::TabsChanged);
-            let _ = tx.send(StashEvent::Finished { kind: "price".into(), ok: res.is_ok(), message: res.unwrap_or_else(|e| format!("pricing failed: {e}")) });
+            let (Ok(message) | Err(message)) = said;
+            let _ = tx.send(StashEvent::Finished { kind: kind.into(), message });
         });
     }
 
+    pub fn start_import_public(&mut self, account: String) {
+        self.start_job(Work::Import { account, keep_away: false }, WINDOW);
+    }
+
+    /// Prices the open tab again, or what has no price yet in all of them.
+    pub fn start_price_tab(&mut self) {
+        if self.tab == ALL {
+            return self.start_price_all();
+        }
+        self.start_job(Work::Price { tabs: vec![self.tab.clone()], only_new: false }, WINDOW);
+    }
+
+    pub fn start_price_all(&mut self) {
+        self.start_job(Work::Price { tabs: vec![], only_new: true }, WINDOW);
+    }
+
+    /// What runs ends with the answer it waits for. Until then nothing else is started, so that no two jobs ask the site at once.
     pub fn stop_work(&mut self) {
         self.cancel_flag.store(true, Ordering::Release);
-        self.upkeep.stopped(now_secs());
-        let _ = stash_jobs::ask_to_stop(&self.board_path, now_secs());
+        self.upkeep.stopped(store::now());
         if self.running_kind.is_some() {
-            self.running_kind = None;
-            self.message = "stopped; what was done is kept".into();
-            self.bar.show(self.message.clone(), 0.0, 0.0);
+            self.bar.show("Stopping...", 0.0, 0.0);
         }
     }
 
     pub fn price_one(&mut self, text: String, chosen: Option<Vec<(String, Option<f64>)>>, fresh: bool, over: bool) {
-        let opts = stash_jobs::options(&self.data_dir);
-        let settings = self.settings.clone();
-        let tx = self.ev_tx.clone();
-        let inside_tab = self.items.iter().find(|d| d.item.text == text).map(|d| d.tab.clone());
+        if self.running_kind.is_some() {
+            let now = store::now();
+            self.upkeep.give_way(&self.board_path, stash_jobs::running(&self.board_path, now).as_ref(), now);
+        }
+        let min_sell = stash_jobs::options(&self.data_dir).min_sell;
+        let (settings, tx, open) = (self.settings.clone(), self.ev_tx.clone(), self.open_market);
+        let prices_of_tab = self.items.iter().find(|d| d.item.text == text).map(|d| d.prices_path.clone());
         let _ = std::thread::Builder::new().name("price-one".into()).spawn(move || {
             let res = (|| -> Result<Value, String> {
-                let mut market = Market::open(&settings).map_err(|e| e.to_string())?;
-                one::price(&mut market, &text, opts.min_sell, chosen.as_deref(), fresh).map_err(|e| e.to_string())
+                let mut market = open(&settings).map_err(|e| e.to_string())?;
+                if over && !fresh && chosen.is_none() {
+                    match one::glance(&market, &text, min_sell) {
+                        (Some(entry), true) => return Ok(entry),
+                        (Some(entry), false) => drop(tx.send(StashEvent::OneKnown { text: text.clone(), entry })),
+                        (None, _) => {}
+                    }
+                }
+                let entry = one::price(&mut market, &text, min_sell, chosen.as_deref(), fresh).map_err(|e| e.to_string())?;
+                if let Some(path) = &prices_of_tab {
+                    one::keep(&mut market, path, &entry).map_err(|e| e.to_string())?;
+                }
+                Ok(entry)
             })();
-            match res {
-                Ok(entry) => {
-                    let _ = tx.send(StashEvent::OneResult { text, entry, over, inside_tab });
-                }
-                Err(err) => {
-                    let _ = tx.send(StashEvent::OneFailed { text, err, over });
-                }
-            }
+            let _ = tx.send(match res {
+                Ok(entry) => StashEvent::OneResult { text, entry, over },
+                Err(err) => StashEvent::OneFailed { text, err, over },
+            });
         });
     }
 
@@ -870,31 +830,42 @@ impl StashState {
                 StashEvent::Progress { done, total, words } => {
                     self.bar.show(words, done as f64, total as f64);
                 }
-                StashEvent::Finished { ok, message, .. } => {
+                StashEvent::Finished { kind, message } => {
                     self.running_kind = None;
                     self.message = message.clone();
                     self.bar.show(message, 0.0, 0.0);
-                    if ok {
-                        let selling = stash_tab::selling(&self.items.iter().map(|d| d.item.clone()).collect::<Vec<_>>());
-                        let _ = stash_jobs::snapshot(&self.wealth_file, &self.tab, selling, now_secs());
+                    if kind != "plan"
+                        && let Some(next) = self.upkeep.ended(&stash_jobs::last_board(&self.board_path), store::now(), || new_public(&self.data_dir))
+                    {
+                        self.start_upkeep(next, upkeep::BY);
                     }
                 }
-                StashEvent::OneResult { text, entry, over, .. } => {
-                    self.answers.insert(text.clone(), (now_secs(), entry.clone()));
+                StashEvent::OneKnown { text, entry } => {
+                    let mut panel = self.panel.lock().unwrap();
+                    if panel.shows(&text) {
+                        panel.show_price(&entry, &self.rates, Some("From before or from similar items. Searching..."));
+                    }
+                }
+                StashEvent::OneResult { text, entry, over } => {
                     let title = entry["title"].as_str().unwrap_or("item");
                     let w = entry["worth"].as_f64();
                     self.message = format!("{title}: {}", w.map_or_else(|| "no price".into(), |v| money(Some(v), &self.rates, false)));
                     if over {
-                        self.panel.lock().unwrap().show_price(&entry, &self.rates, None);
-                        self.panel_open_requested = true;
+                        // not when it was closed or shows another item by now
+                        let mut panel = self.panel.lock().unwrap();
+                        if panel.shows(&text) {
+                            panel.show_price(&entry, &self.rates, None);
+                            self.panel_open_requested = true;
+                        }
                     } else {
                         self.read_items();
                     }
                 }
-                StashEvent::OneFailed { err, over, .. } => {
+                StashEvent::OneFailed { text, err, over } => {
                     self.message = format!("no price: {err}");
-                    if over {
-                        self.panel.lock().unwrap().say(&self.message);
+                    let mut panel = self.panel.lock().unwrap();
+                    if over && panel.shows(&text) {
+                        panel.say(&self.message);
                     }
                 }
                 StashEvent::ChoicesRead { seq, rows, rates, err } => {
@@ -920,6 +891,14 @@ impl StashState {
                     self.read_items();
                 }
             }
+        }
+
+        dirty |= self.follow_others(store::now());
+        if let Some(at) = self.upkeep_at
+            && store::now() >= at
+        {
+            self.upkeep_at = Some(store::now() + 60.0);
+            self.upkeep_due(store::now());
         }
 
         // Poll Alt+E hotkey & clipboard
@@ -960,7 +939,7 @@ impl StashState {
                 }
             }
             if let Some(t) = self.sight_at
-                && now_secs() - t > 0.5
+                && store::now() - t > 0.5
             {
                 self.sight_at = None;
             }
@@ -972,7 +951,7 @@ impl StashState {
         let before = self.key_down;
         self.key_down = overlay::key_pressed(&self.key_vks);
         if self.key_down && !before && overlay::game().is_some() {
-            self.key_wanted = Some(now_secs());
+            self.key_wanted = Some(store::now());
             self.panel.lock().unwrap().visible = false;
             self.cancel_choices();
             self.warm_ocr();
@@ -983,7 +962,7 @@ impl StashState {
             return;
         }
         self.key_wanted = None;
-        if now_secs() - wanted_at > 2.0 {
+        if store::now() - wanted_at > 2.0 {
             return;
         }
         let Some(box_) = overlay::game() else { return };
@@ -995,7 +974,7 @@ impl StashState {
         if let Some(pic) = shot
             && overlay::copy()
         {
-            self.sight_at = Some(now_secs());
+            self.sight_at = Some(store::now());
             self.choices.place(box_);
             self.list_drift = 0;
             self.strip_prev = None;
@@ -1028,24 +1007,69 @@ impl StashState {
         self.key_vks = overlay::parse_keys(&self.key_label);
     }
 
-    pub fn handle_upkeep_action(&mut self, action: UpkeepAction) {
-        match action {
-            UpkeepAction::Import => {
-                let acc =
-                    exilekit::config::read(&self.settings.home.join("config.json")).ok().and_then(|m| m.get("account")?.as_str().map(str::to_owned)).unwrap_or_default();
-                if !acc.is_empty() {
-                    self.start_import_public(acc);
-                }
-            }
-            UpkeepAction::Price(_) => {
-                self.start_price_tab();
-            }
+    /// Goes on with what was cut off when the app was last open, and from now on keeps the public tabs up to date.
+    pub fn begin_upkeep(&mut self) {
+        let now = store::now();
+        self.upkeep_at = Some(now + 60.0);
+        if stash_jobs::running(&self.board_path, now).is_some() {
+            return;
         }
+        let (board, auto) = (stash_jobs::last_board(&self.board_path), stash_jobs::options(&self.data_dir).auto_import);
+        let new = || stash_run::new_items(&self.base_scan, &stash_run::details_file(&self.data_dir), false);
+        if let Some((action, by)) = self.upkeep.check_resume(&self.cut_off_path, &board, auto, new, now) {
+            self.start_upkeep(action, by);
+        }
+    }
+
+    /// Reads the tabs again when a job that another program started has ended. Returns whether it did.
+    fn follow_others(&mut self, now: f64) -> bool {
+        if self.running_kind.is_some() || now - self.looked < 2.0 {
+            return false;
+        }
+        self.looked = now;
+        let before = std::mem::replace(&mut self.outside, stash_jobs::running(&self.board_path, now).is_some());
+        if !before || self.outside {
+            return false;
+        }
+        self.message = stash_jobs::last_board(&self.board_path)["says"].as_str().unwrap_or_default().to_owned();
+        self.reload_tabs();
+        self.read_items();
+        true
+    }
+
+    /// Every minute: keeps the prices of poe.ninja fresh, and starts what is due if nobody needs the trade site now.
+    pub fn upkeep_due(&mut self, now: f64) {
+        if now - self.warmed >= WARM {
+            self.warmed = now;
+            let (settings, open) = (self.settings.clone(), self.open_market);
+            let _ = std::thread::Builder::new().name("rates".into()).spawn(move || {
+                // without new ones the old prices still serve
+                let _ = open(&settings).and_then(|mut market| market.renew());
+            });
+        }
+        let busy = self.running_kind.is_some() || self.collector.is_some() || stash_jobs::running(&self.board_path, now).is_some();
+        let auto = stash_jobs::options(&self.data_dir).auto_import;
+        let account = config::account(&self.settings.home);
+        let (last_import, last_search) = (stash_jobs::last_import(&self.base_scan), stash_jobs::last_search(&self.data_dir));
+        let new = || new_public(&self.data_dir);
+        if let Some(action) = self.upkeep.due(now, busy, auto, &account, last_import, last_search, new) {
+            self.start_upkeep(action, upkeep::BY);
+        }
+    }
+
+    fn start_upkeep(&mut self, action: UpkeepAction, by: &str) {
+        let work = match action {
+            UpkeepAction::Import => Work::Import { account: config::account(&self.settings.home), keep_away: true },
+            UpkeepAction::Price(tabs) => Work::Price { tabs, only_new: true },
+        };
+        self.start_job(work, by);
     }
 
     pub fn close(&mut self) {
         if let Some(kind) = &self.running_kind {
-            Upkeep::save_cut_off(&self.cut_off_path, kind, std::slice::from_ref(&self.tab), now_secs());
+            if kind != "plan" {
+                Upkeep::save_cut_off(&self.cut_off_path, &stash_jobs::last_board(&self.board_path), store::now());
+            }
             self.cancel_flag.store(true, Ordering::Release);
         }
         if let Some(hand) = self.collector.take() {
@@ -1055,20 +1079,8 @@ impl StashState {
     }
 }
 
-pub fn check_upkeep_due(st: &mut StashState) {
-    let opts = stash_jobs::options(&options_path(&st.data_dir));
-    let acc = exilekit::config::read(&st.settings.home.join("config.json")).ok().and_then(|m| m.get("account")?.as_str().map(str::to_owned)).unwrap_or_default();
-    let new_public = BTreeMap::new();
-    let now = now_secs();
-    let last_import = stash_jobs::last_import(&st.base_scan);
-    let last_search = stash_jobs::last_search(&st.data_dir);
-    if let Some(act) = st.upkeep.due(now, st.running_kind.is_some(), opts.auto_import, &acc, last_import, last_search, &new_public) {
-        st.handle_upkeep_action(act);
-    }
-}
-
-pub fn upkeep_by() -> &'static str {
-    upkeep::BY
+fn new_public(data: &Path) -> BTreeMap<String, usize> {
+    stash_run::new_items(&stash_run::open_file(data), &stash_run::details_file(data), true)
 }
 
 #[test]

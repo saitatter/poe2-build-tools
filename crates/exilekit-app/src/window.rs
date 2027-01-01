@@ -7,14 +7,14 @@ use crate::{
     card::Rect,
     expedition::{EXPEDITION_BUTTONS, ExpeditionState},
     look::{
-        BACK, EDGE, FIELD, GOLD, GOOD, INK, MUTED, NAV_ACTIVE, NAV_ACTIVE_TEXT, NAV_HOVER, NAV_TEXT, PANEL, SIDE, TEXT, glyph, hex, hex_alpha, options_path,
-        pob_install_dir, render_button_visual, render_icon_button, tooltip_view,
+        BACK, EDGE, FIELD, GOLD, GOOD, INK, MUTED, NAV_ACTIVE, NAV_ACTIVE_TEXT, NAV_HOVER, NAV_TEXT, PANEL, SIDE, TEXT, glyph, hex, hex_alpha, pob_install_dir,
+        render_button_visual, render_icon_button, tooltip_view,
     },
     overlay,
     pages::{ActiveDialog, SALES_BUTTONS, SETTINGS_BUTTONS, SalesState, SettingsForm, TODO_BUTTONS, ToDoState, WealthState, render_dialog_backdrop, text_box},
     plate::PlateAssets,
     price_panel::{self, PricePanelView},
-    stash_state::{STASH_BUTTONS, StashState, now_secs},
+    stash_state::{STASH_BUTTONS, StashState},
     waystones::{self, WAYSTONE_BUTTONS, WaystonesState},
     webview::WebEvent,
 };
@@ -142,7 +142,7 @@ impl AppWindow {
     pub fn new(settings: Settings, initial_page: String, ipc_rx: Option<Receiver<String>>, cx: &mut Context<Self>) -> Self {
         let home = settings.home.clone();
         let data_dir = home.join("data");
-        let opts = stash_jobs::options(&options_path(&data_dir));
+        let opts = stash_jobs::options(&data_dir);
         let narrow = opts.extra.get("narrow").and_then(|v| v.as_bool()).unwrap_or(false);
         let plate_assets = on_demand(&home, |path| PlateAssets::load_with_home(&pob_install_dir(path), path));
         let stash = StashState::open_with_overlay(settings);
@@ -207,7 +207,7 @@ impl AppWindow {
             let (vtx, vrx) = mpsc::channel::<Option<(String, String)>>();
             let version_file = data_dir.join("version");
             let _ = std::thread::Builder::new().name("version-check".into()).spawn(move || {
-                let res = exilekit::version::newer(&version_file, exilekit::version::current(), exilekit::version::ask_github, now_secs());
+                let res = exilekit::version::newer(&version_file, exilekit::version::current(), exilekit::version::ask_github, exilekit::store::now());
                 let _ = vtx.send(res.map(|n| (n.version, n.page)));
             });
             cx.spawn(async move |this, cx| {
@@ -260,6 +260,7 @@ impl AppWindow {
             viewport_h: 960.0,
             stash_view: Default::default(),
         };
+        app.stash.begin_upkeep();
         app.go(if PAGES.iter().any(|(id, ..)| *id == initial_page) { &initial_page } else { "stash" });
         app
     }
@@ -385,7 +386,7 @@ impl AppWindow {
         let data_dir = self.home.join("data");
         let mut m = Map::new();
         m.insert("narrow".into(), json!(narrow));
-        let _ = stash_jobs::remember(&options_path(&data_dir), &m);
+        let _ = stash_jobs::remember(&data_dir, &m);
     }
 
     fn apply_numeric_field(&mut self) {

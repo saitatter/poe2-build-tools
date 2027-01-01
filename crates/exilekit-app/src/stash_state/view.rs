@@ -4,7 +4,7 @@ use super::LIST_COLUMNS;
 use crate::{
     look::{
         BACK, DONE, EDGE, FIELD, FIELD_HOVER, GOLD, INK, MUTED, PANEL, TAB_ACTIVE_BG, TAB_ACTIVE_TEXT, TAB_BG, TAB_HOVER, TAB_TEXT, TEXT, badge_inline, glyph, hex,
-        hex_alpha, options_path, pob_install_dir, price_inline, render_button_visual, render_icon_button, section_head, tooltip_view,
+        hex_alpha, pob_install_dir, price_inline, render_button_visual, render_icon_button, section_head, tooltip_view,
     },
     pages::ActiveDialog,
     plate::{rarity_color, render_item_plate},
@@ -77,7 +77,7 @@ impl AppWindow {
                     .id("btn-import")
                     .tooltip(|_, cx| tooltip_view("Import public tabs", "Reads the items and prices of your public tabs from the trade site. Nothing to copy; takes minutes, because the site allows few requests.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let acc = exilekit::config::read(&this.home.join("config.json")).ok().and_then(|m| m.get("account")?.as_str().map(str::to_owned)).unwrap_or_default();
+                        let acc = exilekit::config::account(&this.home);
                         if acc.is_empty() {
                             this.dialog = Some(ActiveDialog::Input {
                                 title: "Import public tabs".into(),
@@ -115,11 +115,7 @@ impl AppWindow {
                     .id("btn-price-all")
                     .tooltip(|_, cx| tooltip_view("Price all tabs", "Prices what has no price yet in every tab, the most promising items first. You can look through the tabs meanwhile.", "", cx))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let prev = this.stash.tab.clone();
-                        this.stash.tab = ALL.to_owned();
-                        this.stash.read_items();
-                        this.stash.start_price_tab();
-                        this.stash.tab = prev;
+                        this.stash.start_price_all();
                         cx.notify();
                     })),
             )
@@ -1055,7 +1051,7 @@ impl AppWindow {
                     cx.notify();
                 })));
         } else {
-            let opts = stash_jobs::options(&options_path(&self.stash.data_dir));
+            let opts = stash_jobs::options(&self.stash.data_dir);
             col = col
                 .child(section_head("This tab"))
                 .child(item_btn("cm-price", "Price this tab").on_click(cx.listener(|this, _, _, cx| {
@@ -1074,7 +1070,7 @@ impl AppWindow {
                         this.context_menu = None;
                         let mut m = Map::new();
                         m.insert("craft".into(), json!(!opts.craft));
-                        let _ = stash_jobs::remember(&options_path(&this.stash.data_dir), &m);
+                        let _ = stash_jobs::remember(&this.stash.data_dir, &m);
                         cx.notify();
                     },
                 )))
@@ -1083,7 +1079,7 @@ impl AppWindow {
                         this.context_menu = None;
                         let mut m = Map::new();
                         m.insert("reuse_history".into(), json!(!opts.reuse_history));
-                        let _ = stash_jobs::remember(&options_path(&this.stash.data_dir), &m);
+                        let _ = stash_jobs::remember(&this.stash.data_dir, &m);
                         cx.notify();
                     },
                 )));

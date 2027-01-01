@@ -2,7 +2,7 @@
 //! The settings, from config.json in the home folder. People edit that file.
 use serde_json::{Map, Value};
 use std::{
-    error, fmt, fs, io,
+    env, error, fmt, fs, io,
     path::{Path, PathBuf},
     process, thread,
     time::Duration,
@@ -43,6 +43,22 @@ pub struct Settings {
     pub trade_login: bool,
     /// 0.5: 2% effective hit pool is worth 1% damage.
     pub ehp_weight: f64,
+}
+
+/// The account whose public tabs are imported, as Name#1234; empty when none is set.
+pub fn account(home: &Path) -> String {
+    read(&home.join("config.json")).ok().and_then(|config| config.get("account")?.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// The folder of Path of Building: the one in POB_DIR, the chosen one, or where its installer puts it.
+pub fn pob_install(chosen: &str) -> PathBuf {
+    if let Some(folder) = [env::var("POB_DIR").unwrap_or_default(), chosen.to_owned()].into_iter().find(|folder| !folder.is_empty()) {
+        return folder.into();
+    }
+    let places = [("APPDATA", ""), ("LOCALAPPDATA", "Programs"), ("ProgramFiles", "")];
+    let mut found = places.iter().filter_map(|(root, below)| Some(PathBuf::from(env::var_os(root)?).join(below).join(crate::games::current::POB_INSTALL)));
+    let usual = found.next().unwrap_or_default();
+    if usual.is_dir() { usual } else { found.find(|folder| folder.is_dir()).unwrap_or(usual) }
 }
 
 impl Settings {

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::look::{AppClock, EDGE, LocalRates, MUTED, PANEL, TEXT, hex, pob_install_dir, render_button_visual, section_head};
+use crate::look::{EDGE, LocalRates, MUTED, PANEL, TEXT, hex, pob_install_dir, render_button_visual, section_head};
 use crate::overlay;
 use crate::stash_state::StashState;
 use crate::window::AppWindow;
-use exilekit::stash_jobs;
 use exilekit::stash_tab::{self, money};
 use exilekit::store;
 use exilekit::trade::sales::Ledger;
+use exilekit::{stash_jobs, trade::World};
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 use serde_json::json;
 use std::path::Path;
@@ -102,7 +102,7 @@ impl ToDoState {
     pub fn confirm_sold(&mut self, stash: &mut StashState, idx: usize, got_ex: Option<f64>) -> bool {
         let Some(row) = self.lines.get(idx).cloned() else { return false };
         let pob_dir = pob_install_dir(&stash.settings.home);
-        let Ok(mut ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(AppClock)) else {
+        let Ok(mut ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(World)) else {
             return false;
         };
         let mut local_rates = LocalRates(stash.rates.clone());
@@ -125,7 +125,7 @@ impl ToDoState {
     pub fn mark_done_listed(&mut self, stash: &mut StashState, idx: usize) -> bool {
         let Some(row) = self.lines.get(idx).cloned() else { return false };
         let pob_dir = pob_install_dir(&stash.settings.home);
-        let Ok(mut ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(AppClock)) else {
+        let Ok(mut ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(World)) else {
             return false;
         };
         let mut local_rates = LocalRates(stash.rates.clone());

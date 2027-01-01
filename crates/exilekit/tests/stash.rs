@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Offline tests of stash tabs, triage, one-item pricing, sold history, public tab saving and removed tabs
-//!, the test suite and the test suite).
+//! Offline tests of stash tabs, triage, one-item pricing, sold history, public tab saving and removed tabs.
 mod common;
 
 use common::{Fake, Hands, good, market, refusing};
@@ -332,6 +331,7 @@ fn stash_tab_details_money_groups_and_partial_add() {
         sales::Row { state: "sold".into(), ended: Some(250.0), got: Some(3.0), ..sales::Row::default() },
         sales::Row { state: "listed".into(), ended: Some(0.0), got: Some(9.0), ..sales::Row::default() },
     ];
+    stash_jobs::snapshot(&wealth_file, stash_jobs::ALL, 6.0, 400.0).unwrap(); // it would count every tab twice
     let (listed, sold_pts) = stash_jobs::wealth(&wealth_file, &rows).unwrap();
     assert_eq!(listed.iter().map(|(_, v)| *v).collect::<Vec<_>>(), vec![10.0, 15.0, 6.0]);
     assert_eq!(sold_pts, vec![(250.0, 3.0)]);

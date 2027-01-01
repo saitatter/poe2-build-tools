@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::look::{BACK, EDGE, FIELD, GOLD, MUTED, PANEL, TEXT, hex};
-use crate::stash_state::now_secs;
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
 
 mod sales;
@@ -61,8 +60,4 @@ pub fn text_box(value: &str, active: bool, placeholder: &str) -> AnyElement {
         .text_color(hex(color))
         .child(if active { format!("{shown}|") } else { shown.to_owned() })
         .into_any_element()
-}
-
-pub fn _touch_now() -> f64 {
-    now_secs()
 }

@@ -14,7 +14,7 @@ fn one_search_and_one_page_for_a_single_listing() {
     let home = tempfile::tempdir().unwrap();
     let site = Fake::new(|url, _| good(if url.contains("/search/") { json!({"total": 1, "result": ["a"], "id": "q"}) } else { json!({"result": [{"id": "a"}]}) }));
     let mut one = market(home.path(), site.clone(), Hands::new());
-    assert_eq!(listings(&mut one, "Me#1", &mut HashMap::new(), &mut |_| {}, &mut |_| {}).unwrap(), (vec![json!({"id": "a"})], 1));
+    assert_eq!(listings(&mut one, "Me#1", &mut HashMap::new(), &mut |_| {}, &mut |_, _| {}).unwrap(), (vec![json!({"id": "a"})], 1));
     assert_eq!(site.count(), 2);
     // items without a price are asked for too
     assert_eq!(site.query()["filters"]["trade_filters"]["filters"]["sale_type"], json!({"option": "any"}));
@@ -42,7 +42,7 @@ fn numbers(entries: &[Value]) -> Vec<u32> {
 fn more_listings_than_one_search_names_are_all_read() {
     let home = tempfile::tempdir().unwrap();
     let mut one = market(home.path(), big(), Hands::new());
-    let (found, total) = listings(&mut one, "Me#1", &mut HashMap::new(), &mut |_| {}, &mut |_| {}).unwrap();
+    let (found, total) = listings(&mut one, "Me#1", &mut HashMap::new(), &mut |_| {}, &mut |_, _| {}).unwrap();
     let mut ids = numbers(&found);
     ids.sort();
     assert_eq!((total, ids), (120, (0..120).collect()));
@@ -54,7 +54,7 @@ fn listings_not_read_before_come_first() {
     let mut one = market(home.path(), big(), Hands::new());
     let mut seen: HashMap<String, (f64, Value)> = (0..100).map(|n| (n.to_string(), (1000.0 + f64::from(n), Value::Null))).collect();
     let mut answers = vec![];
-    listings(&mut one, "Me#1", &mut seen, &mut |_| {}, &mut |page| answers.push(numbers(page))).unwrap();
+    listings(&mut one, "Me#1", &mut seen, &mut |_| {}, &mut |_, page| answers.push(numbers(page))).unwrap();
     let mut first = [&answers[0][..], &answers[1]].concat();
     first.sort();
     assert_eq!((first, answers[2][0], answers.len(), seen.len()), ((100..120).collect(), 0, 12, 120)); // then the oldest
@@ -82,7 +82,7 @@ fn a_refusal_is_waited_out() {
                 waits.push(wait)
             }
         },
-        &mut |_| {},
+        &mut |_, _| {},
     )
     .unwrap();
     assert!(found.is_empty() && waits == [700.0] && exilekit::trade::Clock::now(&*clock) > start + 700.0); // and one that is gone by now is left out

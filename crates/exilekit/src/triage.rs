@@ -18,7 +18,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::LazyLock,
 };
 
@@ -52,17 +52,6 @@ pub struct Verdict {
     pub why: String,
     pub worth: Option<f64>,
     pub price: Option<Price>,
-}
-
-pub fn details_of(path: &Path, open: &Path, tabs_dir: &Path, default_details: &Path) -> PathBuf {
-    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let open_abs = std::path::absolute(open).unwrap_or_else(|_| open.to_path_buf());
-    if abs == open_abs {
-        return default_details.to_path_buf();
-    }
-    let stem = abs.with_extension("");
-    let tabs_abs = std::path::absolute(tabs_dir).unwrap_or_else(|_| tabs_dir.to_path_buf());
-    if abs.parent() == Some(tabs_abs.as_path()) { stem } else { PathBuf::from(format!("{}.prices", stem.display())) }
 }
 
 pub fn amount(divine: f64, value: f64) -> String {
@@ -324,7 +313,6 @@ pub fn judge(market: &mut Market, item: &Item, upgrade: Option<&Upgrade>, min_se
     Ok(Verdict { verdict: "KEEP".into(), why: notes.join("; "), worth: None, price })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn detail(
     market: Option<&mut Market>,
     book: Option<&Book>,
@@ -519,6 +507,9 @@ pub fn triage(texts: &[String], market: &mut Market, mut opts: TriageOptions) ->
 
     let mut before: Option<PathBuf> = None;
     for (count, &n) in order.iter().enumerate() {
+        if market.site.stopped() {
+            break;
+        }
         if let Some(cb) = opts.progress.as_deref_mut() {
             let mut only = HashSet::new();
             only.insert(files[n].clone());
@@ -533,23 +524,25 @@ pub fn triage(texts: &[String], market: &mut Market, mut opts: TriageOptions) ->
         }
         let price_it = opts.prices && (!needy.contains(&n) || (problem.is_none() && asked_set.contains(&n)));
         let base_state = if opts.prices && needy.contains(&n) && !price_it { "waiting" } else { "done" };
-        let (mut verdict, mut why, value, price, state) = loop {
+        let judged = loop {
             match judge(market, &items[n], None, opts.min_sell, price_it, known.get(&n).cloned()) {
-                Ok(v) => break (v.verdict, v.why, v.worth, v.price, base_state.to_owned()),
+                Ok(v) => break Some((v.verdict, v.why, v.worth, v.price, base_state.to_owned())),
+                Err(Error::Stopped) => break None,
                 Err(Error::Limited { wait, .. }) if opts.progress.is_some() => {
                     if let Some(cb) = opts.progress.as_deref_mut() {
                         cb(json!({"phase": "limit", "wait": wait}));
                     }
-                    market.site.clock.sleep(wait + 1.0);
+                    market.site.sleep(wait + 1.0);
                 }
                 Err(err) => {
                     if opts.progress.is_none() || matches!(err, Error::Limited { .. }) {
                         problem = Some(err.to_string());
                     }
-                    break ("CHECK".into(), format!("no price: {err}"), None, None, "failed".into());
+                    break Some(("CHECK".into(), format!("no price: {err}"), None, None, "failed".into()));
                 }
             }
         };
+        let Some((mut verdict, mut why, value, price, state)) = judged else { break }; // it stays without a price
         let now = market.site.clock.now();
         let divine = market.divine().ok().flatten();
         if opts.prices
@@ -591,6 +584,10 @@ pub fn triage(texts: &[String], market: &mut Market, mut opts: TriageOptions) ->
             let d = detail(Some(market), Some(&book), &items[n], price.as_ref(), worth, Some(&verdict), &why, None, 1.0, grades[n].as_ref(), &item_uses, now);
             details_map.insert(n, d);
         }
+    }
+    if market.site.stopped() {
+        write_files(market, &rows, &details_map, &problem, None, None);
+        return Err(Error::Stopped);
     }
     if let Some(cb) = opts.progress.as_deref_mut() {
         cb(json!({"phase": "done", "done": order.len(), "total": order.len()}));

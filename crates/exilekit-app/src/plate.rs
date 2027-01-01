@@ -23,10 +23,8 @@ pub const BLUE: u32 = 0x928df5;
 pub const RANGE: u32 = 0x6f6bb5;
 pub const CRAFTED: u32 = 0xcbdfee;
 pub const FRACTURED: u32 = 0xa19673;
-pub const DESECRATED: u32 = 0x928df5;
 pub const CORRUPTED: u32 = 0xc83c40;
 pub const FLAVOUR: u32 = 0xb8652e;
-pub const NOTE_COLOR: u32 = 0xaa9e82;
 pub const DIM: u32 = 0x858585;
 pub const CARD_BG: u32 = 0x0b0a09;
 
@@ -130,7 +128,7 @@ fn split_ranges(piece: &str, color: u32, linked: bool, out: &mut Vec<Span>) {
     }
     let mut last = 0;
     for m in RANGE_RE.find_iter(piece) {
-        // Match plate.py: (?<=\d)\(-?[\d.]+--?[\d.]+\)
+        // What Python would write as (?<=\d)\(-?[\d.]+--?[\d.]+\)
         let preceded_by_digit = m.start() > 0 && piece[..m.start()].chars().next_back().is_some_and(|c| c.is_ascii_digit());
         if !preceded_by_digit {
             continue;
@@ -371,18 +369,6 @@ impl PlateAssets {
         Some([self.images.get(&names[0])?.clone(), self.images.get(&names[1])?.clone(), self.images.get(&names[2])?.clone()])
     }
 
-    pub fn separator_for(&self, rarity: &str) -> Option<Arc<RenderImage>> {
-        let r_key = match rarity {
-            "Rare" | "rare" => "rare",
-            "Magic" | "magic" => "magic",
-            "Unique" | "unique" => "unique",
-            "Foil" | "foil" => "foil",
-            "Gem" | "gem" => "gem",
-            _ => "white",
-        };
-        self.images.get(&format!("itemsseparator{r_key}")).or_else(|| self.images.get("itemsseparatorwhite")).cloned()
-    }
-
     fn font_bytes(&self) -> &[u8] {
         self.game_font.as_deref().or(self.ui_font.as_deref()).map(Vec::as_slice).unwrap_or(&[])
     }
@@ -619,14 +605,9 @@ impl PlateLayout {
         }
     }
 
-    /// `[(plain_text, top_y, height)]` of each laid-out line, matching `plate.py::Plate.lines()`.
+    /// `[(plain_text, top_y, height)]` of each laid-out line.
     pub fn lines(&self) -> Vec<(String, f32, f32)> {
         self.placed.iter().map(|p| (p.plain_text.clone(), p.y, p.height)).collect()
-    }
-
-    /// Line index hit by local Y coordinate, if any.
-    pub fn hit_line(&self, y: f32) -> Option<usize> {
-        self.placed.iter().position(|p| y >= p.y && y < p.y + p.height)
     }
 
     /// Render the complete `Plate` into an RGBA image()` 1:1.
@@ -676,7 +657,7 @@ impl PlateLayout {
         let row_h = 20.0 * s;
 
         for (idx, pl) in self.placed.iter().enumerate() {
-            // Marked line highlight behind the words ONLY (plate.py lines 158-160)
+            // Marked line highlight behind the words ONLY
             if marked.contains(&idx) {
                 let f_bytes = if pl.flavour { italic_bytes } else { game_bytes };
                 for (n, line) in pl.broken.iter().enumerate() {
@@ -736,7 +717,6 @@ impl PlateLayout {
         canvas.into_rgba()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn write_spans(&self, canvas: &mut Canvas2D, font_bytes: &[u8], size: f32, line: &[Span], y: f32, high: f32, right: Option<f32>) {
         let joined = whole(&plain(line));
         let (long, asc, desc) = measure_text_font(&joined, size, font_bytes);
@@ -852,45 +832,6 @@ pub struct PlateRow {
     pub kind: String,
     pub text: String,
     pub tier: Option<String>,
-}
-
-/// Convert `exilekit::affixes::Rows` into `PlateRow`s (kept for compatibility).
-pub fn rows_from_affixes(rows: &exilekit::affixes::Rows) -> Vec<PlateRow> {
-    let mut out = vec![];
-    for (style, shown) in rows {
-        let kind = match style {
-            Style::Implicit => "implicit",
-            Style::Enchant => "enchant",
-            Style::Rune => "rune",
-            Style::Crafted => "crafted",
-            Style::Fractured => "fractured",
-            Style::Desecrated => "desecrated",
-            Style::Bad => "corrupted",
-            Style::Flavour => "flavour",
-            Style::Property | Style::Skill | Style::Plain | Style::Line => "prop",
-            Style::Mod | Style::Affix => "mod",
-        };
-        match shown {
-            Shown::Text(t) => out.push(PlateRow { kind: kind.into(), text: t.clone(), tier: None }),
-            Shown::Values(name, vals) => {
-                let joined = vals.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>().join(", ");
-                let text = if joined.is_empty() { name.clone() } else { format!("{name}: {joined}") };
-                out.push(PlateRow { kind: kind.into(), text, tier: None });
-            }
-            Shown::Affix(part) => {
-                let side = match part.side {
-                    Side::Prefix => "Prefix",
-                    Side::Suffix => "Suffix",
-                };
-                let tier = match part.of {
-                    Some(of) => Some(format!("{side} T{}/{of}", part.tier)),
-                    None => Some(format!("{side} T{}", part.tier)),
-                };
-                out.push(PlateRow { kind: kind.into(), text: part.name.clone(), tier });
-            }
-        }
-    }
-    out
 }
 
 /// Render a 1:1 the app item plate for any raw item text as a GPUI image element.

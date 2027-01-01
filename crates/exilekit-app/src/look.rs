@@ -1,29 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Visual constants, color palette, icons, image conversion, and GPUI widgets.
-use gpui::{AnyElement, AnyView, App, FontWeight, Hsla, Render, RenderImage, Rgba, Window, div, img, prelude::*, px, rgb, rgba};
+use gpui::{AnyElement, AnyView, App, FontWeight, Render, RenderImage, Rgba, Window, div, img, prelude::*, px, rgb, rgba};
 use image::{Frame, RgbaImage};
 use smallvec::smallvec;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub type Rates = BTreeMap<String, f64>;
-
-/// Real wall-clock implementation of `exilekit::trade::Clock`.
-pub struct AppClock;
-
-impl exilekit::trade::Clock for AppClock {
-    fn now(&self) -> f64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
-    }
-
-    fn sleep(&self, seconds: f64) {
-        if seconds > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(seconds));
-        }
-    }
-}
 
 /// Offline `exilekit::trade::Rates` adapter backed by a cached rates map.
 pub struct LocalRates(pub Rates);
@@ -37,39 +21,11 @@ impl exilekit::trade::sales::Rates for LocalRates {
     }
 }
 
-/// Resolve the Path of Building 2 installation directory from `POB_DIR`, `config.json`, or standard Windows locations
-///.
+/// Where Path of Building is, by the settings as they are now.
 pub fn pob_install_dir(home: &Path) -> PathBuf {
-    if let Ok(env_dir) = std::env::var("POB_DIR")
-        && !env_dir.is_empty()
-    {
-        return PathBuf::from(env_dir);
-    }
-    if let Ok(cfg) = exilekit::config::read(&home.join("config.json")) {
-        for key in ["pob_dir", "pob"] {
-            if let Some(p) = cfg.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
-                return PathBuf::from(p);
-            }
-        }
-    }
-    if let Ok(roaming) = std::env::var("APPDATA") {
-        let p = PathBuf::from(roaming).join(exilekit::games::current::POB_INSTALL);
-        if p.is_dir() {
-            return p;
-        }
-    }
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let p = PathBuf::from(local).join("Programs").join(exilekit::games::current::POB_INSTALL);
-        if p.is_dir() {
-            return p;
-        }
-    }
-    PathBuf::from(r"C:\Program Files").join(exilekit::games::current::POB_INSTALL)
-}
-
-/// Path to the shared window options document (`data/window`).
-pub fn options_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("window")
+    let config = exilekit::config::read(&home.join("config.json")).unwrap_or_default();
+    let chosen = ["pob_dir", "pob"].iter().filter_map(|key| config.get(*key)?.as_str()).find(|folder| !folder.is_empty());
+    exilekit::config::pob_install(chosen.unwrap_or_default())
 }
 
 pub const SIDE: u32 = 0x0e0f12;
@@ -161,32 +117,12 @@ pub fn glyph(name: &str, size: f32, color: u32) -> AnyElement {
         .into_any_element()
 }
 
-pub const VERDICT_COLORS: &[(&str, u32)] = &[
-    ("SELL", 0x8fdc8f),
-    ("CRAFT", 0xd9a441),
-    ("CHECK", 0x7ab8ff),
-    ("HOLD", 0xd4a5ff),
-    ("VENDOR", 0x969aa3),
-    ("SALVAGE", 0x969aa3),
-    ("DISENCHANT", 0x969aa3),
-    ("UNDERPRICED", 0xff9a80),
-    ("OVERPRICED", 0xf0c265),
-];
-
-pub fn verdict_color(verdict: &str) -> u32 {
-    VERDICT_COLORS.iter().find(|(k, _)| *k == verdict).map_or(MUTED, |(_, c)| *c)
-}
-
 pub fn hex(c: u32) -> Rgba {
     rgb(c)
 }
 
 pub fn hex_alpha(c: u32, alpha: u8) -> Rgba {
     rgba((c << 8) | u32::from(alpha))
-}
-
-pub fn hsla(c: u32) -> Hsla {
-    rgb(c).into()
 }
 
 /// Convert an `image::RgbaImage` into a GPUI `Arc<RenderImage>` (note: GPUI expects BGRA pixels in `Frame`).
@@ -196,12 +132,6 @@ pub fn to_render_image(mut rgba_img: RgbaImage) -> Arc<RenderImage> {
         px_val.0 = [b, g, r, a];
     }
     Arc::new(RenderImage::new(smallvec![Frame::new(rgba_img)]))
-}
-
-/// Load a PNG/WebP icon from disk into a GPUI `Arc<RenderImage>`.
-pub fn load_render_image(path: &Path) -> Option<Arc<RenderImage>> {
-    let dyn_img = image::open(path).ok()?;
-    Some(to_render_image(dyn_img.to_rgba8()))
 }
 
 /// Cache of orb & page icons (`ex`, `chaos`, `div`, `page_stash`, `page_expedition`, `page_waystones`).
@@ -322,15 +252,6 @@ impl ProgressBar {
         bar.child(div().relative().px(px(9.0)).text_size(px(12.0)).text_color(hex(text_col)).whitespace_nowrap().overflow_hidden().child(words.to_owned()))
             .into_any_element()
     }
-}
-
-/// Every interactive button in the app carries a label and an explanation (verified by `tests/app.rs`).
-#[derive(Debug, Clone)]
-pub struct ButtonSpec {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub help: &'static str,
-    pub primary: bool,
 }
 
 pub fn render_icon_button(label: &str, icon_glyph: Option<&str>, primary: bool, active: bool, enabled: bool) -> gpui::Div {

@@ -35,6 +35,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### Refactors
+- The app, the assistant and the command line run stash jobs through the same code, with the same progress, time left and stop.
 - Removed code, dependencies and an icon that nothing used, and comments that named files of the former Python version.
 - Kept existing Path of Exile 2 profiles in place and reserved a separate directory for the first game. Trade links now use consistent URL encoding across the desktop app and CLI.
 - Load Expedition, Waystones, Settings and item artwork on demand. Open reports only when visited and keep automatic sales checks available.
@@ -51,6 +52,14 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- The public tabs are imported every two hours again and new items priced, and a job that was cut off goes on at the next start. The app had lost this, though the setting was still there.
+- Stop ends pricing and importing at once, also during a long wait. Before, pricing went on unseen until the end of the tab, and a second job could run beside it.
+- Tab 1 shows the prices that the command line, the assistant and the sales history know. The app kept its own in another place.
+- A price searched again for an item of a tab is kept in the tab, and the minimum price of the Settings counts for single items too.
+- An import that the site answers only in part no longer reports the missing items as gone. What was read is shown at once and kept after a stop.
+- **Price all tabs** prices only what has no price yet, the most promising items of all tabs first, and no longer counts twice in the Wealth chart.
+- Alt+E shows an older or estimated price while it searches, and a late answer no longer appears on another item or reopens a closed panel.
+- The `stash` tool starts pricing and importing itself, as its description says; `exilekit-cli price` does the same from the command line. The app shows the result when it ends.
 - Expedition: placing an explosive where the plan has it keeps the rest of the plan. How far apart explosives were placed is learned again, and the plan changes when a newly seen wall is in its way. Pictures of the map no longer hold up the window, and painted areas stay when the walls are read again.
 - Moving the Expedition detonator with Shift+click now preserves brush history for Ctrl+Z.
 - Late remnant prices no longer reopen a dismissed list. A trade rate limit stops the remaining lookups and clears pending indicators.

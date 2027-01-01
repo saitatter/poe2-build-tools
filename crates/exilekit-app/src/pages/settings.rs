@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::look::{BAD, EDGE, GOLD, GOOD, MUTED, PANEL, hex, options_path, pob_install_dir, render_button_visual, render_icon_button, section_head, tooltip_view};
+use crate::look::{BAD, EDGE, GOLD, GOOD, MUTED, PANEL, hex, pob_install_dir, render_button_visual, render_icon_button, section_head, tooltip_view};
 use crate::overlay;
 use crate::pages::{ActiveDialog, text_box};
 use crate::window::{AppWindow, TextFieldFocus};
@@ -55,7 +55,7 @@ pub struct SettingsForm {
 impl SettingsForm {
     pub fn load(config_path: PathBuf, data_dir: PathBuf) -> Self {
         let raw = config::read(&config_path).unwrap_or_default();
-        let opts = stash_jobs::options(&options_path(&data_dir));
+        let opts = stash_jobs::options(&data_dir);
         let str_of = |k: &str, d: &str| raw.get(k).and_then(Value::as_str).unwrap_or(d).to_owned();
         let skills = raw.get("skills").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default();
         let budgets = raw
@@ -130,8 +130,7 @@ impl SettingsForm {
         existing.insert("ehp_weight".into(), json!(ehp));
         config::write(&self.config_path, &existing).map_err(|e| e.to_string())?;
 
-        let opts_file = options_path(&self.data_dir);
-        let mut opts = stash_jobs::options(&opts_file);
+        let mut opts = stash_jobs::options(&self.data_dir);
         opts.min_sell = min_sell;
         opts.max_cost = max_cost;
         opts.price_key = if self.price_key.trim().is_empty() { "Alt+E".into() } else { self.price_key.trim().to_owned() };
@@ -150,7 +149,7 @@ impl SettingsForm {
             ("auto_import".into(), json!(opts.auto_import)),
             ("check_version".into(), json!(opts.check_version)),
         ]);
-        stash_jobs::remember(&opts_file, &patch).map_err(|e| e.to_string())?;
+        stash_jobs::remember(&self.data_dir, &patch).map_err(|e| e.to_string())?;
 
         self.models_status = Self::describe_models(&self.data_dir, self.league.trim());
         self.said = "Saved.".into();

@@ -117,7 +117,7 @@ impl Reading<'_> {
             match self.market.site.get(url, body, Some(policy)) {
                 Err(Error::Limited { wait, .. }) => {
                     (self.say)(Step::Limit { wait });
-                    self.market.site.clock.sleep(wait + 1.0);
+                    self.market.site.sleep(wait + 1.0);
                 }
                 answer => return answer,
             }
@@ -166,7 +166,13 @@ impl Reading<'_> {
 
 /// (what the site shows of this account, how many it says there are). Waits out the limits. The listings that are not in seen are read
 /// first, then those read longest ago, so that what is new shows soon and a stopped import goes on where it was. got: is told each answer.
-pub fn listings(market: &mut Market, account: &str, seen: &mut Seen, say: &mut dyn FnMut(Step), got: &mut dyn FnMut(&[Value])) -> Result<(Vec<Value>, usize)> {
+pub fn listings(
+    market: &mut Market,
+    account: &str,
+    seen: &mut Seen,
+    say: &mut dyn FnMut(Step),
+    got: &mut dyn FnMut(&mut Market, &[Value]),
+) -> Result<(Vec<Value>, usize)> {
     let mut reading = Reading { market, say, account, ids: vec![], named: HashSet::new(), total: 0, last: String::new() };
     let (total, named) = reading.search(None, ("price", "asc"))?;
     reading.total = total;
@@ -192,7 +198,7 @@ pub fn listings(market: &mut Market, account: &str, seen: &mut Seen, say: &mut d
         for (name, entry) in &there {
             seen.insert((*name).clone(), (reading.market.site.clock.now(), entry["listing"]["price"].clone()));
         }
-        got(&there.iter().map(|(_, entry)| entry.clone()).collect::<Vec<_>>());
+        got(reading.market, &there.iter().map(|(_, entry)| entry.clone()).collect::<Vec<_>>());
         found.extend(there);
     }
     let count = wanted.len().max(total);

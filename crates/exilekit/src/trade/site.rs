@@ -14,8 +14,11 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 pub use crate::games::current::TRADE;
@@ -37,7 +40,7 @@ pub struct World;
 
 impl Clock for World {
     fn now(&self) -> f64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+        store::now()
     }
 
     fn sleep(&self, seconds: f64) {
@@ -156,6 +159,8 @@ pub struct Site {
     pub login: Option<Arc<dyn Wire>>,
     /// Called with the seconds before a request waits for its turn.
     pub on_wait: Option<Box<dyn Fn(f64) + Send>>,
+    /// Set by who wants no more requests: what waits for its turn then ends with Error::Stopped.
+    pub stop: Option<Arc<AtomicBool>>,
     /// What to tell when old rates had to be used.
     pub aged: Option<String>,
     pub clock: Arc<dyn Clock>,
@@ -164,9 +169,29 @@ pub struct Site {
 
 impl Site {
     pub fn new(data: &Path, wire: Arc<dyn Wire>, clock: Arc<dyn Clock>) -> Result<Self> {
-        let mut site = Site { data: data.into(), state: State::default(), limits: Limits::default(), until: None, login: None, on_wait: None, aged: None, clock, wire };
+        let mut site =
+            Site { data: data.into(), state: State::default(), limits: Limits::default(), until: None, login: None, on_wait: None, stop: None, aged: None, clock, wire };
         site.state = site.kept()?;
         Ok(site)
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|stop| stop.load(Ordering::Acquire))
+    }
+
+    /// Waits, but no longer than until somebody wants it to stop.
+    pub fn sleep(&self, seconds: f64) {
+        if self.stop.is_none() {
+            return self.clock.sleep(seconds);
+        }
+        let end = self.clock.now() + seconds;
+        while !self.stopped() {
+            let left = end - self.clock.now();
+            if left <= 0.0 {
+                return;
+            }
+            self.clock.sleep(left.min(0.5));
+        }
     }
 
     fn file(&self) -> PathBuf {
@@ -281,6 +306,9 @@ impl Site {
     /// Waits until a request of this kind is safe, then books it.
     pub fn pace(&mut self, policy: &str) -> Result<()> {
         loop {
+            if self.stopped() {
+                return Err(Error::Stopped);
+            }
             let file = self.file();
             let wait = store::transaction(&file, || {
                 self.reload()?;
@@ -309,7 +337,7 @@ impl Site {
             if let Some(told) = &self.on_wait {
                 told(wait);
             }
-            self.clock.sleep(wait.min(15.0) + 0.1);
+            self.sleep(wait.min(15.0) + 0.1);
         }
     }
 

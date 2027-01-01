@@ -18,7 +18,6 @@ use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
 use std::{
     collections::{HashMap, HashSet},
-    env,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock},
 };
@@ -230,8 +229,7 @@ impl Market {
     }
 
     pub fn open(settings: &Settings) -> Result<Self> {
-        let chosen = [env::var("POB_DIR").unwrap_or_default(), settings.pob_dir.clone()].into_iter().find(|folder| !folder.is_empty());
-        let pob = chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(crate::games::current::POB_INSTALL), PathBuf::from);
+        let pob = crate::config::pob_install(&settings.pob_dir);
         Market::new(&settings.home.join("data"), &settings.league, &pob, Arc::new(Web::new()), Arc::new(World))
     }
 

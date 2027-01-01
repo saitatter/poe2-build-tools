@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::look::{AppClock, BACK, MUTED, PANEL, TEXT, hex, pob_install_dir, render_icon_button, tooltip_view};
+use crate::look::{BACK, MUTED, PANEL, TEXT, hex, pob_install_dir, render_icon_button, tooltip_view};
 use crate::session::Session;
-use crate::stash_state::{StashState, now_secs};
+use crate::stash_state::StashState;
 use crate::webview;
 use crate::webview::WebEvent;
 use crate::window::AppWindow;
-use exilekit::stash_jobs;
 use exilekit::stash_tab::{self, money};
 use exilekit::trade::sales::Ledger;
 use exilekit::{public_tabs, sold};
+use exilekit::{stash_jobs, store, trade::World};
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px};
 use std::path::Path;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ impl SalesState {
     pub fn refresh(&mut self, stash: &StashState) {
         self.sold_rows.clear();
         let pob_dir = pob_install_dir(&stash.settings.home);
-        if let Ok(ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(AppClock)) {
+        if let Ok(ledger) = Ledger::new(&stash.data_dir, &stash.settings.league, &pob_dir, Arc::new(World)) {
             let report = ledger.report();
             let learned = ledger.learned();
             self.report_text = if learned.is_empty() { report } else { format!("{report}\n\n{learned}") };
@@ -78,7 +78,7 @@ impl AppWindow {
                 }
                 WebEvent::History(ans) => {
                     self.sales.session.busy = false;
-                    let now = now_secs();
+                    let now = store::now();
                     if let Some(found) = self.sales.session.take(&ans, now) {
                         let pob_dir = pob_install_dir(&self.home);
                         let known = public_tabs::bases(&pob_dir);
@@ -90,7 +90,7 @@ impl AppWindow {
                             &self.stash.rates,
                             &found,
                             &known,
-                            Arc::new(AppClock),
+                            Arc::new(World),
                         ) {
                             Ok(rec) => {
                                 self.sales.session.words = if rec.new.is_empty() { "no new sales".into() } else { format!("{} new sale(s) recorded", rec.new.len()) };
@@ -106,7 +106,7 @@ impl AppWindow {
                 }
             }
         }
-        if self.sales.session.is_due(now_secs()) {
+        if self.sales.session.is_due(store::now()) {
             self.start_sales_fetch();
             dirty = true;
         }
@@ -123,7 +123,7 @@ impl AppWindow {
     }
 
     fn start_sales_fetch(&mut self) {
-        let now = now_secs();
+        let now = store::now();
         if self.sales.session.busy {
             return;
         }
@@ -140,7 +140,7 @@ impl AppWindow {
 
     pub(crate) fn render_sales(&self, cx: &mut Context<Self>) -> AnyElement {
         let logged_in = self.sales.session.logged_in();
-        let about = self.sales.about_line(now_secs());
+        let about = self.sales.about_line(store::now());
 
         div()
             .size_full()
