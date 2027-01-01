@@ -157,6 +157,10 @@ fn another_picture_fills_in_what_the_first_one_missed() {
     assert!(round(&[222.0, 285.0, 348.0]).is_empty() && round(&[222.0]).is_empty() && round(&[222.0, 285.0, 500.0]).is_empty());
     assert_eq!(round(&[222.0, 348.0]), [285.0], "the middle one of three");
     assert!(round(&[292.0, 476.0]).is_empty(), "rows of two lines are 92 apart");
+    // five choices with the name below the runes, then three with both on one line
+    let mixed = [279.0, 387.0, 495.0, 603.0, 711.0, 769.0, 832.0, 895.0];
+    assert!(round(&mixed).is_empty(), "{:?}", round(&mixed));
+    assert_eq!(round(&[279.0, 387.0, 495.0, 603.0, 711.0, 769.0, 895.0]), [832.0]);
 }
 
 #[test]

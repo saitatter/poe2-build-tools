@@ -290,9 +290,10 @@ pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
 pub fn gaps(tops: &[f64], high: f64) -> Vec<f64> {
     let steps = || tops.windows(2).map(|pair| pair[1] - pair[0]);
     let Some(step) = steps().filter(|step| *step > high * 0.025).reduce(f64::min) else { return vec![] };
-    // Two rows alone do not tell that one between them is missing.
+    // Two rows alone do not tell that one between them is missing. Below a choice with many runes, whose name is on a second line,
+    // the next name is a little nearer than usual: that is no step of the list.
     let usual = high * ROW;
-    let step = if (step / usual - 2.0).abs() < 0.1 { usual } else { step };
+    let step = if (step / usual - 2.0).abs() < 0.1 || (step / usual - 1.0).abs() < 0.12 { usual } else { step };
     let between = |pair: &[f64]| {
         let times = (pair[1] - pair[0]) / step;
         let missing = if (1.5..6.5).contains(&times) && (times - times.round()).abs() < 0.15 { times.round() as usize - 1 } else { 0 };
