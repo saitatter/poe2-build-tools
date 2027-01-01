@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Visual constants, color palette, icons, image conversion, and GPUI widgets.
+use exilekit::stash_icons;
 use gpui::{AnyElement, AnyView, App, FontWeight, Render, RenderImage, Rgba, Window, div, img, prelude::*, px, rgb, rgba};
 use image::{Frame, RgbaImage};
 use smallvec::smallvec;
@@ -152,6 +153,37 @@ fn centred(picture: &RgbaImage) -> RgbaImage {
     square
 }
 
+/// Twice the size of a picture in the menu, so that a screen of any scale gets a smooth one.
+const MENU_PICTURE: u32 = 56;
+
+/// A picture of the game for the menu. They are drawn for larger places and brighter ones: made small in one step they turn grainy, and
+/// their dark parts vanish in the menu, so that what is left looks out of line with the words.
+fn for_menu(picture: &RgbaImage) -> RgbaImage {
+    let mut picture = centred(picture);
+    for pixel in picture.pixels_mut() {
+        let alpha = f32::from(pixel[3]) / 255.0;
+        for part in &mut pixel.0[..3] {
+            *part = ((f32::from(*part) / 255.0).powf(0.7) * alpha * 255.0).round() as u8;
+        }
+    }
+    let mut small = image::imageops::resize(&picture, MENU_PICTURE, MENU_PICTURE, image::imageops::FilterType::Lanczos3);
+    for pixel in small.pixels_mut() {
+        let alpha = f32::from(pixel[3]).max(1.0) / 255.0;
+        for part in &mut pixel.0[..3] {
+            *part = (f32::from(*part) / alpha).min(255.0) as u8;
+        }
+    }
+    small
+}
+
+#[test]
+fn a_menu_picture_keeps_its_colour_and_gets_lighter() {
+    let small = for_menu(&RgbaImage::from_fn(128, 99, |x, _| image::Rgba(if x < 64 { [60, 30, 20, 255] } else { [60, 30, 20, 0] })));
+    assert_eq!(small.dimensions(), (MENU_PICTURE, MENU_PICTURE));
+    let middle = small.get_pixel(28, 28);
+    assert!(middle[0] > 80 && middle[0] > middle[1] && middle[1] > middle[2] && middle[3] == 255, "{middle:?}");
+}
+
 #[test]
 fn a_page_icon_is_centred_by_what_is_painted() {
     let mut picture = RgbaImage::new(40, 40);
@@ -164,7 +196,7 @@ fn a_page_icon_is_centred_by_what_is_painted() {
     assert_eq!(centred(&RgbaImage::new(4, 4)).dimensions(), (4, 4));
 }
 
-/// Cache of orb & page icons (`ex`, `chaos`, `div`, `page_stash`, `page_expedition`, `page_waystones`).
+/// The pictures of the orbs (`ex`, `chaos`, `div`) and of the pages in the menu (`page_stash` and so on).
 #[derive(Default, Clone)]
 pub struct IconBank {
     pub images: HashMap<String, Arc<RenderImage>>,
@@ -174,12 +206,12 @@ pub struct IconBank {
 impl IconBank {
     pub fn load(folder: &Path) -> Self {
         let mut bank = IconBank::default();
-        for name in ["ex", "chaos", "div", "page_stash", "page_expedition", "page_waystones"] {
+        for name in stash_icons::names() {
             let p = folder.join(format!("{name}.png"));
             if let Ok(dyn_img) = image::open(&p) {
                 let mut rgba_img = dyn_img.to_rgba8();
                 if name.starts_with("page_") {
-                    rgba_img = centred(&rgba_img);
+                    rgba_img = for_menu(&rgba_img);
                 }
                 if matches!(name, "ex" | "chaos" | "div") {
                     bank.raw_orbs.insert(name.to_owned(), rgba_img.clone());

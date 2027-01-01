@@ -10,7 +10,16 @@ use std::{
 };
 
 pub const ORBS: [(&str, &str); 3] = [("ex", "exalted"), ("chaos", "chaos"), ("div", "divine")];
-pub const PAGES: [(&str, &str); 2] = [("page_waystones", "waystone-15"), ("page_expedition", "expedition-logbook")];
+pub const PAGES: [(&str, &str); 6] = [
+    ("page_waystones", "waystone-15"),
+    ("page_expedition", "expedition-logbook"),
+    ("page_todo", "wisdom"),
+    ("page_wealth", "mirror"),
+    ("page_sales", "eternal-gold"),
+    ("page_temple", "vaal"),
+];
+/// The trade site has no picture of the stash.
+const STASH: &str = "https://cdn.poe2db.tw/image/Art/2DItems/Hideout/Stash.webp";
 pub const IMAGES: &str = "https://web.poecdn.com";
 const MOST_ITEM: usize = 2_000_000;
 
@@ -41,16 +50,32 @@ pub fn item_picture(address: &str, folder: &Path, get: &dyn Fn(&str) -> Option<V
     Some(path)
 }
 
-pub fn missing(folder: &Path) -> Vec<&'static str> {
-    ORBS.iter().map(|(w, _)| *w).chain(PAGES.iter().map(|(w, _)| *w)).chain(["page_stash"]).filter(|word| !folder.join(format!("{word}.png")).exists()).collect()
+/// The file names, without the ending, of all pictures of orbs and pages.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    ORBS.iter().chain(&PAGES).map(|(word, _)| *word).chain(["page_stash"])
 }
 
+pub fn missing(folder: &Path) -> Vec<&'static str> {
+    names().filter(|word| !folder.join(format!("{word}.png")).exists()).collect()
+}
+
+fn fetch_stash(path: &Path) -> Option<()> {
+    let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().new_agent();
+    let mut data = vec![];
+    agent.get(STASH).header("User-Agent", "stash-window").call().ok()?.into_body().into_reader().take(MOST_ITEM as u64).read_to_end(&mut data).ok()?;
+    image::load_from_memory(&data).ok()?.to_rgba8().save(path).ok()
+}
+
+/// Downloads the pictures that are not there yet.
 pub fn fetch(folder: &Path, market: &mut Market) -> Result<()> {
     let gone = missing(folder);
     if gone.is_empty() {
         return Ok(());
     }
     let _ = fs::create_dir_all(folder);
+    if gone.contains(&"page_stash") {
+        let _ = fetch_stash(&folder.join("page_stash.png")); // the others do not depend on it
+    }
     let wanted: std::collections::HashMap<&str, &str> = ORBS.iter().chain(PAGES.iter()).filter(|(word, _)| gone.contains(word)).map(|(word, id)| (*id, *word)).collect();
     if wanted.is_empty() {
         return Ok(());

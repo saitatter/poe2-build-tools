@@ -48,12 +48,12 @@ const CANVAS_H: f32 = 640.0;
 
 pub const PAGES: &[(&str, &str, Option<&str>, &str)] = &[
     ("stash", "Stash", Some("page_stash"), "View, collect, import, and price your stash tabs (Ctrl+1)."),
-    ("todo", "To do", None, "Items probably sold, worth listing, overpriced, or underpriced (Ctrl+2)."),
+    ("todo", "To do", Some("page_todo"), "Items probably sold, worth listing, overpriced, or underpriced (Ctrl+2)."),
     ("expedition", "Expedition", Some("page_expedition"), "Plan Expedition explosives around walls and show them over the game (Ctrl+3)."),
-    ("wealth", "Wealth", None, "Track your listed stash value and cumulative sales over time (Ctrl+4)."),
-    ("sales", "Sales", None, "Recorded sales, learned pricing rules, and trade site history login (Ctrl+5)."),
+    ("wealth", "Wealth", Some("page_wealth"), "Track your listed stash value and cumulative sales over time (Ctrl+4)."),
+    ("sales", "Sales", Some("page_sales"), "Recorded sales, learned pricing rules, and trade site history login (Ctrl+5)."),
     ("waystones", "Waystones", Some("page_waystones"), "Build stash regexes and trade searches for waystones (Ctrl+6)."),
-    ("temple", "Temple", None, "Plan Atziri's Temple: where to place your cards for more loot and a short walk (Ctrl+7)."),
+    ("temple", "Temple", Some("page_temple"), "Plan Atziri's Temple: where to place your cards for more loot and a short walk (Ctrl+7)."),
     ("settings", "Settings", None, "Edit config.json, pricing options, price-check key, and MCP setup (Ctrl+8)."),
 ];
 
@@ -169,6 +169,7 @@ impl AppWindow {
             state.viewport = (f64::from(CANVAS_W), f64::from(CANVAS_H));
             state
         });
+        stash.fetch_icons();
         let settings_form = settings_page(&home);
         let focus_handle = cx.focus_handle();
         let (web_tx, web_rx) = mpsc::channel();
@@ -623,14 +624,14 @@ impl AppWindow {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
             let fg = if active { NAV_ACTIVE_TEXT } else { NAV_TEXT };
-            let icon_el: AnyElement = if let Some(pic) = ic.clone() { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 17.0, fg) };
+            let icon_el: AnyElement = if let Some(pic) = ic.clone() { img(pic).w(px(28.0)).h(px(28.0)).into_any_element() } else { glyph(id, 17.0, fg) };
             let shortcut = format!("Ctrl+{}", n + 1);
             div()
                 .id(gpui::SharedString::from(format!("nav-{id}")))
                 .w_full()
-                .pl(px(11.0))
+                .pl(px(8.0))
                 .pr(px(14.0))
-                .py(px(10.0))
+                .py(px(7.0))
                 .bg(hex(if active { NAV_ACTIVE } else { SIDE }))
                 .hover(move |s| s.bg(hex(if active { NAV_ACTIVE } else { NAV_HOVER })))
                 .border_l(px(3.0))
@@ -639,9 +640,9 @@ impl AppWindow {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(11.0))
+                .gap(px(8.0))
                 // fonts leave more room above their letters than below: both are moved to the middle of the line
-                .child(div().relative().top(px(if ic.is_some() { 0.0 } else { 1.0 })).w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
+                .child(div().relative().top(px(if ic.is_some() { 0.0 } else { 1.0 })).w(px(28.0)).h(px(28.0)).flex().items_center().justify_center().child(icon_el))
                 .when(!self.narrow, |el| {
                     let words = div().relative().top(px(-1.0)).text_size(px(14.0)).line_height(px(14.0)).text_color(hex(fg)).child(title);
                     el.child(div().h(px(22.0)).flex().items_center().child(words))

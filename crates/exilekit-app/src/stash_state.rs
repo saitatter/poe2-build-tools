@@ -120,6 +120,8 @@ pub enum StashEvent {
         plan: String,
     },
     TabsChanged,
+    /// The pictures of orbs and pages were fetched.
+    Icons,
     /// What items do on the character of this build.
     Fits {
         build: String,
@@ -330,6 +332,18 @@ impl StashState {
         tags.orbs = st.icons.raw_orbs.clone();
         st.choices = tags;
         st
+    }
+
+    /// Fetches the pictures of orbs and pages that are not there yet, beside the window.
+    pub(crate) fn fetch_icons(&self) {
+        if stash_icons::missing(&self.icons_dir).is_empty() {
+            return;
+        }
+        let (settings, folder, open, tx) = (self.settings.clone(), self.icons_dir.clone(), self.open_market, self.ev_tx.clone());
+        std::thread::spawn(move || {
+            let _ = open(&settings).and_then(|mut market| stash_icons::fetch(&folder, &mut market));
+            let _ = tx.send(StashEvent::Icons);
+        });
     }
 
     pub fn open_trade_page(&mut self, text: &str, chosen: Option<&[(String, Option<f64>)]>) {
@@ -939,6 +953,10 @@ impl StashState {
                 StashEvent::TabsChanged => {
                     self.reload_tabs();
                     self.read_items();
+                }
+                StashEvent::Icons => {
+                    self.icons = IconBank::load(&self.icons_dir);
+                    self.choices.orbs = self.icons.raw_orbs.clone();
                 }
                 StashEvent::Fits { build, found } => self.take_fits(&build, found),
                 StashEvent::FitsFailed { build, why } => self.fits_failed(&build, why),

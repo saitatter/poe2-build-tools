@@ -6,11 +6,14 @@
 - **For you** in the Stash works: items of the open tab are measured on your build in Path of Building, and those better than what you wear show with the damage and effective hit pool they bring.
 - The price panel also says what the item does on your character, a few seconds after it opens.
 - The Settings list the damage skills of your build to choose from, instead of a field to type them in.
+- To do, Wealth, Sales and Temple have the game's own pictures in the menu too, and all of them are larger, smoother and lighter.
 - **Show over the game** draws the temple plan on the Temple Console in the game: a number on every card and its cell, a letter on every medallion, and on request the layout to grow into. It follows what you place.
 - The Temple page and the `temple` tool read the medallions and say which to use now, where, and which to save.
 
 ### Fixes
 - The list of a remnant no longer stays on "Reading..." while the gems of an earlier list wait for their turn at the trade site.
+- New installations get the pictures of the orbs next to prices and of the pages in the menu; they were no longer downloaded.
+- The words in the menu no longer look lower than their picture, whose dark parts could hardly be seen.
 - **Plan crafting** finds the build named in the Settings; it looked in the wrong folder.
 - The level an item needs is read as the game writes it now.
 - Choices of a remnant with many runes, whose name is on a second line, no longer get a false "not read" between them.
