@@ -181,6 +181,7 @@ pub struct StashState {
     pub ocr_seq: u64,
     pub ocr_latest: Arc<AtomicU64>,
     pub ocr_tx: Option<Sender<remnants::Shot>>,
+    choices_asked: remnants::Asked,
     /// Since when the list is shown and how often it was read again.
     reads_again: Option<(f64, usize)>,
     /// Why no list was read, until it is clear whether an item was meant.
@@ -283,6 +284,7 @@ impl StashState {
             ocr_seq: 0,
             ocr_latest: Arc::new(AtomicU64::new(0)),
             ocr_tx: None,
+            choices_asked: remnants::Asked::default(),
             reads_again: None,
             no_list: None,
             note_until: None,

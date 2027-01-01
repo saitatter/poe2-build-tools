@@ -11,7 +11,11 @@ use exilekit::{
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
-    sync::{Arc, atomic::AtomicU64, mpsc::Sender},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64},
+        mpsc::Sender,
+    },
 };
 
 /// Seconds after the first reading at which the list is read again, for rows that the first picture did not show clearly.
@@ -40,6 +44,27 @@ struct Heard {
     lines: Result<Vec<Line>, String>,
     high: f64,
     last: bool,
+    /// Set when what is asked for this reading is not wanted any more.
+    stop: Arc<AtomicBool>,
+}
+
+/// Ends the search for the prices of the last reading. The price of a gem can wait minutes for its turn at the trade site, and the
+/// list that is open now must not wait for one that was closed.
+#[derive(Clone, Default)]
+pub struct Asked(Arc<Mutex<Arc<AtomicBool>>>);
+
+impl Asked {
+    fn end(&self) {
+        self.0.lock().unwrap().store(true, Ordering::Release);
+    }
+
+    /// Hands over a reading, which ends the search for the one before.
+    fn next(&self, to: &Sender<Heard>, mut heard: Heard) {
+        heard.stop = Arc::default();
+        let before = std::mem::replace(&mut *self.0.lock().unwrap(), heard.stop.clone());
+        let _ = to.send(heard);
+        before.store(true, Ordering::Release);
+    }
 }
 
 type Found = (Option<f64>, Option<String>);
@@ -48,6 +73,7 @@ impl StashState {
     pub(super) fn cancel_choices(&mut self) {
         self.ocr_seq += 1;
         self.ocr_latest.store(self.ocr_seq, Ordering::Release);
+        self.choices_asked.end();
         self.follows_list = false;
         self.reads_again = None;
         self.note_until = None;
@@ -61,7 +87,7 @@ impl StashState {
         }
         let (tx, rx) = mpsc::channel::<Shot>();
         let (heard_tx, heard_rx) = mpsc::channel::<Heard>();
-        let (latest, newest) = (self.ocr_latest.clone(), self.ocr_latest.clone());
+        let (latest, newest, asked) = (self.ocr_latest.clone(), self.ocr_latest.clone(), self.choices_asked.clone());
         let _ = std::thread::Builder::new().name("remnant-ocr".into()).spawn(move || {
             let mut reader = remnants::Reader::start();
             while let Ok(shot) = rx.recv() {
@@ -73,7 +99,7 @@ impl StashState {
                     lines.iter_mut().for_each(|line| (line.top, line.right) = (line.top - f64::from(shot.drift), line.right + f64::from(shot.left)));
                     lines
                 });
-                let _ = heard_tx.send(Heard { seq: shot.seq, lines, high: f64::from(shot.high), last: shot.last });
+                asked.next(&heard_tx, Heard { seq: shot.seq, lines, high: f64::from(shot.high), last: shot.last, stop: Arc::default() });
             }
         });
         let prices = Prices { settings: self.settings.clone(), icons: self.icons_dir.join("remnants"), latest: newest, tx: self.ev_tx.clone(), open: self.open_market };
@@ -166,7 +192,7 @@ impl Prices {
                 }
                 later.is_none() && self.latest.load(Ordering::Acquire) == seq
             };
-            if let Err(err) = self.price(seq, &lines, now.high, now.last, &mut done, &active) {
+            if let Err(err) = self.price(seq, &lines, now.high, now.last, now.stop, &mut done, &active) {
                 self.send(seq, vec![], Rates::new(), Some(err));
             }
             next = later.into_inner();
@@ -177,8 +203,18 @@ impl Prices {
         let _ = self.tx.send(StashEvent::ChoicesRead { seq, rows, rates, err });
     }
 
-    fn price(&self, seq: u64, lines: &[Line], high: f64, last: bool, done: &mut HashMap<String, Found>, active: &dyn Fn() -> bool) -> Result<(), String> {
+    fn price(
+        &self,
+        seq: u64,
+        lines: &[Line],
+        high: f64,
+        last: bool,
+        stop: Arc<AtomicBool>,
+        done: &mut HashMap<String, Found>,
+        active: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         let mut market = (self.open)(&self.settings).map_err(|e| e.to_string())?;
+        market.site.stop = Some(stop);
         let kept = market.ninja_kept().map_err(|e| e.to_string())?;
         let (mut values, new) = kept.unwrap_or_default();
         if !new {
@@ -339,6 +375,57 @@ mod tests {
         state.tick();
         assert!(!state.choices.visible && !state.follows_list);
         assert_ne!(seq, state.ocr_latest.load(Ordering::Acquire));
+    }
+
+    /// Knows every gem and has no price of anything.
+    struct Gems;
+
+    impl trade::Wire for Gems {
+        fn send(&self, url: &str, _: Option<&serde_json::Value>) -> Result<trade::Reply, String> {
+            let gems = ["Spark", "Arc", "Comet"].map(|name| serde_json::json!({"type": name}));
+            let body = if url.contains("/data/items") {
+                serde_json::json!({"result": [{"label": "Gems", "entries": gems}]})
+            } else {
+                serde_json::json!({"core": {"rates": {"exalted": 300.0}}, "items": [], "lines": []})
+            };
+            Ok(trade::Reply { status: 200, headers: vec![], body: body.to_string().into_bytes() })
+        }
+    }
+
+    #[test]
+    fn a_new_list_does_not_wait_for_the_gems_of_the_last_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings::of(dir.path()).unwrap();
+        // the next search has to wait for minutes
+        store::save(dir.path().join("data/rate_state"), &serde_json::json!({"history": {"search": [store::now()]}, "rules": {"search": [[2, 300]]}})).unwrap();
+        let (tx, seen) = mpsc::channel();
+        let (heard, rx) = mpsc::channel();
+        let (latest, asked) = (Arc::new(AtomicU64::new(1)), Asked::default());
+        let open = |s: &Settings| Market::new(&s.home.join("data"), "Test", std::path::Path::new("no pob"), Arc::new(Gems), Arc::new(trade::World));
+        let prices = Prices { settings, icons: dir.path().into(), latest: latest.clone(), tx, open };
+        std::thread::spawn(move || prices.run(&rx));
+        let list = |seq| Heard {
+            seq,
+            lines: Ok(read(&[(222.0, "Skill: Spark"), (285.0, "Skill: Arc"), (348.0, "Skill: Comet")])),
+            high: 1440.0,
+            last: true,
+            stop: Arc::default(),
+        };
+        let rows_of = |wanted| {
+            while let Ok(event) = seen.recv_timeout(std::time::Duration::from_secs(20)) {
+                if matches!(&event, StashEvent::ChoicesRead { seq, rows, .. } if *seq == wanted && rows.len() == 3) {
+                    return;
+                }
+            }
+            panic!("list {wanted} was not shown");
+        };
+        asked.next(&heard, list(1));
+        rows_of(1);
+        std::thread::sleep(std::time::Duration::from_millis(300)); // it waits for its turn by now
+        latest.store(2, Ordering::Release);
+        asked.next(&heard, list(2));
+        rows_of(2);
+        asked.end();
     }
 
     fn read(rows: &[(f64, &str)]) -> Vec<Line> {
