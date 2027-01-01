@@ -318,7 +318,9 @@ mod tests {
     }
 
     fn until(st: &mut StashState, done: impl Fn(&StashState) -> bool) {
-        for _ in 0..1000 {
+        // by time and not by rounds: a busy computer can stand still for seconds
+        let begun = std::time::Instant::now();
+        while begun.elapsed() < Duration::from_secs(60) {
             st.tick();
             if done(st) {
                 return;
