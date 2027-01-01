@@ -118,7 +118,7 @@ impl SettingsForm {
             .filter(|s| !s.is_empty())
             .map(|s| s.parse::<f64>().map_err(|_| format!("invalid budget: {s}")))
             .collect::<Result<Vec<_>, _>>()?;
-        let skills: Vec<String> = self.skills.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        let skills = skill_names(&self.skills);
 
         let mut existing = config::read(&self.config_path).unwrap_or_default();
         existing.insert("league".into(), json!(self.league.trim()));
@@ -163,6 +163,21 @@ impl SettingsForm {
     }
 }
 
+fn skill_names(typed: &str) -> Vec<String> {
+    typed.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+/// The chosen skills with this one added at the end, or without it.
+pub fn toggled_skill(typed: &str, name: &str) -> String {
+    let mut all = skill_names(typed);
+    let before = all.len();
+    all.retain(|skill| skill != name);
+    if all.len() == before {
+        all.push(name.into());
+    }
+    all.join(", ")
+}
+
 pub fn format_settings_status(said: &str, is_err: bool) -> AnyElement {
     div()
         .text_size(px(12.5))
@@ -183,7 +198,10 @@ impl AppWindow {
         let Ok(res) = rx.try_recv() else { return false };
         self.import_rx = None;
         let body = match res {
-            Ok(txt) => txt,
+            Ok(txt) => {
+                self.stash.settings_changed();
+                txt
+            }
             Err(err) => format!("Import failed: {err}"),
         };
         self.dialog = Some(ActiveDialog::Text { title: "Import character".into(), body });
@@ -253,13 +271,44 @@ impl AppWindow {
         self.import_rx = Some(rx);
     }
 
+    /// The skills of the build as buttons: the chosen ones first, in their order.
+    fn render_skill_choice(&self, label: &str, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = skill_names(&self.settings_form.skills);
+        let known = &self.stash.fits.skills;
+        let most = known.first().map_or(0.0, |(_, dps)| *dps);
+        let others = known.iter().filter(|(name, dps)| !chosen.contains(name) && *dps >= most * 0.01).map(|(name, _)| name.clone());
+        let mut row = div().flex_1().flex().flex_row().flex_wrap().gap(px(5.0));
+        for (n, name) in chosen.iter().cloned().chain(others).enumerate() {
+            let on = n < chosen.len();
+            let words = match (on, known.iter().any(|(k, _)| *k == name)) {
+                (true, true) => format!("{}. {name}", n + 1),
+                (true, false) => format!("{}. {name} (not in this build)", n + 1),
+                _ => name.clone(),
+            };
+            row = row.child(render_button_visual(&words, false, on, true).id(gpui::SharedString::from(format!("set-skill-{name}"))).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.settings_form.skills = toggled_skill(&this.settings_form.skills, &name);
+                    cx.notify();
+                },
+            )));
+        }
+        let help = "Upgrades are measured by the damage of these; the first counts as the main one. Press Save after a change.";
+        div()
+            .flex()
+            .flex_row()
+            .gap(px(10.0))
+            .child(div().w(px(200.0)).text_size(px(12.5)).text_color(hex(MUTED)).child(label.to_owned()))
+            .child(div().flex_1().flex().flex_col().gap(px(4.0)).child(row).child(div().text_size(px(11.5)).text_color(hex(MUTED)).child(help)))
+            .into_any_element()
+    }
+
     pub(crate) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let fields: &[(&'static str, &str, &str)] = &[
             ("league", "League", &self.settings_form.league),
             ("character", "Character", &self.settings_form.character),
             ("account", "Account (Name#1234)", &self.settings_form.account),
             ("build", "Build XML name", &self.settings_form.build),
-            ("skills", "Skills (comma separated)", &self.settings_form.skills),
+            ("skills", "Your damage skills", &self.settings_form.skills),
             ("budgets", "Budgets (exalted)", &self.settings_form.budgets),
             ("ehp_weight", "EHP weight", &self.settings_form.ehp_weight),
             ("min_sell", "Minimum sell price (ex)", &self.settings_form.min_sell),
@@ -269,6 +318,10 @@ impl AppWindow {
 
         let mut form = div().flex().flex_col().gap(px(8.0)).max_w(px(580.0));
         for &(key, label, val) in fields {
+            if key == "skills" && !self.stash.fits.skills.is_empty() {
+                form = form.child(self.render_skill_choice(label, cx));
+                continue;
+            }
             let active = self.focused_field == TextFieldFocus::Setting(key);
             form = form.child(
                 div().flex().flex_row().items_center().gap(px(10.0)).child(div().w(px(200.0)).text_size(px(12.5)).text_color(hex(MUTED)).child(label.to_owned())).child(
@@ -341,7 +394,10 @@ impl AppWindow {
                     .items_center()
                     .child(render_button_visual("Save", true, false, true).id("set-save").on_click(cx.listener(|this, _, _, cx| {
                         match this.settings_form.save() {
-                            Ok(opts) => this.stash.reload_options(&opts),
+                            Ok(opts) => {
+                                this.stash.reload_options(&opts);
+                                this.stash.settings_changed();
+                            }
                             Err(err) => {
                                 this.settings_form.said = err;
                                 this.settings_form.error = true;

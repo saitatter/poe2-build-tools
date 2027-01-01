@@ -247,6 +247,16 @@ pub fn open_url(url: &str) -> bool {
     backend().open_url(url)
 }
 
+/// Lets the game and the window go before this thread, for long calculations.
+pub fn calm_thread() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        // SAFETY: the handle of the current thread is always valid and is not closed.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
+}
+
 /// Check if a rectangle `(x, y, w, h)` lies reasonably on a visible desktop monitor.
 pub fn on_screen(x: i32, y: i32, w: i32, h: i32) -> bool {
     if w < 100 || h < 100 {

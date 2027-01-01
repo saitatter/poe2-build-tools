@@ -701,7 +701,7 @@ pub fn judge(
             .collect();
         let fixes = !low.is_empty() && low.iter().all(|&(_, v)| v >= CAP);
         let min_dps = dps.iter().copied().fold(f64::INFINITY, f64::min);
-        if fixes || (score >= 2.0 && min_dps > -3.0 && ehp > -5.0) {
+        if fixes || crate::measure::upgrade(score, min_dps, ehp) {
             let mut broken = problems(new, old);
             for (r, v) in &low {
                 if *v < CAP && resists(name) {

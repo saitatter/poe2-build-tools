@@ -7,7 +7,7 @@ mod settings;
 mod todo;
 mod wealth;
 pub use sales::{SALES_BUTTONS, SalesState};
-pub use settings::{SETTINGS_BUTTONS, SettingsForm, assistant_command, format_settings_status};
+pub use settings::{SETTINGS_BUTTONS, SettingsForm, assistant_command, format_settings_status, toggled_skill};
 pub use todo::{TODO_BUTTONS, ToDoState, TodoItem};
 pub use wealth::WealthState;
 

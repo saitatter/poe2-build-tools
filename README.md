@@ -111,6 +111,7 @@ Prices come in item by item, with a progress bar, the time left and the waits fo
 | Listed, Sold, Withdrawn | records what happened to an item; rules are learned from what sold |
 | Log in, Read sales now (Sales) | optional: records what the trade site says you sold, every half hour while the app is open. You log in once on the real page |
 | Sales page | your listings, sales and what they say about your prices |
+| For you | what is better than what you wear, measured on your build in Path of Building as the item is now, without runes or quality added. The price panel in the game says the same about its item. A worn unique is never called worse, because not all it does is counted |
 | Plan crafting | what to improve on the kept item before selling it |
 | Train price models (Settings) | built-in pure-Rust Gradient Boosted Decision Trees trained automatically from your saved searches, downloaded listings, and sales in `data/exilekit.db` (no Python required) |
 | Settings page | `config.json` and the pricing options, and a button to import the character again |
@@ -250,7 +251,7 @@ that is measured on your character.
 
 1. Get the installer from the [releases](https://github.com/saitatter/ExileKit/releases), or the portable zip, which keeps its data in its own
    folder. The programs are not signed, so Windows may ask before the first start.
-2. Open **ExileKit** and fill in the **Settings**: league, account, character, build, skills.
+2. Open **ExileKit** and fill in the **Settings**: league, account, character, build. Once the build is there, choose your damage skills from its list.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.
 4. For an AI assistant: **Settings > Copy the command for Claude Code**, and paste it in a terminal once. Other MCP clients start
    `exilekit-cli.exe mcp`. Then ask it to import your character, and what to improve. The instructions for assistants are in `skills/`.
@@ -264,7 +265,7 @@ that is measured on your character.
 | Without Path of Building | |
 |---|---|
 | works | the app: importing and collecting tabs, prices, to do list, wealth, sales, the Expedition and Temple planners |
-| does not | upgrades, crafting plans, builds and most MCP tools; they say what is missing. Item cards have no tiers and a plain frame |
+| does not | For you, upgrades, crafting plans, builds and most MCP tools; they say what is missing. Item cards have no tiers and a plain frame |
 
 <details>
 <summary><strong>Optional settings</strong></summary>

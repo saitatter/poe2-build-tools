@@ -60,7 +60,7 @@ fn group_help(name: &str) -> &'static str {
         "Craft first" => "Worth more after a cheap improvement: point at one for the steps.",
         "Sell" => "Worth listing as it is.",
         "Not known yet" => "No reliable price, or a base for crafting: check these by hand.",
-        "For you" => "Better than what your character wears.",
+        "For you" => "Better than what your character wears, measured in Path of Building as it is now.",
         "Salvage" => "Worth more as salvage than on the trade site.",
         "Disenchant" => "Worth more disenchanted than on the trade site.",
         "Little value" => "Not worth listing.",
@@ -420,6 +420,7 @@ impl AppWindow {
         let says = SAYS.iter().find(|(k, _)| *k == verdict).map_or(v_str, |(_, v)| *v);
         let v_col = self.stash.color_u32_for(verdict);
         let why_text = d.item.why.clone();
+        let fit = d.fit.clone();
         let plan_text = self.stash.plans.get(&d.item.text).cloned();
         let item_text = d.item.text.clone();
         let item_title = d.item.title.clone();
@@ -443,6 +444,15 @@ impl AppWindow {
                     ),
                 )
                 .when(!why_text.is_empty(), |el| el.child(div().text_size(px(12.0)).text_color(hex(MUTED)).child(why_text)))
+                .when_some(fit, |el, fit| {
+                    el.child(
+                        div().flex().flex_col().children(
+                            crate::price_panel::fit_lines(&crate::stash_state::OnYou::Known(fit))
+                                .into_iter()
+                                .map(|(words, color)| div().text_size(px(12.0)).text_color(hex(color)).child(words)),
+                        ),
+                    )
+                })
                 .when(!pinned, |el| el.child(div().text_size(px(11.5)).text_color(hex(MUTED)).child("Click the item in the stash to pin it and show actions.")))
                 .when_some(plan_text, |el, plan| {
                     el.child(div().p(px(6.0)).bg(hex(BACK)).border_1().border_color(hex(EDGE)).rounded(px(4.0)).text_size(px(11.5)).text_color(hex(TEXT)).child(plan))

@@ -5,6 +5,7 @@ pub mod build_to_pob;
 pub mod changes;
 pub mod effects;
 pub mod extras;
+pub mod fits;
 pub mod gems;
 pub mod instills;
 pub mod passives;

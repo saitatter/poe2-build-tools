@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Full Stash page state: tabs, items, filtering, sorting, picture painting, marks, undo,
 //! Alt+E price check + remnant choice reader, background workers, and `Upkeep` integration.
+mod fits;
 mod remnants;
 mod view;
 use crate::{
@@ -24,6 +25,7 @@ use exilekit::{
     store,
     trade::{self, Market, World, sales::Ledger},
 };
+pub use fits::OnYou;
 use gpui::RenderImage;
 use image::{DynamicImage, RgbImage};
 use serde_json::{Map, Value, json};
@@ -69,6 +71,8 @@ pub struct DisplayItem {
     pub tab: String,
     pub scan_path: PathBuf,
     pub prices_path: PathBuf,
+    /// What it would do on the character.
+    pub fit: Option<exilekit::character::fits::Fit>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +120,19 @@ pub enum StashEvent {
         plan: String,
     },
     TabsChanged,
+    /// What items do on the character of this build.
+    Fits {
+        build: String,
+        found: Vec<(String, Option<exilekit::character::fits::Fit>)>,
+    },
+    FitsFailed {
+        build: String,
+        why: String,
+    },
+    DamageSkills {
+        build: String,
+        skills: Vec<(String, f64)>,
+    },
 }
 
 #[derive(PartialEq)]
@@ -187,6 +204,7 @@ pub struct StashState {
     /// Why no list was read, until it is clear whether an item was meant.
     no_list: Option<String>,
     note_until: Option<f64>,
+    pub fits: fits::Fits,
     pub upkeep: Upkeep,
     /// When to look next whether something is due; None until begin_upkeep().
     upkeep_at: Option<f64>,
@@ -288,6 +306,7 @@ impl StashState {
             reads_again: None,
             no_list: None,
             note_until: None,
+            fits: fits::Fits::default(),
             upkeep: Upkeep::new(),
             upkeep_at: None,
             warmed: 0.0,
@@ -443,21 +462,17 @@ impl StashState {
                 self.tab_notes.extend(notes);
             }
             for item in rows {
-                self.items.push(DisplayItem { item, tab: name.clone(), scan_path: scan_path.clone(), prices_path: prices_path.clone() });
+                self.items.push(DisplayItem { item, tab: name.clone(), scan_path: scan_path.clone(), prices_path: prices_path.clone(), fit: None });
             }
         }
+        self.fit_items();
         self.rebuild_tab_picture();
     }
 
     pub fn idle_bar_text(&self) -> String {
         let priced = self.items.iter().filter(|d| d.item.state.is_empty() || d.item.state == "done").count();
         let count_part = if self.items.is_empty() { String::new() } else { format!("{priced} of {} priced", self.items.len()) };
-        match (count_part.is_empty(), self.message.is_empty()) {
-            (true, true) => String::new(),
-            (false, true) => count_part,
-            (true, false) => self.message.clone(),
-            (false, false) => format!("{count_part} | {}", self.message),
-        }
+        [count_part, self.fits_note(), self.message.clone()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" | ")
     }
 
     pub fn tab_summary(&self) -> String {
@@ -925,6 +940,13 @@ impl StashState {
                     self.reload_tabs();
                     self.read_items();
                 }
+                StashEvent::Fits { build, found } => self.take_fits(&build, found),
+                StashEvent::FitsFailed { build, why } => self.fits_failed(&build, why),
+                StashEvent::DamageSkills { build, skills } => {
+                    if build == self.fits.kept.build() {
+                        self.fits.skills = skills;
+                    }
+                }
             }
         }
 
@@ -961,10 +983,12 @@ impl StashState {
                         if is_item(trimmed) {
                             self.cancel_choices();
                             let mods = self.choices_for_text(trimmed);
+                            let on_you = self.fit_one(trimmed);
                             {
                                 let mut p = self.panel.lock().unwrap();
                                 p.show_item(trimmed, mods);
                                 p.set_searching("Searching...");
+                                p.on_you = on_you;
                             }
                             self.panel_open_requested = true;
                             self.price_one(trimmed.to_owned(), None, false, true);

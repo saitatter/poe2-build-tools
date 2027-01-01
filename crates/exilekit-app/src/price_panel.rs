@@ -6,6 +6,7 @@ use crate::{
     look::{BAD, GOOD, IconBank, Rates, glyph, hex, pob_install_dir, price_inline, to_render_image},
     overlay,
     plate::{PlateAssets, PlateLayout},
+    stash_state::OnYou,
 };
 use chrono::DateTime;
 use exilekit::{
@@ -156,6 +157,7 @@ pub struct PricePanelState {
     pub status: String,
     pub meanwhile: Option<String>,
     pub searching: bool,
+    pub on_you: OnYou,
     pub sort_by: String,
     pub sort_desc: bool,
     pub down: bool,
@@ -192,6 +194,7 @@ impl Default for PricePanelState {
             status: String::new(),
             meanwhile: None,
             searching: false,
+            on_you: OnYou::Unknown,
             sort_by: "price".into(),
             sort_desc: false,
             down: false,
@@ -200,6 +203,30 @@ impl Default for PricePanelState {
             put_at: None,
             moved: false,
             game: 0,
+        }
+    }
+}
+
+/// What the item does on the character, line by line with its colour.
+pub fn fit_lines(on_you: &OnYou) -> Vec<(String, u32)> {
+    match on_you {
+        OnYou::Unknown => vec![],
+        OnYou::Measuring => vec![("Measuring on your character...".into(), DIM)],
+        OnYou::Failed(why) => vec![(format!("Not measured on your character: {why}"), DIM)],
+        OnYou::Known(fit) => {
+            let color = if fit.better() {
+                GOOD
+            } else if fit.score < 0.0 {
+                BAD
+            } else {
+                WORDS
+            };
+            let mut lines = vec![(format!("On you: {}", fit.place()), DIM), (fit.change(), color)];
+            let against = fit.against();
+            if !against.is_empty() {
+                lines.push((against, GOLD));
+            }
+            lines
         }
     }
 }
@@ -273,6 +300,7 @@ impl PricePanelState {
         self.meanwhile = None;
         self.status.clear();
         self.searching = false;
+        self.on_you = OnYou::Unknown;
         self.visible = true;
     }
 
@@ -616,6 +644,11 @@ impl gpui::Render for PricePanelView {
             50.0
         };
         content_h += 8.0 + price_box_h;
+        let fit = fit_lines(&snap.on_you);
+        let fit_rows: usize = fit.iter().map(|(words, _)| (crate::canvas2d::measure_text(words, 12.5, true).0 * 1.08 / (inner_w - 20.0)).ceil().max(1.0) as usize).sum();
+        if !fit.is_empty() {
+            content_h += 8.0 + 14.0 + fit_rows as f32 * 17.0;
+        }
         let shown_offers = snap.offers.len().min(10);
         if shown_offers > 0 {
             content_h += 8.0 + 18.0 + 24.0 + (shown_offers as f32 * 23.0);
@@ -968,6 +1001,22 @@ impl gpui::Render for PricePanelView {
                                     })
                                     .when(has_sub, |el| el.child(sub_row)),
                             )
+                            .when(!fit.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .w_full()
+                                        .h(px(14.0 + fit_rows as f32 * 17.0))
+                                        .px(px(10.0))
+                                        .py(px(6.0))
+                                        .bg(hex(BOX))
+                                        .border_1()
+                                        .border_color(hex(LINE))
+                                        .children(
+                                            fit.into_iter()
+                                                .map(|(words, color)| div().text_size(px(12.5)).line_height(px(17.0)).text_center().text_color(hex(color)).child(words)),
+                                        ),
+                                )
+                            })
                             .when(shown_offers > 0, |el| {
                                 el.child(div().w_full().px(px(10.0)).py(px(8.0)).bg(hex(BOX)).border_1().border_color(hex(LINE)).child(offers_col))
                             })

@@ -175,6 +175,11 @@ pub fn gains(new: &Numbers, old: &Numbers, ehp_weight: f64) -> (Vec<f64>, f64, f
     (dps, ehp, avg + ehp_weight * ehp)
 }
 
+/// Whether such a change is worth taking: the average counts, but no skill and not the EHP may lose much.
+pub fn upgrade(score: f64, least_dps: f64, ehp: f64) -> bool {
+    score >= 2.0 && least_dps > -3.0 && ehp > -5.0
+}
+
 pub fn problems(new: &Numbers, old: &Numbers) -> Vec<String> {
     let mut found = vec![];
     for (name, nv, ov) in [("fire", new.fire, old.fire), ("cold", new.cold, old.cold), ("lightning", new.lightning, old.lightning)] {

@@ -421,7 +421,10 @@ impl AppWindow {
             "wealth" => self.wealth.refresh(&self.stash),
             "sales" => self.sales.refresh(&self.stash),
             "temple" => self.temple.visit(),
-            "settings" => self.settings_form = settings_page(&self.home),
+            "settings" => {
+                self.settings_form = settings_page(&self.home);
+                self.stash.ask_skills();
+            }
             _ => {}
         }
     }
