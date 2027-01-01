@@ -54,8 +54,14 @@ fn engines_pool_caps_spares_and_returns_everything() {
             drop(open);
             p.give_back(lease);
         }));
-        thread::sleep(Duration::from_millis(40));
+        // The first three get an engine, one after the other; the fourth has to wait.
+        let begun = std::time::Instant::now();
+        while n < 3 && !got.lock().unwrap().contains_key(&n) {
+            assert!(begun.elapsed() < Duration::from_secs(20), "no engine for {n}");
+            thread::sleep(Duration::from_millis(2));
+        }
     }
+    thread::sleep(Duration::from_millis(40));
     {
         let map = got.lock().unwrap();
         assert_eq!(map.get(&0).map(String::as_str), Some("own"));
