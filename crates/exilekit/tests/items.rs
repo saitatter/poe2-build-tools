@@ -59,3 +59,11 @@ fn what_is_no_explicit_modifier() {
     assert!(parse("Item Class: Jewels\nRarity: Unique\nRuby\n--------\nUnidentified (Tier 3)").unidentified);
     assert!(is_item("Rarity: Rare") && !is_item("hello") && parse("").name == "?");
 }
+
+#[test]
+fn a_missing_class_is_no_part_of_the_name() {
+    let item = parse("Item Class: \nRarity: Magic\nTough Waystone (Tier 15) of Flames\n--------\nItem Level: 81");
+    assert_eq!((item.class.as_str(), item.rarity.as_str(), item.title.as_str()), ("", "Magic", "Tough Waystone (Tier 15) of Flames"));
+    let sent = serde_json::json!({"item": {"baseType": "Waystone (Tier 15)", "typeLine": "Tough Waystone (Tier 15) of Flames", "rarity": "Magic", "ilvl": 81}});
+    assert_eq!(parse(&exilekit::public_tabs::text_of(&sent, &Default::default())).class, "Waystones");
+}

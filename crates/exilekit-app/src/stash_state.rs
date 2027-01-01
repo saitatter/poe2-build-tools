@@ -374,6 +374,21 @@ impl StashState {
         }
     }
 
+    /// Puts a tab where another one is; the others move up. The order is kept.
+    pub fn move_tab(&mut self, name: &str, target: &str) {
+        let place = |names: &[String], name: &str| names.iter().position(|n| n == name);
+        let (Some(from), Some(to)) = (place(&self.tab_names, name), place(&self.tab_names, target)) else { return };
+        if from == to || name == ALL || target == ALL {
+            return;
+        }
+        let moved = self.tab_names.remove(from);
+        self.tab_names.insert(to, moved);
+        if let Err(error) = stash_jobs::arrange(&self.base_scan, &self.tab_names) {
+            self.message = format!("the order of the tabs was not saved: {error}");
+        }
+        self.reload_tabs();
+    }
+
     pub fn open_tab(&mut self, name: &str) {
         self.reload_tabs();
         if !self.tab_names.iter().any(|n| n == name) {

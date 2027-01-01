@@ -569,7 +569,7 @@ impl AppWindow {
             let active = self.page == id;
             let ic = icon_name.and_then(|n| self.stash.icons.get(n));
             let fg = if active { NAV_ACTIVE_TEXT } else { NAV_TEXT };
-            let icon_el: AnyElement = if let Some(pic) = ic { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 17.0, fg) };
+            let icon_el: AnyElement = if let Some(pic) = ic.clone() { img(pic).w(px(22.0)).h(px(22.0)).into_any_element() } else { glyph(id, 17.0, fg) };
             let shortcut = format!("Ctrl+{}", n + 1);
             div()
                 .id(gpui::SharedString::from(format!("nav-{id}")))
@@ -586,9 +586,11 @@ impl AppWindow {
                 .flex_row()
                 .items_center()
                 .gap(px(11.0))
-                .child(div().w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
+                // fonts leave more room above their letters than below: both are moved to the middle of the line
+                .child(div().relative().top(px(if ic.is_some() { 0.0 } else { 1.0 })).w(px(22.0)).h(px(22.0)).flex().items_center().justify_center().child(icon_el))
                 .when(!self.narrow, |el| {
-                    el.child(div().h(px(22.0)).flex().items_center().child(div().text_size(px(14.0)).line_height(px(14.0)).text_color(hex(fg)).child(title)))
+                    let words = div().relative().top(px(-1.0)).text_size(px(14.0)).line_height(px(14.0)).text_color(hex(fg)).child(title);
+                    el.child(div().h(px(22.0)).flex().items_center().child(words))
                 })
                 .tooltip(move |_, cx| tooltip_view(title, help, shortcut.clone(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -607,7 +609,7 @@ impl AppWindow {
             .flex()
             .items_center()
             .justify_center()
-            .child(glyph("menu", 15.0, TEXT))
+            .child(div().relative().top(px(1.0)).child(glyph("menu", 15.0, TEXT)))
             .tooltip(|_, cx| tooltip_view("Menu", "Folds the menu to its icons, and back.", "", cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.fold(!this.narrow);
@@ -616,11 +618,16 @@ impl AppWindow {
 
         let header = div().w_full().px(px(11.0)).pt(px(8.0)).pb(px(10.0)).flex().flex_row().items_center().gap(px(8.0)).child(fold_btn).when(!self.narrow, |el| {
             el.child(
-                div()
-                    .h(px(24.0))
-                    .flex()
-                    .items_center()
-                    .child(div().text_size(px(15.0)).line_height(px(15.0)).font_weight(FontWeight::SEMIBOLD).text_color(hex(GOLD)).child(exilekit::program::NAME)),
+                div().h(px(24.0)).flex().items_center().child(
+                    div()
+                        .relative()
+                        .top(px(-1.0))
+                        .text_size(px(15.0))
+                        .line_height(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(hex(GOLD))
+                        .child(exilekit::program::NAME),
+                ),
             )
         });
 

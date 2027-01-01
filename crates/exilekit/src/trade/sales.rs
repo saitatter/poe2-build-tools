@@ -117,6 +117,20 @@ pub fn keep_items(data: &Path, league: &str, found: &[(String, Value)]) -> store
     store::put(data.join("own_items"), &items, Put::default())
 }
 
+/// {base type: address of its picture}, from every item that the trade site sent.
+pub fn pictures(data: &Path) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    for document in ["market_items", "public_items", "own_items", "sales"] {
+        for (_, kept) in store::entries(data.join(document), "").unwrap_or_default() {
+            let item = if kept["item"].is_object() { &kept["item"] } else { &kept };
+            if let (Some(base), Some(icon)) = (item["baseType"].as_str(), item["icon"].as_str()) {
+                found.insert(base.to_owned(), icon.to_owned());
+            }
+        }
+    }
+    found
+}
+
 /// Whether what the site sent for an item names the tiers: a listing does, the history of the sales does not.
 pub fn tiered(item: Option<&Value>) -> bool {
     let fields = ["implicitMods", "fracturedMods", "explicitMods", "craftedMods", "desecratedMods"];
@@ -143,15 +157,20 @@ impl Row {
         if let Some(kept) = items.get(&id).filter(|_| !tiered(self.more.get("item"))) {
             self.more.insert("item".into(), kept.clone());
         }
-        let or = |text: &str, usual: &str| if text.is_empty() { usual.to_owned() } else { text.to_owned() };
-        let parts = || {
-            // a row of an older version: what its parts say
-            let head = format!("Item Class: {}\nRarity: {}\n{}", self.class, or(&self.rarity, "Rare"), or(&self.title, "?").replace(", ", "\n"));
-            [head, format!("Item Level: {}", self.ilvl), self.mods.join("\n")].join("\n--------\n")
-        };
-        let text = if self.text.is_empty() { parts() } else { self.text.clone() };
-        let found = affixes::structured(&text, self.more.get("item").filter(|item| item.is_object()), pob);
+        let found = affixes::structured(&self.words(), self.more.get("item").filter(|item| item.is_object()), pob);
         self.more.insert("affixes".into(), json!(found));
+    }
+
+    /// The item as the game writes it; for a row of an older version, what its parts say.
+    pub fn words(&self) -> String {
+        if let Some((first, rest)) = self.text.split_once('\n') {
+            // older versions wrote no class for a waystone that was sold
+            let nameless = first.trim() == "Item Class:" && rest.contains("Waystone (");
+            return if nameless { format!("Item Class: Waystones\n{rest}") } else { self.text.clone() };
+        }
+        let or = |text: &str, usual: &str| if text.is_empty() { usual.to_owned() } else { text.to_owned() };
+        let head = format!("Item Class: {}\nRarity: {}\n{}", self.class, or(&self.rarity, "Rare"), or(&self.title, "?").replace(", ", "\n"));
+        [head, format!("Item Level: {}", self.ilvl), self.mods.join("\n")].join("\n--------\n")
     }
 
     fn days(&self, now: f64) -> f64 {

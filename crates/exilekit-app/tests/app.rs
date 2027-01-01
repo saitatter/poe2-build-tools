@@ -826,3 +826,49 @@ fn a_placed_explosive_keeps_the_plan_and_teaches_the_reach() {
     exp.put(&[far], None, &[far]);
     assert!(exp.reach > usual * 1.05, "{} {usual}", exp.reach);
 }
+
+#[test]
+fn dragged_tabs_keep_their_new_order() {
+    let tmp = tempdir().unwrap();
+    let mut st = stash_with(tmp.path(), "");
+    for name in ["A", "B"] {
+        stash_jobs::new_tab(&st.base_scan, name).unwrap();
+    }
+    st.reload_tabs();
+    assert_eq!(st.tab_names, [stash_jobs::ALL, "Tab 1", "A", "B"]);
+    st.move_tab("B", "Tab 1");
+    st.move_tab("A", stash_jobs::ALL); // the list of all tabs stays first
+    assert_eq!(st.tab_names, [stash_jobs::ALL, "B", "Tab 1", "A"]);
+    st.move_tab("B", "A");
+    drop(st);
+    let st = StashState::open(config::Settings::of(tmp.path()).unwrap());
+    assert_eq!(st.tab_names, [stash_jobs::ALL, "Tab 1", "A", "B"]);
+}
+
+#[test]
+fn sales_are_listed_with_name_price_and_picture() {
+    let tmp = tempdir().unwrap();
+    let st = stash_with(tmp.path(), "");
+    let row = |title: &str, state: &str, ended: f64| {
+        json!({"id": title, "title": title, "class": "Rings", "rarity": "Rare", "mods": ["+30 to maximum Life"], "state": state,
+        "ilvl": 80, "text": "", "since": 1000.0, "seen": 2000.0, "guess": null, "asked": 9.0, "got": if state == "sold" { json!(5.0) } else { json!(null) }, "ended": ended, "corrupted": false})
+    };
+    let mut sold = row("Dire Loop, Ruby Ring", "sold", 5000.0);
+    sold["item"] = json!({"baseType": "Ruby Ring", "icon": ""});
+    let mut old = row("x", "sold", 4000.0);
+    old["text"] = json!("Item Class: \nRarity: Magic\nTough Waystone (Tier 15)\n--------\nItem Level: 81");
+    let mut listed = row("Fate Eye, Ruby Ring", "listed", 0.0);
+    listed["ended"] = json!(null);
+    let rows = [("Test|1", listed), ("Test|2", sold), ("Test|3", old)].map(|(key, row)| (key.to_owned(), row));
+    store::put(st.data_dir.join("sales"), &rows.into_iter().collect(), store::Put::default()).unwrap();
+    let mut sales = exilekit_app::pages::SalesState::open(&st.data_dir);
+    sales.refresh(&st);
+    let titles = |sales: &exilekit_app::pages::SalesState| sales.shown().iter().map(|&n| sales.lines[n].title.clone()).collect::<Vec<_>>();
+    sales.group = "Sold";
+    assert_eq!(titles(&sales), ["Dire Loop, Ruby Ring", "Tough Waystone (Tier 15)"]);
+    let line = &sales.lines[sales.shown()[0]];
+    assert!(line.price.starts_with('5') && line.asked.starts_with('9') && line.rarity == "Rare" && line.text.contains("+30 to maximum Life"), "{line:?}");
+    assert!(sales.lines[sales.shown()[1]].text.starts_with("Item Class: Waystones\n"));
+    sales.group = "All";
+    assert_eq!(sales.shown().len(), 3);
+}

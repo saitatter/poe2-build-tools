@@ -834,7 +834,7 @@ pub struct PlateRow {
     pub tier: Option<String>,
 }
 
-/// Render a 1:1 the app item plate for any raw item text as a GPUI image element.
+/// The card of an item as a GPUI image element.
 pub fn render_item_plate(
     item_text: &str,
     sent: Option<&serde_json::Value>,
@@ -844,15 +844,45 @@ pub fn render_item_plate(
     marked: &HashSet<usize>,
     assets: &PlateAssets,
 ) -> (AnyElement, PlateLayout) {
+    let (card, layout) = item_card(item_text, sent, pob_dir, widest, aside, marked, assets);
+    (card.element(), layout)
+}
+
+pub fn item_card(
+    item_text: &str,
+    sent: Option<&serde_json::Value>,
+    pob_dir: &Path,
+    widest: f32,
+    aside: Option<f32>,
+    marked: &HashSet<usize>,
+    assets: &PlateAssets,
+) -> (ItemCard, PlateLayout) {
     let parsed = exilekit::items::parse(item_text);
     let known = sent.map(affixes::of_listing);
     let rows = affixes::rows(item_text, known.as_ref(), pob_dir);
     let look = affixes::look(&parsed, &rows, known.as_ref());
     let layout = PlateLayout::build(&parsed, &rows, &look, 1.0, widest, aside, assets);
     let rgba = layout.paint(marked, assets);
-    let w = layout.width;
-    let h = layout.height;
-    let ri = to_render_image(rgba);
-    let el = div().w(px(w)).h(px(h)).child(img(ri).w(px(w)).h(px(h))).into_any_element();
-    (el, layout)
+    (ItemCard { picture: to_render_image(rgba), width: layout.width, height: layout.height }, layout)
+}
+
+/// The painted card of an item; as a view it is what a tooltip shows.
+#[derive(Clone)]
+pub struct ItemCard {
+    picture: Arc<RenderImage>,
+    width: f32,
+    height: f32,
+}
+
+impl ItemCard {
+    pub fn element(&self) -> AnyElement {
+        let (width, height) = (px(self.width), px(self.height));
+        div().w(width).h(height).child(img(self.picture.clone()).w(width).h(height)).into_any_element()
+    }
+}
+
+impl gpui::Render for ItemCard {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        self.element()
+    }
 }

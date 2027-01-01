@@ -97,9 +97,9 @@ pub fn parse(text: &str) -> Item {
     let body: Vec<&str> = sections[1..].concat();
     let (mut class, mut rarity, mut names) = ("", "", vec![]);
     for line in &sections[0] {
-        match line.split_once(": ") {
-            Some(("Item Class", value)) => class = value,
-            Some(("Rarity", value)) => rarity = value,
+        match line.split_once(':') {
+            Some(("Item Class", value)) => class = value.trim(),
+            Some(("Rarity", value)) => rarity = value.trim(),
             _ => names.push(*line),
         }
     }

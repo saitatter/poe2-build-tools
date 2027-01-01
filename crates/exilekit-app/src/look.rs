@@ -134,6 +134,35 @@ pub fn to_render_image(mut rgba_img: RgbaImage) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![Frame::new(rgba_img)]))
 }
 
+/// A square picture with what is painted in its middle: the pictures of the game leave uneven room around it.
+fn centred(picture: &RgbaImage) -> RgbaImage {
+    let painted = picture.enumerate_pixels().filter(|(_, _, pixel)| pixel[3] > 40);
+    let Some((left, top, right, bottom)) = painted.fold(None, |found: Option<(u32, u32, u32, u32)>, (x, y, _)| {
+        let (l, t, r, b) = found.unwrap_or((x, y, x, y));
+        Some((l.min(x), t.min(y), r.max(x), b.max(y)))
+    }) else {
+        return picture.clone();
+    };
+    let (width, height) = (right - left + 1, bottom - top + 1);
+    let side = width.max(height);
+    let mut square = RgbaImage::new(side, side);
+    let part = image::imageops::crop_imm(picture, left, top, width, height).to_image();
+    image::imageops::replace(&mut square, &part, i64::from((side - width) / 2), i64::from((side - height) / 2));
+    square
+}
+
+#[test]
+fn a_page_icon_is_centred_by_what_is_painted() {
+    let mut picture = RgbaImage::new(40, 40);
+    for (x, y) in (10..20).flat_map(|x| (0..4).map(move |y| (x, y))) {
+        picture.put_pixel(x, y, image::Rgba([9, 9, 9, 255]));
+    }
+    let square = centred(&picture);
+    assert_eq!(square.dimensions(), (10, 10));
+    assert!(square.get_pixel(0, 3)[3] == 255 && square.get_pixel(9, 6)[3] == 255 && square.get_pixel(5, 2)[3] == 0);
+    assert_eq!(centred(&RgbaImage::new(4, 4)).dimensions(), (4, 4));
+}
+
 /// Cache of orb & page icons (`ex`, `chaos`, `div`, `page_stash`, `page_expedition`, `page_waystones`).
 #[derive(Default, Clone)]
 pub struct IconBank {
@@ -147,7 +176,10 @@ impl IconBank {
         for name in ["ex", "chaos", "div", "page_stash", "page_expedition", "page_waystones"] {
             let p = folder.join(format!("{name}.png"));
             if let Ok(dyn_img) = image::open(&p) {
-                let rgba_img = dyn_img.to_rgba8();
+                let mut rgba_img = dyn_img.to_rgba8();
+                if name.starts_with("page_") {
+                    rgba_img = centred(&rgba_img);
+                }
                 if matches!(name, "ex" | "chaos" | "div") {
                     bank.raw_orbs.insert(name.to_owned(), rgba_img.clone());
                 }

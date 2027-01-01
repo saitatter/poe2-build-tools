@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Features
+- Sales are a list with the picture, name and price of every item, the card of the item under the mouse, a scrollbar, and filters for sold, listed and withdrawn. What the sales teach has its own page.
+- Stash tabs can be dragged into another order again.
 - `find_upgrades` compares the best offers in their final form again: with quality, catalysts, augments, an instilled notable and runeforging that pay for themselves, against the worn item with the same. It also names better items that need a repair first.
 - ExileKit now uses a gold E and teal gemstone icon for its Windows executable, window, installer and README.
 - Renamed the desktop app and Windows packages to ExileKit while retaining the installer identity and access to existing profiles.
@@ -53,6 +55,9 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- The menu of a right click in the stash opens at the mouse, also in a large window, and closes with a click beside it.
+- The icons of the side menu are in line with their names.
+- Waystones in the sales history no longer have "Item Class:" in their name.
 - The public tabs are imported every two hours again and new items priced, and a job that was cut off goes on at the next start. The app had lost this, though the setting was still there.
 - Stop ends pricing and importing at once, also during a long wait. Before, pricing went on unseen until the end of the tab, and a second job could run beside it.
 - Tab 1 shows the prices that the command line, the assistant and the sales history know. The app kept its own in another place.

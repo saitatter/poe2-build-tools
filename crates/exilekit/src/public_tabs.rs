@@ -57,7 +57,9 @@ pub fn text_of(entry: &Value, known: &Bases) -> String {
     let class = if currency {
         "Stackable Currency".into()
     } else {
-        item["baseType"].as_str().and_then(|base| known.get(base).cloned()).unwrap_or_else(|| class_of(&kind()).into())
+        let base = item["baseType"].as_str().unwrap_or("");
+        // the history of the sales names no kind for a waystone
+        known.get(base).cloned().unwrap_or_else(|| if base.starts_with("Waystone (") { "Waystones".into() } else { class_of(&kind()).into() })
     };
     let mut head = vec![format!("Item Class: {class}"), format!("Rarity: {}", item["rarity"].as_str().unwrap_or(if currency { "Currency" } else { "Normal" }))];
     head.extend([words(&item["name"]), words(&item["typeLine"]).or(words(&item["baseType"]))].into_iter().flatten().map(str::to_owned));

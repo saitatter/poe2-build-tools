@@ -15,7 +15,9 @@ use exilekit::{
     stash_paint,
     stash_tab::{SAYS, listed_price, money, unsure},
 };
-use gpui::{AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, canvas, div, img, prelude::*, px};
+use gpui::{
+    AnyElement, Bounds, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Window, anchored, canvas, deferred, div, img, prelude::*, px,
+};
 use serde_json::{Map, json};
 use std::{cell::Cell, rc::Rc};
 
@@ -24,6 +26,26 @@ pub struct StashContextMenu {
     pub x: f32,
     pub y: f32,
     pub item_idx: Option<usize>,
+}
+
+/// A tab that is being dragged to another place in the strip.
+#[derive(Clone)]
+struct DraggedTab(String);
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(14.0))
+            .py(px(5.0))
+            .rounded(px(4.0))
+            .bg(hex(TAB_ACTIVE_BG))
+            .border_1()
+            .border_color(hex(GOLD))
+            .font_family("Fontin SmallCaps")
+            .text_size(px(14.0))
+            .text_color(hex(TAB_ACTIVE_TEXT))
+            .child(self.0.strip_prefix("public ").unwrap_or(&self.0).to_uppercase())
+    }
 }
 
 #[derive(Default)]
@@ -258,12 +280,22 @@ impl AppWindow {
             let tab_help = if name == ALL {
                 "The items of every tab in one list."
             } else if name.starts_with("public ") {
-                "From the trade site; Import public tabs reads it again."
+                "From the trade site; Import public tabs reads it again. Drag it to change the order."
             } else {
-                "Collected by hand with Ctrl+C."
+                "Collected by hand with Ctrl+C. Drag it to change the order."
             };
             let has_close = can_close && name != ALL;
+            let (dragged, target) = (DraggedTab(name.clone()), name.clone());
             let mut pill = div()
+                .id(gpui::SharedString::from(format!("tab-pill-{name}")))
+                .when(name != ALL, |el| {
+                    el.on_drag(dragged, |tab, _, _, cx| cx.new(|_| tab.clone())).drag_over::<DraggedTab>(|style, _, _, _| style.bg(hex(GOLD))).on_drop(cx.listener(
+                        move |this, tab: &DraggedTab, _, cx| {
+                            this.stash.move_tab(&tab.0, &target);
+                            cx.notify();
+                        },
+                    ))
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -966,9 +998,12 @@ impl AppWindow {
     pub(crate) fn render_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
         let mut col = div()
-            .absolute()
-            .left(px(menu.x.min(980.0)))
-            .top(px(menu.y.min(460.0)))
+            .id("context-menu")
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.context_menu = None;
+                cx.notify();
+            }))
             .w(px(230.0))
             .bg(hex(PANEL))
             .border_1()
@@ -1092,6 +1127,8 @@ impl AppWindow {
                 cx.notify();
             })));
         }
-        Some(col.into_any_element())
+        // at the mouse, and moved only as far as it needs to stay in the window
+        let at = gpui::point(px(menu.x), px(menu.y));
+        Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.0)).child(col)).with_priority(1).into_any_element())
     }
 }

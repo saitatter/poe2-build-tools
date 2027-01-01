@@ -10,6 +10,7 @@ pub mod pages;
 pub mod plate;
 pub mod price_panel;
 pub mod price_tags;
+pub mod scrollbar;
 pub mod session;
 pub mod stash_state;
 pub mod upkeep;
