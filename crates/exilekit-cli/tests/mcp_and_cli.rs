@@ -194,7 +194,7 @@ fn cli_mcp_and_triage_without_pob() {
     let answers: Vec<Value> = String::from_utf8_lossy(&output.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert!(home.join("config.json").is_file());
     assert_eq!(answers.len(), 3);
-    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 41);
+    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 42);
     assert_eq!(answers[2]["result"]["isError"], json!(true));
 
     let items_file = home.join("items.txt");

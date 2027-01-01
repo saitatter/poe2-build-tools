@@ -26,6 +26,7 @@ pub mod stash_paint;
 pub mod stash_run;
 pub mod stash_tab;
 pub mod store;
+pub mod temple;
 pub mod trade;
 pub mod triage;
 mod util;

@@ -13,6 +13,7 @@ pub mod price_tags;
 pub mod scrollbar;
 pub mod session;
 pub mod stash_state;
+pub mod temple;
 pub mod upkeep;
 pub mod waystones;
 pub mod webview;

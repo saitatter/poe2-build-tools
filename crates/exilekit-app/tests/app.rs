@@ -872,3 +872,44 @@ fn sales_are_listed_with_name_price_and_picture() {
     sales.group = "All";
     assert_eq!(sales.shown().len(), 3);
 }
+
+#[test]
+fn the_temple_page_plans_a_hand_and_keeps_it() {
+    use exilekit::temple::{Room, Tile, cell_by_name};
+    use exilekit_app::temple::{Into, TempleState};
+    let tmp = tempdir().unwrap();
+    let mut t = TempleState::load(tmp.path());
+    for tile in [Tile::path(5), Tile::new(Room::Vault), Tile::new(Room::Smithy)] {
+        t.pick(tile);
+    }
+    t.start_plan();
+    let begun = std::time::Instant::now();
+    while t.plan.is_none() && begun.elapsed() < Duration::from_secs(60) {
+        t.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(t.plan.as_ref().unwrap().moves.len(), 3);
+    t.redraw((800, 700));
+    let e7 = cell_by_name("E7").unwrap();
+    let at = (0..800).step_by(4).flat_map(|x| (0..700).step_by(4).map(move |y| (x as f32, y as f32))).filter(|(x, y)| t.cell_at(*x, *y) == Some(e7)).count();
+    assert!(at > 50, "the cell can be clicked");
+    t.placed();
+    assert_eq!((t.board.0.iter().flatten().count(), t.hand.len()), (4, 0));
+
+    let t = TempleState::load(tmp.path());
+    assert_eq!(t.board.0.iter().flatten().count(), 4, "kept for the next start");
+
+    let mut t = t;
+    let free = (0..81).find(|c| t.board[*c].is_none()).unwrap();
+    t.into = Into::Temple;
+    t.pick(Tile::new(Room::Golem));
+    t.click_cell(free);
+    let tier = |t: &TempleState| t.board.tiers(3)[free];
+    assert_eq!(tier(&t), 1);
+    t.click_cell(free);
+    assert_eq!(tier(&t), 2, "another click raises the tier");
+    t.empty_cell(free);
+    assert!(t.board[free].is_none());
+    t.undo();
+    assert_eq!(tier(&t), 2);
+}

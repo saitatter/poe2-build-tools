@@ -5,6 +5,7 @@ mod craft;
 mod market;
 mod skill_gems;
 mod tabs;
+mod temple;
 mod tree;
 
 use crate::mcp::Engines;
@@ -55,7 +56,7 @@ pub struct ToolSpec {
 }
 
 /// Calls that do not read any PoB build and therefore never wait for build-modifying calls.
-pub const NO_BUILD: &[&str] = &["prices", "mod_values", "search_item", "price_item", "sales", "combos", "stash", "stash_map"];
+pub const NO_BUILD: &[&str] = &["prices", "mod_values", "search_item", "price_item", "sales", "combos", "stash", "stash_map", "temple"];
 
 pub fn no_build(name: &str) -> bool {
     NO_BUILD.contains(&name)
@@ -305,7 +306,7 @@ impl Kit {
 /// All tools of the MCP server by name.
 pub fn registry(settings: Settings) -> HashMap<String, ToolSpec> {
     let kit = Kit::new(settings);
-    [build::TOOLS, skill_gems::TOOLS, tree::TOOLS, market::TOOLS, craft::TOOLS, tabs::TOOLS]
+    [build::TOOLS, skill_gems::TOOLS, tree::TOOLS, market::TOOLS, craft::TOOLS, tabs::TOOLS, temple::TOOLS]
         .concat()
         .iter()
         .map(|make| make(&kit))

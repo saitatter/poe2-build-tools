@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Features
+- A **Temple** page plans Atziri's Temple: it reads the Temple Console from the game or a screenshot, numbers where each card goes for more loot and a short walk, and shows what the temple gives before and after. The `temple` tool does the same for the assistant.
 - Sales are a list with the picture, name and price of every item, the card of the item under the mouse, a scrollbar, and filters for sold, listed and withdrawn. What the sales teach has its own page.
 - Stash tabs can be dragged into another order again.
 - `find_upgrades` compares the best offers in their final form again: with quality, catalysts, augments, an instilled notable and runeforging that pay for themselves, against the worn item with the same. It also names better items that need a repair first.

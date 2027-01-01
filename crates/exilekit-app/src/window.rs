@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Main GPUI desktop window bringing all 7 pages, collapsible sidebar, banners, keyboard shortcuts,
+//! Main GPUI desktop window bringing all pages, collapsible sidebar, banners, keyboard shortcuts,
 //! status bar, interactive canvases, context menus, modal dialogs, embedded WebView2 sales login,
 //! and live `PricePanel` popup overlay together.
 pub use crate::stash_state::StashContextMenu;
@@ -15,6 +15,7 @@ use crate::{
     plate::PlateAssets,
     price_panel::{self, PricePanelView},
     stash_state::{STASH_BUTTONS, StashState},
+    temple::{TEMPLE_BUTTONS, TempleState},
     waystones::{self, WAYSTONE_BUTTONS, WaystonesState},
     webview::WebEvent,
 };
@@ -50,7 +51,8 @@ pub const PAGES: &[(&str, &str, Option<&str>, &str)] = &[
     ("wealth", "Wealth", None, "Track your listed stash value and cumulative sales over time (Ctrl+4)."),
     ("sales", "Sales", None, "Recorded sales, learned pricing rules, and trade site history login (Ctrl+5)."),
     ("waystones", "Waystones", Some("page_waystones"), "Build stash regexes and trade searches for waystones (Ctrl+6)."),
-    ("settings", "Settings", None, "Edit config.json, pricing options, price-check key, and MCP setup (Ctrl+7)."),
+    ("temple", "Temple", None, "Plan Atziri's Temple: where to place your cards for more loot and a short walk (Ctrl+7)."),
+    ("settings", "Settings", None, "Edit config.json, pricing options, price-check key, and MCP setup (Ctrl+8)."),
 ];
 
 /// Every button across all pages with its tooltip/status-bar explanation (tested in `tests/app.rs`).
@@ -64,6 +66,7 @@ pub fn all_button_explanations() -> Vec<(&'static str, &'static str)> {
     out.extend_from_slice(EXPEDITION_BUTTONS);
     out.extend_from_slice(SALES_BUTTONS);
     out.extend_from_slice(WAYSTONE_BUTTONS);
+    out.extend_from_slice(TEMPLE_BUTTONS);
     out.extend_from_slice(SETTINGS_BUTTONS);
     out
 }
@@ -120,6 +123,7 @@ pub struct AppWindow {
     pub wealth: WealthState,
     pub sales: SalesState,
     pub waystones: Deferred<WaystonesState>,
+    pub temple: Deferred<TempleState>,
     pub settings_form: Deferred<SettingsForm>,
     pub dialog: Option<ActiveDialog>,
     pub context_menu: Option<StashContextMenu>,
@@ -131,6 +135,7 @@ pub struct AppWindow {
     panel_window: Option<WindowHandle<PricePanelView>>,
     panel_action_tx: Sender<PanelAction>,
     panel_action_rx: Receiver<PanelAction>,
+    pub(crate) temple_view: crate::temple::TempleView,
     pub(crate) map_view: crate::expedition::MapView,
     pub(crate) num_edit_buf: String,
     pub(crate) stash_view: crate::stash_state::StashView,
@@ -151,6 +156,7 @@ impl AppWindow {
         // Keep the login timer alive for automatic sales checks, but build the report on demand.
         let sales = SalesState::open(&data_dir);
         let waystones = on_demand(&data_dir, |dir| WaystonesState::load(waystones::profile_path(dir)));
+        let temple = on_demand(&data_dir, TempleState::load);
         let expedition = on_demand(&data_dir, |dir| {
             let values = exp_core::parse_values("").unwrap_or_default();
             let mut state = ExpeditionState::new(dir.join("expedition"), 15, None, 195.0, 95.0, values, false);
@@ -169,6 +175,7 @@ impl AppWindow {
                 let keep_going = this.update(cx, |win, cx| {
                     let mut dirty = win.stash.tick();
                     dirty |= LazyCell::get_mut(&mut win.expedition).is_some_and(ExpeditionState::poll);
+                    dirty |= LazyCell::get_mut(&mut win.temple).is_some_and(TempleState::poll);
                     dirty |= win.poll_price_panel(cx);
                     dirty |= win.poll_web_events();
                     dirty |= win.poll_character_import();
@@ -243,6 +250,7 @@ impl AppWindow {
             wealth,
             sales,
             waystones,
+            temple,
             settings_form,
             dialog: None,
             context_menu: None,
@@ -254,6 +262,7 @@ impl AppWindow {
             panel_window: None,
             panel_action_tx,
             panel_action_rx,
+            temple_view: Default::default(),
             map_view: Default::default(),
             num_edit_buf: String::new(),
             viewport_w: 1560.0,
@@ -376,6 +385,7 @@ impl AppWindow {
             "todo" => self.todo.refresh(&self.stash),
             "wealth" => self.wealth.refresh(&self.stash),
             "sales" => self.sales.refresh(&self.stash),
+            "temple" => self.temple.visit(),
             "settings" => self.settings_form = settings_page(&self.home),
             _ => {}
         }
@@ -410,7 +420,8 @@ impl AppWindow {
                 "4" => return self.go_notify("wealth", cx),
                 "5" => return self.go_notify("sales", cx),
                 "6" => return self.go_notify("waystones", cx),
-                "7" => return self.go_notify("settings", cx),
+                "7" => return self.go_notify("temple", cx),
+                "8" => return self.go_notify("settings", cx),
                 "f" if self.page == "stash" => {
                     self.focused_field = TextFieldFocus::StashSearch;
                     cx.notify();
@@ -426,6 +437,11 @@ impl AppWindow {
         }
 
         if self.page == "expedition" && self.expedition_shortcut(key, ctrl) {
+            cx.notify();
+            return;
+        }
+
+        if self.page == "temple" && self.temple_shortcut(key, ctrl) {
             cx.notify();
             return;
         }
@@ -879,12 +895,18 @@ impl Render for AppWindow {
             self.expedition.viewport = exp_vp;
         }
 
+        if self.page == "temple" {
+            let room = self.temple_view.size().unwrap_or((self.viewport_w - side_w - crate::temple::SIDE_PANEL, self.viewport_h - 120.0));
+            self.temple.redraw((room.0.max(200.0) as u32, room.1.max(200.0) as u32));
+        }
+
         let content: AnyElement = match self.page.as_str() {
             "todo" => self.render_todo(cx),
             "expedition" => self.render_expedition(cx),
             "wealth" => self.render_wealth(cx),
             "sales" => self.render_sales(cx),
             "waystones" => self.render_waystones(cx),
+            "temple" => self.render_temple(cx),
             "settings" => self.render_settings(cx),
             _ => self.render_stash(cx),
         };

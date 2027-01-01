@@ -97,6 +97,7 @@ pub fn glyph_char(name: &str) -> Option<char> {
         "show" => 0xE7B3,
         "save" => 0xE74E,
         "waystones" => 0xE81E,
+        "temple" => 0xF0E2,
         _ => return None,
     };
     char::from_u32(code)

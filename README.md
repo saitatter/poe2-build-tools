@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Know what your items are worth and what to improve next in Path of Exile 2.</strong><br>
-  A Windows app that prices your stash and plans Expeditions, and 41 tools for an AI assistant that measure every
+  A Windows app that prices your stash and plans Expeditions and Atziri's Temple, and 42 tools for an AI assistant that measure every
   upgrade, craft and passive on your own character in Path of Building.
 </p>
 
@@ -14,7 +14,7 @@
   <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust&logoColor=white" alt="Rust">
-  <img src="https://img.shields.io/badge/MCP-41%20tools-b45309" alt="MCP server with 41 tools">
+  <img src="https://img.shields.io/badge/MCP-42%20tools-b45309" alt="MCP server with 42 tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a" alt="License: AGPL-3.0"></a>
 </p>
 
@@ -22,6 +22,7 @@
   <a href="#quick-start"><strong>Quick Start</strong></a> ·
   <a href="#price-your-stash">Stash Prices</a> ·
   <a href="#plan-an-expedition">Expedition</a> ·
+  <a href="#plan-atziris-temple">Temple</a> ·
   <a href="#all-tools">All Tools</a> ·
   <a href="CHANGELOG.md">What's New</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -41,6 +42,7 @@
 - **Says what to do with it** - What to sell, craft on first, keep, salvage or disenchant, and what is listed too high or too low.
 - **Learns from your sales** - What really sold, and for how much, corrects the next estimates.
 - **Plans Expeditions** - A screenshot of the map is enough to plan where the explosives go, around the places you mark yourself.
+- **Plans Atziri's Temple** - Reads the Temple Console from the screen and says where each card goes, for more loot and a short walk.
 
 **The MCP server** gives Claude Code and other assistants the same data and your character:
 
@@ -198,6 +200,22 @@ Press Enter to plan and Ctrl+Z to undo. Marking the detonator starts the plan by
 
 </details>
 
+### Plan Atziri's Temple
+Open the Temple Console in the game and press **Read from the game** on the Temple page, then go back to the game. The page waits until the console is in front, takes pictures of it until the temple is read and stops. **Copied screenshot** and **Open file** read a picture of yours. Nothing is pressed or clicked in the game: you place the cards.
+
+The plan numbers the cards in the order to place them, on a grid with the game's own pictures, and shows what the temple gives before and after. Choose what the temple is for (loot, experience or reaching Atziri) and how much a longer walk counts against a layout. **Show the layout to grow into** shows where the plan is heading. Everything can be changed by hand: click a card and then a cell, click a room to raise its tier, right click to remove it.
+
+<details>
+<summary><strong>Rules and limits</strong></summary>
+
+- What each room gives is taken from the game files of patch 1.0.1, as published by [exiledb.com](https://exiledb.com/tools/temple). Which rooms connect and raise each other, and that the fourth and later rooms of a kind count less, was found out by players and is not official.
+- How much each bonus counts for a goal is a judgement. The game does not tell which tiles it removes after a run, so read the temple again before the next hand.
+- Restricted rooms are left to you: the plan names them, and you choose the lit cell.
+- Reading the grid was tried on three real pictures, up to 1920x1080. Reading the **cards in hand** was only tried on drawn pictures, so compare them with the game before you place anything. Cells that are not clear are marked with a question mark, and nothing is planned there.
+- The pictures of the rooms are downloaded once from poe2db.tw.
+
+</details>
+
 ### Just ask
 The tools are an MCP server, so you ask in plain words and the assistant picks them:
 
@@ -241,7 +259,7 @@ that is measured on your character.
 
 | Without Path of Building | |
 |---|---|
-| works | the app: importing and collecting tabs, prices, to do list, wealth, sales, the Expedition planner |
+| works | the app: importing and collecting tabs, prices, to do list, wealth, sales, the Expedition and Temple planners |
 | does not | upgrades, crafting plans, builds and most MCP tools; they say what is missing. Item cards have no tiers and a plain frame |
 
 <details>
