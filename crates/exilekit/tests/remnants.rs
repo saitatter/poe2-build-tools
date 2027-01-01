@@ -3,7 +3,7 @@
 mod common;
 use common::{Fake, Hands, good, know, market, refusing};
 use exilekit::{
-    remnants::{Line, choices, gaps, gem_of, gem_price, join_lines, known_price, picture_address, ratio},
+    remnants::{Line, choices, gaps, gem_of, gem_price, join_lines, known_price, line_of, picture_address, ratio},
     trade::asking,
 };
 use serde_json::json;
@@ -155,4 +155,14 @@ fn another_picture_fills_in_what_the_first_one_missed() {
     let round = |tops: &[f64]| gaps(tops, 1440.0).iter().map(|t| t.round()).collect::<Vec<_>>();
     assert_eq!(round(&[222.0, 348.0, 411.0, 474.0, 600.0]), [285.0, 537.0]);
     assert!(round(&[222.0, 285.0, 348.0]).is_empty() && round(&[222.0]).is_empty() && round(&[222.0, 285.0, 500.0]).is_empty());
+    assert_eq!(round(&[222.0, 348.0]), [285.0], "the middle one of three");
+    assert!(round(&[292.0, 476.0]).is_empty(), "rows of two lines are 92 apart");
+}
+
+#[test]
+fn a_mark_after_the_name_does_not_move_its_edge() {
+    let word = |right: f64, text: &str| (537.0, right, text.to_owned());
+    let line = line_of(&[word(540.0, "lx"), word(640.0, "Adaptive"), word(714.0, "Alloy"), word(737.0, "'")]).unwrap();
+    assert_eq!((line.right, line.text.as_str()), (714.0, "lx Adaptive Alloy"));
+    assert_eq!(line_of(&[word(540.0, "-")]), None);
 }

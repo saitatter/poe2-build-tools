@@ -1016,7 +1016,7 @@ impl StashState {
             self.list_drift = 0;
             self.strip_prev = None;
             if let Some(tx) = &self.ocr_tx {
-                let _ = tx.send(remnants::Shot { seq: self.ocr_seq, picture, drift: 0, last: false });
+                let _ = tx.send(remnants::Shot { seq: self.ocr_seq, picture, left: 0, high: box_.h, drift: 0, last: false });
             }
         }
     }

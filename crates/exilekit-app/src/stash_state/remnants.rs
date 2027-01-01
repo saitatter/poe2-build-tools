@@ -25,6 +25,10 @@ const READING: f64 = 15.0;
 pub struct Shot {
     pub seq: u64,
     pub picture: RgbImage,
+    /// Where the picture begins in the window of the game.
+    pub left: i32,
+    /// The height of that window.
+    pub high: i32,
     /// How far the list was scrolled since the first picture.
     pub drift: i32,
     /// No other picture follows.
@@ -66,10 +70,10 @@ impl StashState {
                 }
                 let picture = remnants::part_of(&shot.picture);
                 let lines = reader.as_mut().map_err(|e| e.clone()).and_then(|reader| reader.lines(&picture)).map(|mut lines| {
-                    lines.iter_mut().for_each(|line| line.top -= f64::from(shot.drift));
+                    lines.iter_mut().for_each(|line| (line.top, line.right) = (line.top - f64::from(shot.drift), line.right + f64::from(shot.left)));
                     lines
                 });
-                let _ = heard_tx.send(Heard { seq: shot.seq, lines, high: f64::from(picture.height()), last: shot.last });
+                let _ = heard_tx.send(Heard { seq: shot.seq, lines, high: f64::from(shot.high), last: shot.last });
             }
         });
         let prices = Prices { settings: self.settings.clone(), icons: self.icons_dir.join("remnants"), latest: newest, tx: self.ev_tx.clone(), open: self.open_market };
@@ -90,10 +94,12 @@ impl StashState {
         }
         let last = done + 1 == AGAIN.len();
         self.reads_again = (!last).then_some((since, done + 1));
-        // Without the prices beside the list.
-        let part = ScreenBox::new(game.x, game.y, (f64::from(game.h) * 0.53).round() as i32, game.h);
+        // Without the frame and the prices beside the list. Another part every time, because a picture that is the same is misread the same.
+        let share = |of: f64| (f64::from(game.h) * of).round() as i32;
+        let (left, right) = (share([0.0, 0.1, 0.15][done]), share([0.505, 0.5, 0.51][done]));
+        let part = ScreenBox::new(game.x + left, game.y, right - left, game.h);
         if let (Some(picture), Some(tx)) = (overlay::picture(part), &self.ocr_tx) {
-            let _ = tx.send(Shot { seq: self.ocr_seq, picture, drift: self.list_drift, last });
+            let _ = tx.send(Shot { seq: self.ocr_seq, picture, left, high: game.h, drift: self.list_drift, last });
         }
     }
 

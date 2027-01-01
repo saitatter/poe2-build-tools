@@ -57,6 +57,7 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- A choice of a remnant no longer loses its price when the frame of the list is read as a mark after its name.
 - The Temple page reads all cards in hand, calls the rooms as their cards do, and counts as the game does: power reaches one cell less than thought, and every room's bonus is rounded down.
 - The prices beside the list of a remnant show as soon as the list is read, with a turning ring at every row whose price is still coming, instead of after the download of all prices. Rows that the first picture missed are read again, and a row that stays unread says so.
 - The price panel opens in the middle of the game's screen, whole, can be moved by its title, and opens next time where you left it.

@@ -18,6 +18,8 @@ const SAME_EDGE: f64 = 0.012;
 const ALIKE: f64 = 0.84;
 /// Lines ending at one edge that make a list, when no name in it has a price.
 const UNPRICED: usize = 3;
+/// The distance of two rows beside the height of the game: 63 pixels of 1440.
+const ROW: f64 = 0.04375;
 const IMAGES: &str = "https://web.poecdn.com";
 
 macro_rules! pattern {
@@ -255,6 +257,14 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     rows
 }
 
+/// A line of words `(top, right edge, text)`. The frame of the list is at times read as an apostrophe or a dash after the last word:
+/// such marks are left out, because they would move the right edge by which the choices are found.
+pub fn line_of(words: &[(f64, f64, String)]) -> Option<Line> {
+    let end = words.iter().rposition(|(.., text)| text.chars().any(char::is_alphanumeric))?;
+    let text = words[..=end].iter().map(|(.., text)| text.as_str()).collect::<Vec<_>>().join(" ");
+    Some(Line { top: words[0].0, right: words[end].1, text })
+}
+
 /// Adds what another picture of the same list shows: one reading can miss a line or the end of it.
 pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
     let same = high * SAME_EDGE;
@@ -268,10 +278,13 @@ pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
     }
 }
 
-/// Where rows of a list are missing: the rows have the same distance from each other.
+/// Where rows of a list are missing: the rows have the same distance from each other, in most lists [`ROW`].
 pub fn gaps(tops: &[f64], high: f64) -> Vec<f64> {
     let steps = || tops.windows(2).map(|pair| pair[1] - pair[0]);
     let Some(step) = steps().filter(|step| *step > high * 0.025).reduce(f64::min) else { return vec![] };
+    // Two rows alone do not tell that one between them is missing.
+    let usual = high * ROW;
+    let step = if (step / usual - 2.0).abs() < 0.1 { usual } else { step };
     let between = |pair: &[f64]| {
         let times = (pair[1] - pair[0]) / step;
         let missing = if (1.5..6.5).contains(&times) && (times - times.round()).abs() < 0.15 { times.round() as usize - 1 } else { 0 };
@@ -322,11 +335,10 @@ while ($asked = [Console]::In.ReadLine()) {
     $found = Get-Answer ($engine.RecognizeAsync($picture)) ([Windows.Media.Ocr.OcrResult])
     $lines = @(foreach ($line in $found.Lines) {
       $words = @(foreach ($word in $line.Words) { $word })
-      $last = $words[-1].BoundingRect
-      ,@([double]$words[0].BoundingRect.Y, [double]($last.X + $last.Width), $line.Text)
+      ,@(foreach ($word in $words) { ,@([double]$word.BoundingRect.Y, [double]($word.BoundingRect.X + $word.BoundingRect.Width), $word.Text) })
     })
     $stream.Dispose()
-    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $lines -Compress -Depth 3))
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $lines -Compress -Depth 4))
   } catch {
     [Console]::Out.WriteLine('null')
   }
@@ -393,13 +405,8 @@ impl Reader {
         let Some(arr) = parsed.as_array() else {
             return Err("Windows could not read the picture; is a language with text recognition installed?".into());
         };
-        Ok(arr
-            .iter()
-            .filter_map(|row| {
-                let r = row.as_array()?;
-                Some(Line { top: r.first()?.as_f64()? / LARGER, right: r.get(1)?.as_f64()? / LARGER, text: r.get(2)?.as_str()?.to_owned() })
-            })
-            .collect())
+        let word = |word: &serde_json::Value| Some((word[0].as_f64()? / LARGER, word[1].as_f64()? / LARGER, word[2].as_str()?.to_owned()));
+        Ok(arr.iter().filter_map(|line| line_of(&line.as_array()?.iter().filter_map(word).collect::<Vec<_>>())).collect())
     }
 }
 
