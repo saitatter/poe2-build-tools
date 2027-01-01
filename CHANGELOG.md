@@ -57,6 +57,7 @@
 - Promoted the Rust workspace (`Cargo.toml`, `Cargo.lock`, `crates/`) to the repository root, removed the superseded Python package, tests, PyInstaller packaging, and stale Python references, moved Path of Building Lua scripts to `lua/`, embedded `waystone_mods.json` in `exilekit`, added `SPDX-License-Identifier: AGPL-3.0-only` headers across all Rust files, and switched launchers, Inno Setup packaging, and GitHub Actions workflows to build and test the Rust binaries directly.
 
 ### Fixes
+- The price panel opens in the middle of the game's screen, whole, can be moved by its title, and opens next time where you left it.
 - The price panel over the game no longer closes right after it opens. It took the keyboard from the game when it fitted its size to the item.
 - The sliders of the Expedition page go to a second row in a narrow window instead of out of it.
 - The menu of a right click in the stash opens at the mouse, also in a large window, and closes with a click beside it.

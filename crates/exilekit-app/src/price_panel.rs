@@ -160,6 +160,13 @@ pub struct PricePanelState {
     pub sort_desc: bool,
     pub down: bool,
     pub frame: Rect,
+    /// Where the user moved it to. Without it, it opens in the middle of the game's screen.
+    pub place: Option<(i32, i32)>,
+    /// Where the app put it last: when it is elsewhere, the user moved it.
+    pub put_at: Option<(i32, i32)>,
+    moved: bool,
+    /// The window of the game.
+    pub game: usize,
 }
 
 impl Default for PricePanelState {
@@ -189,6 +196,10 @@ impl Default for PricePanelState {
             sort_desc: false,
             down: false,
             frame: Rect::new(100, 100, 440, 405),
+            place: None,
+            put_at: None,
+            moved: false,
+            game: 0,
         }
     }
 }
@@ -204,7 +215,23 @@ impl PricePanelState {
             s.sort_by = col.to_owned();
             s.sort_desc = arr[1].as_bool().unwrap_or(false);
         }
+        s.place = opts.extra.get("panel_at").and_then(|v| Some((v[0].as_i64()? as i32, v[1].as_i64()? as i32)));
         s
+    }
+
+    /// Takes over where its window is. Returns the new place once the user has moved it and let go.
+    pub fn follow(&mut self, at: overlay::ScreenBox) -> Option<(i32, i32)> {
+        self.frame = Rect::new(at.x, at.y, at.w, at.h);
+        if self.put_at.is_some_and(|put| put != (at.x, at.y)) {
+            self.put_at = Some((at.x, at.y));
+            self.place = self.put_at;
+            self.moved = true;
+        }
+        if !self.moved || overlay::pressed() {
+            return None;
+        }
+        self.moved = false;
+        self.place
     }
 
     pub fn has_numbered_rows(&self) -> bool {
@@ -602,12 +629,17 @@ impl gpui::Render for PricePanelView {
         let target_sz = (panel_w.round() as u32, panel_h.round() as u32);
         if self.last_window_size != target_sz {
             self.last_window_size = target_sz;
-            let (hwnd, scale) = (overlay::native_handle(window), window.scale_factor());
+            let (hwnd, scale, state) = (overlay::native_handle(window), window.scale_factor(), self.state.clone());
             // Later, because the window must not be drawn again while it is being drawn.
-            cx.spawn(async move |_, _| overlay::resize_behind(hwnd, (panel_w * scale).round() as i32, (panel_h * scale).round() as i32)).detach();
-            let mut st = self.state.lock().unwrap();
-            st.frame.w = target_sz.0 as i32;
-            st.frame.h = target_sz.1 as i32;
+            cx.spawn(async move |_, _| {
+                let (place, game) = {
+                    let st = state.lock().unwrap();
+                    (st.place, st.game)
+                };
+                let put = overlay::fit_behind(hwnd, (panel_w * scale).round() as i32, (panel_h * scale).round() as i32, place, game);
+                state.lock().unwrap().put_at = put;
+            })
+            .detach();
         }
 
         // Build interactive Plate container: image + clickable hit strips + inline 62x22 min roll fields
@@ -850,12 +882,16 @@ impl gpui::Render for PricePanelView {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .justify_between()
-                            .child(div().w(px(26.0)))
                             .child(
                                 div()
+                                    .window_control_area(gpui::WindowControlArea::Drag)
+                                    .flex_1()
+                                    .h_full()
+                                    .pl(px(26.0))
                                     .flex()
                                     .flex_row()
+                                    .items_center()
+                                    .justify_center()
                                     .gap(px(5.0))
                                     .text_size(px(13.0))
                                     .child(div().text_color(hex(DIM)).child("Price check"))
@@ -996,10 +1032,9 @@ impl gpui::Render for PricePanelView {
 }
 
 /// Initial window bounds for opening `PricePanel` with exact width & estimated height.
-pub fn initial_bounds(snap: &PricePanelState, cursor_x: i32, cursor_y: i32) -> Bounds<gpui::Pixels> {
+pub fn initial_bounds(snap: &PricePanelState) -> Bounds<gpui::Pixels> {
     let w = if snap.has_numbered_rows() { WIDE } else { NARROW };
     let h = if snap.is_currency { 405.0 } else { 520.0 };
-    let x = (cursor_x + 18).max(20) as f32;
-    let y = (cursor_y - 40).max(20) as f32;
-    Bounds::new(gpui::point(px(x), px(y)), size(px(w), px(h)))
+    let (x, y) = overlay::spot((w as i32, h as i32), snap.place, snap.game);
+    Bounds::new(gpui::point(px(x as f32), px(y as f32)), size(px(w), px(h)))
 }

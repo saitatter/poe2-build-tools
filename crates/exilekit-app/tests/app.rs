@@ -926,13 +926,43 @@ fn the_price_panel_changes_size_without_taking_the_keyboard() {
         // never shown
         let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, none, none, none, std::ptr::null());
         assert!(!hwnd.is_null() && GetActiveWindow().is_null());
-        overlay::resize_behind(hwnd as usize, 560, 590);
+        let at = overlay::fit_behind(hwnd as usize, 560, 590, None, 0).unwrap();
         let mut inner = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         GetClientRect(hwnd, &mut inner);
         assert_eq!((inner.right, inner.bottom), (560, 590));
         assert!(GetActiveWindow().is_null(), "the game stays in front");
+
+        let first = overlay::window_box(hwnd as usize).unwrap();
+        assert_eq!((first.x, first.y), at);
+        let (dx, dy) = overlay::spot((0, 0), None, 0);
+        assert!((first.x + first.w / 2 - dx).abs() <= 1 && (first.y + first.h / 2 - dy).abs() <= 1, "in the middle");
+        let (x, y) = overlay::fit_behind(hwnd as usize, 400, 320, Some((at.0, 100_000)), 0).unwrap();
+        let low = overlay::window_box(hwnd as usize).unwrap();
+        assert!(x == at.0 && y < 20_000 && overlay::on_screen(low.x, low.y, low.w, low.h), "whole on the screen: {low:?}");
+        assert!(GetActiveWindow().is_null());
         SetWindowPos(hwnd, none, 0, 0, 400, 300, SWP_NOMOVE);
         assert_eq!(GetActiveWindow(), hwnd, "what the panel did before, so that this test can fail");
         DestroyWindow(hwnd);
     }
+}
+
+#[test]
+fn the_price_panel_stays_where_the_user_moved_it() {
+    let fake = Arc::new(FakeBackend::new());
+    overlay::set_backend(Some(fake.clone()));
+    let mut panel = PricePanelState::default();
+    assert_eq!(panel.follow(ScreenBox::new(5, 5, 500, 400)), None, "not placed yet");
+    panel.put_at = Some((700, 300));
+    assert_eq!(panel.follow(ScreenBox::new(700, 300, 500, 400)), None);
+    assert_eq!(panel.place, None, "the app's own place is not the user's");
+    *fake.mouse_down.lock().unwrap() = true;
+    assert_eq!(panel.follow(ScreenBox::new(650, 200, 500, 400)), None, "still dragged");
+    *fake.mouse_down.lock().unwrap() = false;
+    assert_eq!(panel.follow(ScreenBox::new(640, 190, 500, 400)), Some((640, 190)));
+    assert_eq!(panel.follow(ScreenBox::new(640, 190, 500, 800)), None, "kept once");
+
+    let tmp = tempdir().unwrap();
+    stash_jobs::remember(tmp.path(), &serde_json::Map::from_iter([("panel_at".to_owned(), json!([640, 190]))])).unwrap();
+    assert_eq!(PricePanelState::load_with_options(tmp.path()).place, Some((640, 190)));
+    overlay::set_backend(None);
 }

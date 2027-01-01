@@ -306,10 +306,11 @@ impl AppWindow {
             let open_already = self.panel_window.as_ref().is_some_and(|(h, _)| h.update(cx, |_, _, cx| cx.notify()).is_ok());
             if !open_already && !self.panel_opening {
                 self.panel_opening = true;
-                let (cx_pos, cy_pos) = overlay::cursor_pos();
                 let bounds = {
                     let mut p = self.stash.panel.lock().unwrap();
-                    let b = price_panel::initial_bounds(&p, cx_pos, cy_pos);
+                    p.game = self.stash.panel_game_hwnd;
+                    p.put_at = None;
+                    let b = price_panel::initial_bounds(&p);
                     p.frame = Rect::new(
                         f32::from(b.origin.x).round() as i32,
                         f32::from(b.origin.y).round() as i32,
@@ -331,6 +332,7 @@ impl AppWindow {
                     focus: false,
                     show: true,
                     kind: WindowKind::PopUp,
+                    is_resizable: false,
                     ..WindowOptions::default()
                 };
                 let task = cx.open_window(opts, move |_, cx| {
@@ -369,7 +371,14 @@ impl AppWindow {
         }
 
         if let Some((handle, hwnd)) = self.panel_window {
-            let still_vis = self.stash.panel.lock().unwrap().look_around(self.stash.panel_game_hwnd, hwnd);
+            let still_vis = {
+                let mut panel = self.stash.panel.lock().unwrap();
+                if let Some((x, y)) = overlay::window_box(hwnd).and_then(|at| panel.follow(at)) {
+                    let kept = Map::from_iter([("panel_at".to_owned(), json!([x, y]))]);
+                    let _ = stash_jobs::remember(&self.stash.data_dir, &kept);
+                }
+                panel.look_around(self.stash.panel_game_hwnd, hwnd)
+            };
             if !still_vis {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 self.panel_window = None;
