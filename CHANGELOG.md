@@ -43,6 +43,7 @@
 - Grouped the Stash, Expedition and Waystones views with their page state. Waystones reuses normalized modifier text and Expedition skips weak pixels when tracing walls.
 
 ### CI & Build
+- The Rust checks keep their build between runs and have 30 minutes, so they are no longer cut off before the tests end.
 - Renamed Rust packages, binaries, scripts and configuration paths to ExileKit. New profiles use `exilekit.db` and existing databases remain in place.
 - Desktop benchmarks now isolate the single-instance port file for each launch.
 - Added repeatable Windows startup, memory, idle CPU and offline repaint benchmarks.
