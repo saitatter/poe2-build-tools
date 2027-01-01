@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Trade site listings: run searches, download the results, turn a listing into text Path of Building can read.
 use super::{Error, Market, TRADE};
-use crate::util::quote;
+use crate::games::current;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::{collections::HashMap, sync::LazyLock};
@@ -45,13 +45,13 @@ pub fn quality(item: &Value) -> u32 {
 
 /// The page of a search that was made.
 pub fn link(market: &Market, search: &str) -> String {
-    format!("https://www.pathofexile.com/trade2/search/poe2/{}/{search}", quote(&market.league))
+    current::result_link(&market.league, search)
 }
 
 /// A page that runs this search in the browser with a custom sort.
 pub fn query_link_sorted(market: &Market, query: &Value, sort: &Value) -> String {
     let text = json!({"query": query, "sort": sort}).to_string();
-    format!("https://www.pathofexile.com/trade2/search/poe2/{}?q={}", quote(&market.league), quote(&text))
+    current::query_link(&market.league, &text)
 }
 
 /// A page that runs this search in the browser, sorted by cheapest first.
@@ -152,7 +152,7 @@ pub fn search(
     mut left: Option<&mut Vec<String>>,
 ) -> Map<String, Value> {
     let mut found = Map::new();
-    let url = format!("{TRADE}/search/poe2/{}", quote(&market.league));
+    let url = crate::games::current::search_api(&market.league);
     let mut waiting: Vec<(String, Value, Value)> = queries.to_vec();
     while !waiting.is_empty() {
         let (label, query, sort) = waiting[0].clone();

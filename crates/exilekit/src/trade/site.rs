@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const TRADE: &str = "https://www.pathofexile.com/api/trade2";
+pub use crate::games::current::TRADE;
 /// Seconds in which requests of all kinds are counted together.
 const WINDOW: f64 = 300.0;
 /// Seconds after the end of a refusal in which less is sent.

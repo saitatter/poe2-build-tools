@@ -25,6 +25,18 @@ And if you changed anything in `tools/`, run `python -m ruff check .`.
 - `.claude/skills/`: instructions for AI assistants using the MCP tools.
 - `data/` and `builds/` hold local files.
 
+## Game profiles
+
+The desktop app and CLI use the same integration through `exilekit::games::current`.
+Only Path of Exile 2 is supported. Keep its trade routes and Path of Building
+folder names in `crates/exilekit/src/games/exile2.rs`. Pass raw league names and
+query text to the route helpers so they encode each component once.
+
+`program::home()` resolves the existing installation root and applies the current
+game profile. Path of Exile 2 keeps its original root. The path `games/exile1`
+under that root is reserved for a future profile. Resolving the path creates
+no files. Use the profile directory for all game-specific store keys.
+
 ## Desktop features
 
 In `crates/exilekit-app/src`, the `expedition`, `waystones` and `stash_state` modules own

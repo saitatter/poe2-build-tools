@@ -227,7 +227,7 @@ impl Market {
 
     fn load_official(&mut self, id: Option<Value>) -> Result<Option<f64>> {
         let Some(id) = id else { return Ok(None) };
-        let url = format!("{TRADE}/exchange/poe2/{}", quote(&self.league));
+        let url = crate::games::current::exchange_api(&self.league);
         let query = json!({"query": {"status": {"option": "online"}, "have": ["exalted"], "want": [id]}, "sort": {"have": "asc"}, "engine": "new"});
         let data = self.site.get(&url, Some(&query), Some("exchange"))?;
         let listed = data["result"].as_object().into_iter().flatten().flat_map(|(_, row)| row["listing"]["offers"].as_array().into_iter().flatten());

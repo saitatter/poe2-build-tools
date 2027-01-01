@@ -36,7 +36,7 @@ pat!(ATTR_ITEM_ID, r#"\bitemId="([^"]+)""#);
 
 pub fn user_dir() -> PathBuf {
     let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME")).unwrap_or_default();
-    PathBuf::from(home).join("Documents").join("Path of Building (PoE2)")
+    PathBuf::from(home).join("Documents").join(crate::games::current::POB_DOCUMENTS)
 }
 
 pub fn pob_is_open() -> bool {

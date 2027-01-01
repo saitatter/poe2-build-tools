@@ -13,6 +13,10 @@ pub const PORTABLE: &str = "portable.txt";
 /// The folder with config.json, data and builds: the one named in EXILEKIT_HOME, the source tree
 /// when started from a build inside the repo, or as home_of() says.
 pub fn home() -> PathBuf {
+    crate::games::current::GAME.profile(root())
+}
+
+fn root() -> PathBuf {
     let chosen = ["EXILEKIT_HOME", "POE2_TOOLS_HOME"].iter().find_map(|key| env::var_os(key).filter(|c| !c.is_empty())).map(PathBuf::from);
     let program = env::current_exe().unwrap_or_default();
     let program_dir = program.parent().unwrap_or(Path::new(""));

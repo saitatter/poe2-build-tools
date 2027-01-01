@@ -11,7 +11,6 @@ use crate::{
     config::Settings,
     items::{Item, bare},
     store::{self, Put},
-    util::quote,
 };
 use regex::Regex;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -232,7 +231,7 @@ impl Market {
 
     pub fn open(settings: &Settings) -> Result<Self> {
         let chosen = [env::var("POB_DIR").unwrap_or_default(), settings.pob_dir.clone()].into_iter().find(|folder| !folder.is_empty());
-        let pob = chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("Path of Building Community (PoE2)"), PathBuf::from);
+        let pob = chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(crate::games::current::POB_INSTALL), PathBuf::from);
         Market::new(&settings.home.join("data"), &settings.league, &pob, Arc::new(Web::new()), Arc::new(World))
     }
 
@@ -292,7 +291,7 @@ impl Market {
 
     /// {"id", "total", "result": ids of the listings, the cheapest first}
     pub fn search(&mut self, query: &Value) -> Result<Value> {
-        let url = format!("{TRADE}/search/poe2/{}", quote(&self.league));
+        let url = crate::games::current::search_api(&self.league);
         self.site.get(&url, Some(&json!({"query": query, "sort": {"price": "asc"}})), Some("search"))
     }
 

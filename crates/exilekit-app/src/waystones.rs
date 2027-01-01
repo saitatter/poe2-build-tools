@@ -211,7 +211,7 @@ impl WaystonesState {
     pub fn trade_url(&self, league: &str) -> (String, Vec<String>) {
         let (query, missing) = waystone::trade(&self.current.to_choice(), &self.known);
         let q_json = serde_json::to_string(&json!({"query": query, "sort": {"price": "asc"}})).unwrap_or_default();
-        let url = format!("https://www.pathofexile.com/trade2/search/poe2/{}?q={}", percent_encode(league), percent_encode(&q_json));
+        let url = exilekit::games::current::query_link(league, &q_json);
         (url, missing)
     }
 
@@ -321,18 +321,6 @@ impl WaystonesState {
 
 pub fn profile_path(data_dir: &Path) -> PathBuf {
     data_dir.join("waystone")
-}
-
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 #[test]

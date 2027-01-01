@@ -53,18 +53,18 @@ pub fn pob_install_dir(home: &Path) -> PathBuf {
         }
     }
     if let Ok(roaming) = std::env::var("APPDATA") {
-        let p = PathBuf::from(roaming).join("Path of Building Community (PoE2)");
+        let p = PathBuf::from(roaming).join(exilekit::games::current::POB_INSTALL);
         if p.is_dir() {
             return p;
         }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        let p = PathBuf::from(local).join("Programs").join("Path of Building Community (PoE2)");
+        let p = PathBuf::from(local).join("Programs").join(exilekit::games::current::POB_INSTALL);
         if p.is_dir() {
             return p;
         }
     }
-    PathBuf::from(r"C:\Program Files\Path of Building Community (PoE2)")
+    PathBuf::from(r"C:\Program Files").join(exilekit::games::current::POB_INSTALL)
 }
 
 /// Path to the shared window options document (`data/window`).

@@ -65,7 +65,7 @@ pub fn changes_build(name: &str, args: &Map<String, Value>) -> bool {
 
 pub fn pob_install(settings: &Settings) -> PathBuf {
     let chosen = [env::var("POB_DIR").unwrap_or_default(), settings.pob_dir.clone()].into_iter().find(|s| !s.is_empty());
-    chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("Path of Building Community (PoE2)"), PathBuf::from)
+    chosen.map_or_else(|| PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(exilekit::games::current::POB_INSTALL), PathBuf::from)
 }
 
 pub fn lua_dir(home: &Path) -> PathBuf {

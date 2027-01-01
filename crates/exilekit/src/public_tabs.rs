@@ -3,7 +3,7 @@
 //! Making tabs of the app from them is not ported yet.
 use crate::{
     trade::{Error, KINDS, Market, Result, TRADE, clean, mods, quality},
-    util::{general, quote},
+    util::general,
 };
 use regex::Regex;
 use serde_json::{Value, json};
@@ -132,7 +132,7 @@ impl Reading<'_> {
             filters["type_filters"] = json!({"filters": {"ilvl": {"min": low, "max": high}}});
         }
         let query = json!({"query": {"status": {"option": "any"}, "stats": [{"type": "and", "filters": []}], "filters": filters}, "sort": {order.0: order.1}});
-        let url = format!("{TRADE}/search/poe2/{}", quote(&self.market.league));
+        let url = crate::games::current::search_api(&self.market.league);
         let result = self.patient(&url, Some(&query), "search")?;
         let found: Vec<String> = result["result"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect();
         let (count, named) = (result["total"].as_u64().unwrap_or(0) as usize, found.len());

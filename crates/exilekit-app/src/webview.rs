@@ -61,19 +61,6 @@ fn extract_host(url: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
-#[cfg(windows)]
 unsafe extern "system" fn wnd_proc(
     hwnd: windows_sys::Win32::Foundation::HWND,
     msg: u32,
@@ -296,7 +283,7 @@ fn run_webview_fetch(profile_dir: PathBuf, league: &str) -> Result<HistoryAnswer
     let answer_c = answer.clone();
     let controller_slot: Rc<RefCell<Option<ICoreWebView2Controller>>> = Rc::new(RefCell::new(None));
     let controller_slot_c = controller_slot.clone();
-    let api_path = format!("/api/trade2/history/poe2/{}", percent_encode(league));
+    let api_path = exilekit::games::current::history_path(league);
     let user_data = HSTRING::from(profile_dir.as_os_str());
     let hwnd_raw = hwnd as isize;
 
