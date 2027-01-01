@@ -1,6 +1,6 @@
 [project]
 name = "exilekit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Stash prices, upgrades and build advice for Path of Exile 2, measured in your own Path of Building"
 readme = "README.md"
 license = "AGPL-3.0-only"

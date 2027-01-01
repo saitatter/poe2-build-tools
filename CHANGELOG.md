@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.2.0 (2027-01-01)
+
 ### Features
 - **Update now** in the message about a new version downloads the installer, checks it and opens the app again in the new version. Only in the installed app; the portable one still gets the link.
 - A **Temple** page plans Atziri's Temple: it reads the Temple Console from the game or a screenshot, numbers where each card goes for more loot and a short walk, and shows what the temple gives before and after. The `temple` tool does the same for the assistant.
