@@ -1187,6 +1187,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "raw-window-handle",
  "regex",
  "serde_json",
  "smallvec",

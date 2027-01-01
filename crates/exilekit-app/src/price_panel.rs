@@ -602,7 +602,9 @@ impl gpui::Render for PricePanelView {
         let target_sz = (panel_w.round() as u32, panel_h.round() as u32);
         if self.last_window_size != target_sz {
             self.last_window_size = target_sz;
-            window.resize(size(px(panel_w), px(panel_h)));
+            let (hwnd, scale) = (overlay::native_handle(window), window.scale_factor());
+            // Later, because the window must not be drawn again while it is being drawn.
+            cx.spawn(async move |_, _| overlay::resize_behind(hwnd, (panel_w * scale).round() as i32, (panel_h * scale).round() as i32)).detach();
             let mut st = self.state.lock().unwrap();
             st.frame.w = target_sz.0 as i32;
             st.frame.h = target_sz.1 as i32;

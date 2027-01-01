@@ -132,7 +132,10 @@ pub struct AppWindow {
     pub web_rx: Receiver<WebEvent>,
     pub import_rx: Option<Receiver<Result<String, String>>>,
     pub models_rx: Option<Receiver<Result<String, String>>>,
-    panel_window: Option<WindowHandle<PricePanelView>>,
+    /// The open price panel and its native handle.
+    panel_window: Option<(WindowHandle<PricePanelView>, usize)>,
+    /// The price panel is being created: an answer that comes meanwhile must not open a second one.
+    panel_opening: bool,
     panel_action_tx: Sender<PanelAction>,
     panel_action_rx: Receiver<PanelAction>,
     pub(crate) temple_view: crate::temple::TempleView,
@@ -260,6 +263,7 @@ impl AppWindow {
             import_rx: None,
             models_rx: None,
             panel_window: None,
+            panel_opening: false,
             panel_action_tx,
             panel_action_rx,
             temple_view: Default::default(),
@@ -299,8 +303,9 @@ impl AppWindow {
         if self.stash.panel_open_requested {
             self.stash.panel_open_requested = false;
             dirty = true;
-            let open_already = self.panel_window.as_ref().is_some_and(|h| h.update(cx, |_, _, cx| cx.notify()).is_ok());
-            if !open_already {
+            let open_already = self.panel_window.as_ref().is_some_and(|(h, _)| h.update(cx, |_, _, cx| cx.notify()).is_ok());
+            if !open_already && !self.panel_opening {
+                self.panel_opening = true;
                 let (cx_pos, cy_pos) = overlay::cursor_pos();
                 let bounds = {
                     let mut p = self.stash.panel.lock().unwrap();
@@ -346,18 +351,25 @@ impl AppWindow {
                     })
                 });
                 cx.spawn(async move |this, cx| {
-                    if let Ok(handle) = task.await {
-                        let _ = this.update(cx, |win, _| {
-                            win.panel_window = Some(handle);
+                    let opened = task.await.ok();
+                    let _ = this.update(cx, |win, cx| {
+                        win.panel_opening = false;
+                        // Drawn again for what was found while it was being created.
+                        win.panel_window = opened.and_then(|handle| {
+                            let hwnd = handle.update(cx, |_, window, cx| {
+                                cx.notify();
+                                overlay::native_handle(window)
+                            });
+                            Some((handle, hwnd.ok()?))
                         });
-                    }
+                    });
                 })
                 .detach();
             }
         }
 
-        if let Some(handle) = self.panel_window {
-            let still_vis = self.stash.panel.lock().unwrap().look_around(self.stash.panel_game_hwnd, 0);
+        if let Some((handle, hwnd)) = self.panel_window {
+            let still_vis = self.stash.panel.lock().unwrap().look_around(self.stash.panel_game_hwnd, hwnd);
             if !still_vis {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
                 self.panel_window = None;

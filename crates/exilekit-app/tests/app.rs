@@ -913,3 +913,26 @@ fn the_temple_page_plans_a_hand_and_keeps_it() {
     t.undo();
     assert_eq!(tier(&t), 2);
 }
+
+#[cfg(windows)]
+#[test]
+fn the_price_panel_changes_size_without_taking_the_keyboard() {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, GetClientRect, SWP_NOMOVE, SetWindowPos, WS_OVERLAPPEDWINDOW};
+    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    let none = std::ptr::null_mut();
+    unsafe {
+        // never shown
+        let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, none, none, none, std::ptr::null());
+        assert!(!hwnd.is_null() && GetActiveWindow().is_null());
+        overlay::resize_behind(hwnd as usize, 560, 590);
+        let mut inner = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetClientRect(hwnd, &mut inner);
+        assert_eq!((inner.right, inner.bottom), (560, 590));
+        assert!(GetActiveWindow().is_null(), "the game stays in front");
+        SetWindowPos(hwnd, none, 0, 0, 400, 300, SWP_NOMOVE);
+        assert_eq!(GetActiveWindow(), hwnd, "what the panel did before, so that this test can fail");
+        DestroyWindow(hwnd);
+    }
+}

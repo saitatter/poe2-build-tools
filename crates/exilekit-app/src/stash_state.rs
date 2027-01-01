@@ -859,6 +859,7 @@ impl StashState {
                     let mut panel = self.panel.lock().unwrap();
                     if panel.shows(&text) {
                         panel.show_price(&entry, &self.rates, Some("From before or from similar items. Searching..."));
+                        self.panel_open_requested = true;
                     }
                 }
                 StashEvent::OneResult { text, entry, over } => {
@@ -881,6 +882,7 @@ impl StashState {
                     let mut panel = self.panel.lock().unwrap();
                     if over && panel.shows(&text) {
                         panel.say(&self.message);
+                        self.panel_open_requested = true;
                     }
                 }
                 StashEvent::ChoicesRead { seq, rows, rates, err } => {

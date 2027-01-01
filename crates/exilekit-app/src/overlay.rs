@@ -169,6 +169,35 @@ pub fn clipboard_image() -> Option<RgbImage> {
     backend().clipboard_image()
 }
 
+/// The native handle of a window of the app, 0 when it has none.
+pub fn native_handle(window: &gpui::Window) -> usize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as usize,
+        _ => 0,
+    }
+}
+
+/// Gives a window another inner size in pixels and leaves the game in front. `gpui::Window::resize` also activates the window,
+/// which takes the keyboard from the game.
+#[cfg(windows)]
+pub fn resize_behind(hwnd: usize, w: i32, h: i32) {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+    unsafe {
+        let hwnd = hwnd as *mut core::ffi::c_void;
+        let mut outer = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut inner = outer;
+        if GetWindowRect(hwnd, &mut outer) != 0 && GetClientRect(hwnd, &mut inner) != 0 {
+            let (edge_w, edge_h) = (outer.right - outer.left - inner.right, outer.bottom - outer.top - inner.bottom);
+            SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, w + edge_w, h + edge_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn resize_behind(_: usize, _: i32, _: i32) {}
+
 pub fn leave_out(hwnd: usize) -> bool {
     backend().leave_out(hwnd)
 }
