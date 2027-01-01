@@ -104,7 +104,10 @@ pub fn parse(text: &str) -> Item {
         }
     }
     let number = |label: &str| {
-        let digits = body.iter().find_map(|line| NUMBER.captures(line.strip_prefix(label)?.strip_prefix(": ")?));
+        let digits = body.iter().find_map(|line| {
+            let rest = line.strip_prefix(label)?;
+            NUMBER.captures(rest.strip_prefix(": ").or_else(|| rest.strip_prefix(' ').filter(|_| label.contains(':')))?)
+        });
         digits.and_then(|found| found[1].replace([',', '.'], "").parse().ok()).unwrap_or(0)
     };
     let begins = |start: &str| body.iter().any(|line| line.starts_with(start));
@@ -121,7 +124,8 @@ pub fn parse(text: &str) -> Item {
         ilvl: number("Item Level"),
         quality: number("Quality"),
         stack: number("Stack Size").max(1),
-        level: number("Level"),
+        // "Requires: Level 70, 121 Dex" in the game, "Level: 70" in older texts and for gems
+        level: Some(number("Level")).filter(|&level| level > 0).unwrap_or_else(|| number("Requires: Level")),
         sockets: body.iter().filter_map(|line| line.strip_prefix("Sockets:")).map(|s| s.split_whitespace().count()).sum(),
         corrupted: twice || body.contains(&"Corrupted"),
         twice,
@@ -162,4 +166,15 @@ fn explicit(sections: &[Vec<&str>], text: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     (mods, fractured)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn the_needed_level_is_read_in_every_form() {
+        let level = |line: &str| parse(&format!("Item Class: Rings\nRarity: Rare\nDire Loop\nRuby Ring\n--------\n{line}\n--------\nItem Level: 80")).level;
+        assert_eq!(["Requires: Level 70, 121 Dex", "Requires: Level 48", "Level: 19", "Requires: 20 Dex"].map(level), [70, 48, 19, 0]);
+    }
 }
