@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! What the test suite and the test suite ask of items.py, and what every other test takes for granted.
+//! How the text of an item is read, which every other test takes for granted.
 use exilekit::items::{bare, is_item, parse, read_items};
 use std::fs;
 

@@ -182,10 +182,6 @@ impl WaystonesState {
         waystone::search(&self.current.to_choice(), &self.known)
     }
 
-    pub fn too_long(&self) -> bool {
-        self.search_words().len() > LIMIT
-    }
-
     pub fn on_changed(&mut self) {
         self.save_state();
         if self.auto_copy {

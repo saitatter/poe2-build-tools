@@ -49,7 +49,6 @@ pub struct InstillRow {
     pub effect: String,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn rank(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -140,7 +139,6 @@ pub fn rank(
     Ok((worn, rows))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn report(
     worn: &str,
     rows: &[InstillRow],
@@ -204,7 +202,6 @@ pub fn report(
     lines.join("\n")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn Runner,
     xml: &[u8],

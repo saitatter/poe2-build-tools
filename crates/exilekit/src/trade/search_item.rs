@@ -35,7 +35,6 @@ pub fn query(market: &mut Market, name: &str, unique: bool, min_ilvl: Option<u32
     Ok(Value::Object(q))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn find(
     market: &mut Market,
     name: &str,

@@ -79,7 +79,6 @@ pub fn best_value(rows: &[Row], price: impl Fn(&Row) -> Option<f64>) -> Option<&
     best.map(|(r, _)| r)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn report(
     slot: &str,
     sockets: &[String],
@@ -166,7 +165,6 @@ pub fn report(
     lines.join("\n")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn Runner,
     xml: &[u8],

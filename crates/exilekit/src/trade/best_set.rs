@@ -301,7 +301,6 @@ pub fn improve<T>(
     Ok((now, value))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn Runner,
     xml: &[u8],

@@ -2,7 +2,7 @@
 //! What passives are worth in PoB, which swaps gain damage, and campaign rewards the build does not have.
 use crate::{
     config::Settings,
-    measure::{TempTextFile, UPTIME, after_hit, average, boss, change, lasting, legend, percent, tables, unless_hit},
+    measure::{TempTextFile, after_hit, average, boss, change, lasting, legend, percent, tables, unless_hit},
     pob_engine::Runner,
 };
 use regex::Regex;
@@ -148,7 +148,6 @@ pub struct Tree {
 }
 
 impl Tree {
-    #[allow(clippy::too_many_arguments)]
     pub fn build(
         engine: &mut dyn Runner,
         xml: &[u8],
@@ -387,7 +386,6 @@ pub fn not_counted(effect: &str, conditions: &str) -> String {
     if missing.is_empty() { String::new() } else { format!(" [NOT COUNTED while off, run again with conditions={}]", missing.join(",")) }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn swaps(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -462,5 +460,3 @@ pub fn campaign(engine: &mut dyn Runner, xml: &[u8]) -> Result<String, String> {
     let tail = if missing.is_empty() { String::new() } else { format!("\nNot in the build (check in game, the import may miss some):\n{}", missing.join("\n")) };
     Ok(format!("{} of {} campaign rewards are in the build.{tail}", rows.len() - missing.len(), rows.len()))
 }
-
-pub const DEFAULT_UPTIME: f64 = UPTIME;

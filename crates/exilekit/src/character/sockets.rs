@@ -41,7 +41,6 @@ fn key_size(kind: &str) -> usize {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn measure_rows(
     engine: &mut dyn Runner,
     xml: &[u8],

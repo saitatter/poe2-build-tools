@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 /// Predicted price in exalted below which an item is considered likely cheap.
@@ -57,10 +56,6 @@ const HUBER_DELTA: f64 = 2.5;
 const MAX_BINS: usize = 16;
 
 const DOC_NAME: &str = "price_models";
-
-fn now_secs() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
-}
 
 /// Summary metadata of the trained pure-Rust GBDT models for one league.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -699,7 +694,7 @@ pub fn ready(data_dir: &Path, league: &str) -> Option<ModelSummary> {
 
 /// Train (or retrain) the pure-Rust GBDT price models for `league` from `data/exilekit.db` and persist them.
 pub fn train(data_dir: &Path, league: &str) -> Result<ModelSummary, String> {
-    let now = now_secs();
+    let now = store::now();
     let examples = collect_examples(data_dir, league, now);
     if examples.len() < MIN_GLOBAL_EXAMPLES {
         return Err(format!(
@@ -753,7 +748,7 @@ pub fn train(data_dir: &Path, league: &str) -> Result<ModelSummary, String> {
 }
 
 fn ensure_fresh(data_dir: &Path, league: &str) -> Option<PriceModels> {
-    let now = now_secs();
+    let now = store::now();
     let cur_count = source_count(data_dir, league);
     if let Some(kept) = load_models(data_dir, league) {
         let age = (now - kept.summary.trained_at).max(0.0);
@@ -790,12 +785,6 @@ pub fn of(data_dir: &Path, items: &[Item], league: &str) -> (HashMap<usize, f64>
     (out, None)
 }
 
-/// Predict the price of a single item in exalted orbs, if trained models exist for `league`.
-pub fn predict_one(data_dir: &Path, item: &Item, league: &str) -> Option<f64> {
-    let models = ensure_fresh(data_dir, league)?;
-    models.predict_item(item)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,7 +796,7 @@ mod tests {
     fn gbdt_learns_price_ordering_and_synergy_from_store() {
         let dir = tempdir().unwrap();
         let data = dir.path();
-        let now = now_secs();
+        let now = store::now();
         let mut rows = Map::new();
 
         // Generate 120 synthetic Rare Rings where Life + Resistance together fetch much higher prices

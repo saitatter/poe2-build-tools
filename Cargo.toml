@@ -8,6 +8,10 @@ license = "AGPL-3.0-only"
 repository = "https://github.com/saitatter/poe2-tools"
 publish = false
 
+[workspace.lints.clippy]
+# what a calculation needs is named at its call, not packed in a struct for one use
+too_many_arguments = "allow"
+
 [profile.release]
 lto = "thin"
 strip = true

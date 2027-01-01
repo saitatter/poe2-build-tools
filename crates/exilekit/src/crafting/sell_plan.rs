@@ -172,7 +172,6 @@ pub fn judge(steps: &[Step], bench: &mut Bench, buyers: &mut Buyers, start: &[Mo
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],

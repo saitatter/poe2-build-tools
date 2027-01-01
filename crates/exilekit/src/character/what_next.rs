@@ -169,7 +169,6 @@ pub fn listed(data_folder: &Path, name: &str, budget: f64, now: Option<f64>, xml
     found
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn report(
     rows: &[NextRow],
     steps: &[NextRow],
@@ -225,7 +224,6 @@ pub fn report(
     lines.join("\n")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn Runner,
     xml: &[u8],

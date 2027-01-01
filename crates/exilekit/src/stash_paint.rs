@@ -340,7 +340,6 @@ fn draw_text_rgb(dst: &mut RgbImage, mut x: i32, y: i32, max_x: i32, text: &str,
     x
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn paint(
     picture: &RgbImage,
     grid: Grid,
@@ -356,41 +355,6 @@ pub fn paint(
     paint_inner(picture, grid, items, rates, size, shown, marked, empty, icons, &empty_colors, true)
 }
 
-/// Paints the stash grid, item artwork, dimming, and verdict borders without bitmap text badges
-/// (used by the GPUI app which renders native crisp DirectWrite badges and orb icons on top).
-#[allow(clippy::too_many_arguments)]
-pub fn paint_frames(
-    picture: &RgbImage,
-    grid: Grid,
-    items: &[StashItem],
-    rates: &BTreeMap<String, f64>,
-    size: (u32, u32),
-    shown: impl Fn(&StashItem) -> bool,
-    marked: Option<usize>,
-    empty: &[Cell],
-) -> (RgbImage, f64, (i32, i32)) {
-    let empty_colors = ColorMap::new();
-    paint_frames_colored(picture, grid, items, rates, size, shown, marked, empty, &empty_colors)
-}
-
-/// Same as `paint_frames`, applying user-customized verdict colours and subtle cell tints.
-#[allow(clippy::too_many_arguments)]
-pub fn paint_frames_colored(
-    picture: &RgbImage,
-    grid: Grid,
-    items: &[StashItem],
-    rates: &BTreeMap<String, f64>,
-    size: (u32, u32),
-    shown: impl Fn(&StashItem) -> bool,
-    marked: Option<usize>,
-    empty: &[Cell],
-    colors: &ColorMap,
-) -> (RgbImage, f64, (i32, i32)) {
-    let none = HashMap::new();
-    paint_inner(picture, grid, items, rates, size, shown, marked, empty, &none, colors, false)
-}
-
-#[allow(clippy::too_many_arguments)]
 fn paint_inner(
     picture: &RgbImage,
     grid: Grid,
@@ -433,7 +397,6 @@ impl TabBackground {
         self.render(items, &BTreeMap::new(), shown, marked, &[], &HashMap::new(), colors, false)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render<'a>(
         &self,
         items: impl Iterator<Item = &'a StashItem>,

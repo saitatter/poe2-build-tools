@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The parts of the test suite, the test suite and the test suite about the ledger of what was listed and sold.
+//! The ledger of what was listed and sold.
 mod common;
 use common::Hands;
 use exilekit::{

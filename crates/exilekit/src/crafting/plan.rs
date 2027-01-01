@@ -67,7 +67,6 @@ pub struct Steps {
 }
 
 impl Steps {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         rarity: &str,
         class: &str,

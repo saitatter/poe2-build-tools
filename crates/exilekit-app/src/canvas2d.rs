@@ -35,20 +35,6 @@ impl Canvas2D {
         Canvas2D { pixmap }
     }
 
-    pub fn from_rgba(img: &RgbaImage) -> Self {
-        let mut pixmap = Pixmap::new(img.width().max(1), img.height().max(1)).expect("valid pixmap size");
-        let dst = pixmap.data_mut();
-        for (src, chunk) in img.pixels().zip(dst.as_chunks_mut::<4>().0) {
-            let [r, g, b, a] = src.0;
-            let af = f32::from(a) / 255.0;
-            chunk[0] = (f32::from(r) * af).round() as u8;
-            chunk[1] = (f32::from(g) * af).round() as u8;
-            chunk[2] = (f32::from(b) * af).round() as u8;
-            chunk[3] = a;
-        }
-        Canvas2D { pixmap }
-    }
-
     pub fn into_rgba(self) -> RgbaImage {
         let w = self.pixmap.width();
         let h = self.pixmap.height();
@@ -92,7 +78,6 @@ impl Canvas2D {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: Option<[u8; 4]>, stroke_col: Option<([u8; 4], f32)>) {
         let Some(path) = build_rounded_rect(x, y, w, h, radius) else { return };
         if let Some(c) = fill {
@@ -123,7 +108,6 @@ impl Canvas2D {
         self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn stroke_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, color: [u8; 4], dash: Option<&[f32]>) {
         let mut pb = PathBuilder::new();
         pb.move_to(x0, y0);
@@ -218,7 +202,6 @@ impl Canvas2D {
     }
 
     /// Fill a rectangle with a linear gradient from `(x0, y0)` to `(x1, y1)`.
-    #[allow(clippy::too_many_arguments)]
     pub fn fill_rect_gradient(&mut self, x: f32, y: f32, w: f32, h: f32, x0: f32, y0: f32, x1: f32, y1: f32, stops: &[(f32, [u8; 4])]) {
         let Some(rect) = tiny_skia::Rect::from_xywh(x, y, w, h) else { return };
         let gstops: Vec<GradientStop> = stops.iter().map(|&(pos, c)| GradientStop::new(pos, Color::from_rgba8(c[0], c[1], c[2], c[3]))).collect();
@@ -286,7 +269,6 @@ impl Canvas2D {
     }
 
     /// Draw a cropped sub-rectangle `(sx, sy, sw, sh)` of `src` scaled to `(dx, dy, dw, dh)`.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw_image_sub(&mut self, src: &RgbaImage, sx: u32, sy: u32, sw: u32, sh: u32, dx: i32, dy: i32, dw: u32, dh: u32) {
         if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
             return;
@@ -302,7 +284,6 @@ impl Canvas2D {
 
     /// Draw anti-aliased TrueType text with optional outline stroke (using Windows Arial Bold / Segoe UI Bold).
     /// `center = true` centers horizontally & vertically around `(x, y)`; `center = false` puts baseline at `y` starting at `x`.
-    #[allow(clippy::too_many_arguments)]
     pub fn draw_text(&mut self, text: &str, x: f32, y: f32, size: f32, color: [u8; 4], stroke: Option<([u8; 4], f32)>, center: bool, use_segoe: bool) {
         let bytes = if use_segoe { SEGOE_BOLD.as_deref() } else { ARIAL_BOLD.as_deref() };
         let Some(font_bytes) = bytes else { return };
@@ -506,7 +487,6 @@ fn blit_alpha(pixmap: &mut Pixmap, alpha_buf: &[u8], gw: u32, gh: u32, ox: i32, 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn blit_alpha_dilated(pixmap: &mut Pixmap, alpha_buf: &[u8], gw: u32, gh: u32, ox: i32, oy: i32, color: [u8; 4], r: i32) {
     let r = r.clamp(1, 5);
     let pad = r as usize;

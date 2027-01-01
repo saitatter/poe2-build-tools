@@ -256,7 +256,6 @@ pub struct Watch {
 }
 
 impl Watch {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         follow: Option<Follow>,
         asked: bool,

@@ -109,25 +109,6 @@ pub fn load_planner(source: &str) -> Result<PlannerData, String> {
     Ok((profiles, items))
 }
 
-pub fn final_nodes(variant: &Value) -> Vec<i64> {
-    let mut nodes = vec![];
-    for step in variant["history"].as_array().into_iter().flatten() {
-        if let Some(id) = step.as_i64() {
-            nodes.push(id);
-            continue;
-        }
-        for id in step["add"].as_array().into_iter().flatten().filter_map(Value::as_i64) {
-            nodes.push(id);
-        }
-        for id in step["remove"].as_array().into_iter().flatten().filter_map(Value::as_i64) {
-            if let Some(pos) = nodes.iter().position(|&n| n == id) {
-                nodes.remove(pos);
-            }
-        }
-    }
-    nodes
-}
-
 fn jewel_base(base_id: &str) -> Option<&'static str> {
     match base_id.rsplit('/').next()? {
         "JewelStr" => Some("Ruby"),
@@ -526,7 +507,6 @@ impl Converter {
 }
 
 /// Convert all `*.build` files in `builds_dir` into one PoB XML at `out`.
-#[allow(clippy::too_many_arguments)]
 pub fn convert_dir(
     pob: &Path,
     builds_dir: &Path,

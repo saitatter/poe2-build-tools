@@ -35,6 +35,7 @@
 - Explosives you place in the game are recognised on its map, and the plan goes on from the last one with as little change as possible. They stay drawn in grey when the game hides them, joined to the detonator. How many are left is read from the game, so the count is right also when some were placed unseen. While you walk, the walls are read again from several pictures of the map, and the plan changes when it turns out to go through one. How far apart you place explosives is remembered for the next maps.
 
 ### Refactors
+- Removed code, dependencies and an icon that nothing used, and comments that named files of the former Python version.
 - Kept existing Path of Exile 2 profiles in place and reserved a separate directory for the first game. Trade links now use consistent URL encoding across the desktop app and CLI.
 - Load Expedition, Waystones, Settings and item artwork on demand. Open reports only when visited and keep automatic sales checks available.
 - Separated To Do, Wealth, Sales and Settings into individual page modules and corrected the MCP command fallback path.

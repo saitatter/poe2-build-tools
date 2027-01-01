@@ -45,7 +45,6 @@ pub fn value_of(price: &Value, rates: &BTreeMap<String, f64>, digest: &HashMap<S
 type TabCopy = (PathBuf, (usize, usize), String);
 type TabMap = HashMap<SameKey, Vec<TabCopy>>;
 
-#[allow(clippy::too_many_arguments)]
 pub fn record(
     data: &Path,
     league: &str,

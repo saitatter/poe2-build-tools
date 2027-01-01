@@ -1188,7 +1188,6 @@ dependencies = [
  "gpui_platform",
  "image",
  "regex",
- "serde",
  "serde_json",
  "smallvec",
  "swash",
@@ -1205,7 +1204,6 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "exilekit",
- "image",
  "regex",
  "serde_json",
  "tempfile",

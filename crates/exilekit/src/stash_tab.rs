@@ -41,15 +41,6 @@ pub const SAYS: [(Option<&str>, &str); 9] = [
     (None, "NOT PRICED YET"),
 ];
 
-pub const LEGEND: [(&str, &str); 6] = [
-    ("head", "WHAT THE MARKS MEAN"),
-    ("plain", "Green frame: sell. Purple: craft first. Blue: better than what you wear."),
-    ("plain", "Orange: check by hand. Brown: salvage or disenchant. Grey: little value."),
-    ("plain", "Blue price at the bottom: what you listed it for."),
-    ("plain", "A question mark after a price: few listings, or far apart."),
-    ("plain", "no price: nothing was found, not worth nothing."),
-];
-
 macro_rules! pat {
     ($name:ident, $re:expr) => {
         static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($re).unwrap());

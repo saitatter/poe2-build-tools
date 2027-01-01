@@ -235,7 +235,6 @@ pub type TableLines = Vec<Vec<String>>;
 pub type TablesResult = Vec<Vec<TableLines>>;
 pub type MeasuredSlots = (HashMap<(usize, String), Numbers>, HashMap<String, (String, String)>);
 
-#[allow(clippy::too_many_arguments)]
 pub fn tables(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -343,7 +342,6 @@ pub fn legend(conditions: &str, sometimes: &str, uptime: f64, disabled: &str, eh
 }
 
 /// The lines of `script` for the first skill with `HIT` added to `conditions`.
-#[allow(clippy::too_many_arguments)]
 pub fn after_hit(
     engine: &mut dyn Runner,
     xml: &[u8],

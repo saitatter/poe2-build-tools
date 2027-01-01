@@ -284,7 +284,7 @@ end
 -- a Lua file beside the script that several scripts use, as a function
 function shared(name) return assert(loadfile(SCRIPT:match("^(.*/)") .. name)) end
 
--- texts written by text_file() in measure.py
+-- texts written by TempTextFile in measure.rs
 function readItems(path)
   local file, texts = assert(io.open(path, "rb")), {}
   for text in file:read("*a"):gmatch("[^\30]+") do texts[#texts + 1] = text end
@@ -478,7 +478,7 @@ function overLimit()
   return over
 end
 
--- the numbers every item comparison uses, tab separated (order: FIELDS in measure.py); o: the output of quick() or recalc(), if known
+-- the numbers every item comparison uses, tab separated (order: FIELDS in measure.rs); o: the output of quick() or recalc(), if known
 function buildNumbers(o)
   local charms = 0
   o = o or (quick())

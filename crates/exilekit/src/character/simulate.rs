@@ -32,7 +32,6 @@ pub fn missing(row: &Numbers) -> Vec<String> {
     found
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn simulate(
     engine: &mut dyn Runner,
     xml: &[u8],

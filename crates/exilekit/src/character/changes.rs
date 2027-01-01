@@ -149,7 +149,6 @@ pub fn split(text: &str) -> SplitResult {
     (lines, notes)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],

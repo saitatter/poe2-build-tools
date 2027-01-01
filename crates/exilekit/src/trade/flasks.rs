@@ -123,7 +123,6 @@ pub fn describe(values: &[f64], mana: bool) -> String {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn report(
     engine: &mut dyn Runner,
     xml: &[u8],

@@ -214,7 +214,6 @@ pub fn least_needed(results: &HashMap<(usize, String), Numbers>, worn: &[String]
         .unwrap_or_default()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn weights(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -290,7 +289,6 @@ pub fn weights(
     Ok((found, needs))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn full_weights(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -546,7 +544,6 @@ pub type MeasuredBatch = (Vec<(Value, f64, String)>, Vec<String>, usize);
 pub type RankSummary = (f64, f64, String, String);
 
 /// `(price, score, damage per skill, EHP %, (index, index))` pairs for two-ring combinations.
-#[allow(clippy::too_many_arguments)]
 pub fn best_pairs(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -829,7 +826,6 @@ pub fn offer_row_json(market: &Market, row: &OfferRow, owner: &(Value, f64, Stri
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn collect(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -1041,7 +1037,6 @@ pub fn unranked(market: &mut Market, name: &str, budgets: &[i64], level: u32, op
     Ok(lines.join("\n"))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn rank(
     engine: &mut dyn Runner,
     xml: &[u8],

@@ -11,7 +11,6 @@ use std::{
 
 pub const ORBS: [(&str, &str); 3] = [("ex", "exalted"), ("chaos", "chaos"), ("div", "divine")];
 pub const PAGES: [(&str, &str); 2] = [("page_waystones", "waystone-15"), ("page_expedition", "expedition-logbook")];
-pub const STASH: &str = "https://cdn.poe2db.tw/image/Art/2DItems/Hideout/Stash.webp";
 pub const IMAGES: &str = "https://web.poecdn.com";
 const MOST_ITEM: usize = 2_000_000;
 

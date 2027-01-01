@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Offline tests of image reading and drawing: stash tab grid/hand/paint, Expedition icons/detonator/counter/walls/follow
-//!.
+//! Offline tests of image reading and drawing: stash tab grid/hand/paint, Expedition icons/detonator/counter/walls/follow.
 use exilekit::{
     expedition::{
         self, Marks, Target, counter,

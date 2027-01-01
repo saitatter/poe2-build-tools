@@ -52,7 +52,6 @@ pub fn report(name: &str, slot: &str, rows: &HashMap<String, Vec<OutcomeRow>>, c
     lines.join("\n")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],

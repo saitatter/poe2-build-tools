@@ -192,7 +192,6 @@ pub fn identify(lines: &[(String, String)], affixes: &[AffixDef], limit: usize, 
         values[index].iter().zip(&total).all(|(&v, &(a, b))| a - 0.51 <= v && v <= b + 0.51)
     };
 
-    #[allow(clippy::too_many_arguments)]
     fn solve(
         index: usize,
         lines: &[(String, String)],
@@ -697,7 +696,6 @@ fn between_vec(points: &[(f64, Vec<f64>)], at: f64) -> Vec<f64> {
     pts.last().map(|p| p.1.clone()).unwrap_or_default()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn study(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],
@@ -993,7 +991,6 @@ pub fn study(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn confirm(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],
@@ -1029,7 +1026,6 @@ pub fn confirm(
     Ok((ok, tried.len(), err))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn value(
     engine: &mut dyn crate::pob_engine::Runner,
     xml: &[u8],

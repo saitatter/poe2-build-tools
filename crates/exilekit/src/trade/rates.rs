@@ -116,11 +116,6 @@ impl Market {
         Ok(self.ninja.clone().expect("read just now"))
     }
 
-    /// (the prices of poe.ninja as they were last read, empty when never; whether ninja() answers from them without a download)
-    pub fn kept_rates(&self) -> Result<(Arc<Values>, bool)> {
-        self.known(&self.named("ninja"))?.map_or(Ok((Arc::default(), false)), |(value, age)| Ok((read(value)?, age < 1.0)))
-    }
-
     /// Reads the prices of poe.ninja again before they are too old, so that no price check has to wait for that.
     pub fn renew(&mut self) -> Result<()> {
         self.cached(&self.named("ninja"), 0.75, 0.0, Self::load_ninja)?;

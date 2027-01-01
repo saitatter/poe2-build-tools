@@ -73,7 +73,7 @@ dated 2026-08-25 for patch 0.5.4, read 2026-12-27). GGG publishes no odds and no
 Most come from Ritual; the Abyss ones need area level 65+. Reported as no longer obtainable: Corruption,
 Homogenising (Exaltation, Coronation), Greater Annulment, the Alchemy side omens, Recombination.
 
-The planner (`craft_plan.py`) uses every omen above except the Divine and Chance ones and Putrefaction (it replaces the whole item).
+The planner (`crates/exilekit/src/crafting/plan.rs`) uses every omen above except the Divine and Chance ones and Putrefaction (it replaces the whole item).
 Catalysing Exaltation: 20% quality is taken as five times the weight of the favoured modifiers (poe2wiki.net as quoted by a web search,
 2026-12-28; the page itself was not read, and the game gives no number). With Greater Exaltation it assumes that the minimum level
 of a Greater or Perfect Exalted Orb applies to both modifiers; players discussed it without an official answer

@@ -32,10 +32,6 @@ impl<R: Runner + Send> Login<R> {
     pub fn with_args(engine: R, xml: Vec<u8>, args: BTreeMap<String, String>) -> Self {
         Login { engine: Mutex::new(engine), xml, user_dir: None, override_args: Some(args) }
     }
-
-    pub fn with_user_dir(engine: R, xml: Vec<u8>, user_dir: PathBuf) -> Self {
-        Login { engine: Mutex::new(engine), xml, user_dir: Some(user_dir), override_args: None }
-    }
 }
 
 impl<R: Runner + Send> Wire for Login<R> {

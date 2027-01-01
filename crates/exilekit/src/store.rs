@@ -216,7 +216,8 @@ impl Drop for Hold<'_> {
     }
 }
 
-fn now() -> f64 {
+/// The time by which the store dates what it keeps, in seconds.
+pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
 }
 
