@@ -55,6 +55,7 @@ fn the_installer_of_a_release() {
     let good = json!(format!("sha256:{ABC}"));
     let found = release(update::INSTALLER, &url, good.clone());
     assert_eq!(found.installer, Some(Installer { url: url.clone(), size: 3, sha256: ABC.into() }));
+    assert!(release(update::INSTALLER, &url.to_lowercase(), good.clone()).installer.is_some());
     // without a checksum, from elsewhere or under another name there is only the page
     assert_eq!(release(update::INSTALLER, &url, json!(null)).installer, None);
     assert_eq!(release(update::INSTALLER, "https://github.com/someone/else/releases/download/v9.0.0/x.exe", good.clone()).installer, None);

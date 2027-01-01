@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml"><img src="https://github.com/saitatter/poe2-tools/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/saitatter/ExileKit/actions/workflows/tests.yml"><img src="https://github.com/saitatter/ExileKit/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/platform-Windows-2563eb" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/MCP-42%20tools-b45309" alt="MCP server with 42 tools">
@@ -244,7 +244,7 @@ that is measured on your character.
 
 **The app, with everything it needs** (no Python):
 
-1. Get the installer from the [releases](https://github.com/saitatter/poe2-tools/releases), or the portable zip, which keeps its data in its own
+1. Get the installer from the [releases](https://github.com/saitatter/ExileKit/releases), or the portable zip, which keeps its data in its own
    folder. The programs are not signed, so Windows may ask before the first start.
 2. Open **ExileKit** and fill in the **Settings**: league, account, character, build, skills.
 3. In Path of Building, log in (Import/Export -> "Authorize with Path of Exile") and save a build with the name from the Settings.

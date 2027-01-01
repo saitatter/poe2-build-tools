@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixes
+- **Update now** finds the installer under the new name of the project on GitHub.
+
+### Docs
+- The project on GitHub is called ExileKit, as the app is; it was poe2-tools. Old links still lead there.
+- v0.2.0 was not published, so this is the first release with everything listed under it.
+
 ## v0.2.0 (2027-01-01)
 
 ### Features

@@ -13,7 +13,7 @@ use std::{
 /// The installer among the files of a release, as packaging/installer.iss names it.
 pub const INSTALLER: &str = "exilekit-windows-x64-installer.exe";
 /// Where the files of every release are.
-pub const FILES: &str = "https://github.com/saitatter/poe2-tools/releases/download/";
+pub const FILES: &str = "https://github.com/saitatter/ExileKit/releases/download/";
 
 /// Whether the installer put this program there. A portable one and a build of the source are replaced by hand.
 pub fn installed(program_dir: &Path) -> bool {

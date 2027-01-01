@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const DAY: f64 = 24.0 * 3600.0;
-pub const LATEST: &str = "https://api.github.com/repos/saitatter/poe2-tools/releases/latest";
+pub const LATEST: &str = "https://api.github.com/repos/saitatter/ExileKit/releases/latest";
 
 /// Asks GitHub for the latest release; 404 (no release yet) returns an empty Release.
 pub fn ask_github() -> Result<Release, String> {
@@ -43,7 +43,8 @@ pub fn release_of(data: &Value) -> Release {
 /// The installer of a release, if it is a file of this project with a checksum: it is going to be started.
 fn installer_of(kept: &Value) -> Option<Installer> {
     let (url, size, sha256) = (kept["url"].as_str()?, kept["size"].as_u64()?, kept["sha256"].as_str()?.to_lowercase());
-    let good = url.starts_with(update::FILES) && size > 0 && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
+    let ours = url.get(..update::FILES.len()).is_some_and(|start| start.eq_ignore_ascii_case(update::FILES)); // GitHub minds no capitals
+    let good = ours && size > 0 && sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
     good.then(|| Installer { url: url.into(), size, sha256 })
 }
 
