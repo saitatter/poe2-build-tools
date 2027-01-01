@@ -96,7 +96,7 @@ impl StashState {
         self.reads_again = (!last).then_some((since, done + 1));
         // Without the frame and the prices beside the list. Another part every time, because a picture that is the same is misread the same.
         let share = |of: f64| (f64::from(game.h) * of).round() as i32;
-        let (left, right) = (share([0.0, 0.1, 0.15][done]), share([0.505, 0.5, 0.51][done]));
+        let (left, right) = (share([0.0, 0.1, 0.15][done]), share([0.505, 0.5, 0.505][done]));
         let part = ScreenBox::new(game.x + left, game.y, right - left, game.h);
         if let (Some(picture), Some(tx)) = (overlay::picture(part), &self.ocr_tx) {
             let _ = tx.send(Shot { seq: self.ocr_seq, picture, left, high: game.h, drift: self.list_drift, last });

@@ -89,7 +89,7 @@ fn a_list_without_a_single_price_is_still_a_list() {
         choices(&lines(&SEEN[9..]), &have(), 1440.0).is_empty() && choices(&lines(&SEEN[..1]), &have(), 1440.0).len() == 1 && choices(&[], &have(), 1440.0).is_empty()
     );
     // also when a skill without a price stands above it
-    let mixed = [(218.0, 715.0, "Skill Level 20: Conductive Runes"), (229.0, 715.0, "2x Gemcutter's Prism")];
+    let mixed = [(166.0, 715.0, "Skill Level 20: Conductive Runes"), (229.0, 715.0, "2x Gemcutter's Prism")];
     assert_eq!(choices(&lines(&mixed), &have(), 1440.0).len(), 2);
 
     // a full list of 6 Skill Level 20 rows above a single poe.ninja-priced rune at the bottom must keep all 7 rows
@@ -148,8 +148,8 @@ fn another_picture_fills_in_what_the_first_one_missed() {
     let line = |top: f64, right: f64, text: &str| Line { top, right, text: text.into() };
     let mut seen = vec![line(222.0, 660.0, "lx Swift"), line(348.0, 714.0, "lx Orb of Alchemy")];
     join_lines(&mut seen, vec![line(223.0, 714.0, "lx Swift Alloy"), line(285.0, 714.0, "lx Cyclonic Alloy"), line(348.0, 713.0, "lx 0rb of Alch")], 1440.0);
-    seen.sort_by(|a, b| a.top.total_cmp(&b.top));
-    assert_eq!(seen.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["lx Swift Alloy", "lx Cyclonic Alloy", "lx Orb of Alchemy"]);
+    let values = BTreeMap::from(["swift alloy", "cyclonic alloy", "orb of alchemy"].map(|name| (name.to_owned(), 1.0)));
+    assert_eq!(choices(&seen, &values, 1440.0).iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Swift Alloy", "Cyclonic Alloy", "Orb of Alchemy"]);
 
     // rows 2 and 6 of a list of 7
     let round = |tops: &[f64]| gaps(tops, 1440.0).iter().map(|t| t.round()).collect::<Vec<_>>();
@@ -165,4 +165,15 @@ fn a_mark_after_the_name_does_not_move_its_edge() {
     let line = line_of(&[word(540.0, "lx"), word(640.0, "Adaptive"), word(714.0, "Alloy"), word(737.0, "'")]).unwrap();
     assert_eq!((line.right, line.text.as_str()), (714.0, "lx Adaptive Alloy"));
     assert_eq!(line_of(&[word(540.0, "-")]), None);
+}
+
+#[test]
+fn a_wrong_first_reading_does_not_hide_the_right_one() {
+    // as read on pictures of the user's list: the frame as "l'" with the row, and a name cut off at its edge
+    for wrong in [(285.0, 761.0, "lx Glassblower's Bauble l'"), (291.0, 720.0, "ily Glassb"), (285.0, 714.0, "lx Glassblower's Ba")] {
+        let mut read = lines(&[(229.0, 715.0, "2x Gemcutter's Prism"), wrong, (355.0, 715.0, "lx Orb of Transmutation")]);
+        join_lines(&mut read, lines(&[(229.0, 714.0, "2x Gemcutter's Prism"), (285.0, 714.0, "lx Glassblower's Bauble")]), 1440.0);
+        let rows = choices(&read, &have(), 1440.0);
+        assert_eq!(rows.iter().map(|r| r.low).collect::<Vec<_>>(), [Some(10.0), Some(3.0), Some(0.3)], "{wrong:?}: {rows:?}");
+    }
 }

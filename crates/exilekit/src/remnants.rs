@@ -243,9 +243,18 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     let (first, last) = aligned.fold((f64::MAX, f64::MIN), |(first, last), r| (first.min(r.line.top), last.max(r.line.top)));
     let room = high * 0.05; // one line above and below the known ones may be a choice without a price
     let inside = |r: &&&Read| (r.line.right - edge).abs() <= same && (first - room..=last + room).contains(&r.line.top) && letters(&r.name).len() >= 4;
-    let mut rows: Vec<Row> = all
+    // Of several readings of a row the one with a price counts, then the longest.
+    let mut best: Vec<&Read> = vec![];
+    for r in all.iter().filter(inside) {
+        let worth = |r: &Read| (r.known.is_some(), letters(&r.line.text).len());
+        match best.iter_mut().find(|old| (old.line.top - r.line.top).abs() <= high * 0.015) {
+            Some(old) if worth(r) > worth(old) => *old = r,
+            Some(_) => {}
+            None => best.push(r),
+        }
+    }
+    let mut rows: Vec<Row> = best
         .iter()
-        .filter(inside)
         .map(|r| {
             let (name, range) = r.known.as_ref().map_or((&r.name, None), |known| (&known.name, known.range));
             let stack = f64::from(r.count.unwrap_or(1).max(1));
@@ -265,16 +274,15 @@ pub fn line_of(words: &[(f64, f64, String)]) -> Option<Line> {
     Some(Line { top: words[0].0, right: words[end].1, text })
 }
 
-/// Adds what another picture of the same list shows: one reading can miss a line or the end of it.
+/// Adds what another picture of the same list shows: one reading can miss a line or the end of it, or take the frame for a part of it.
+/// So readings that differ are all kept, and [`choices`] takes the best one of every row.
 pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
     let same = high * SAME_EDGE;
     for line in more {
-        let (word, beside) = (letters(&line.text), |old: &Line| (old.top - line.top).abs() <= same);
-        if lines.iter().any(|old| beside(old) && ((old.right - line.right).abs() <= same || letters(&old.text).contains(&word))) {
-            continue;
+        let again = |old: &Line| (old.top - line.top).abs() <= same && (old.right - line.right).abs() <= same && letters(&old.text) == letters(&line.text);
+        if !lines.iter().any(again) {
+            lines.push(line);
         }
-        lines.retain(|old| !(beside(old) && word.contains(&letters(&old.text))));
-        lines.push(line);
     }
 }
 
@@ -294,11 +302,11 @@ pub fn gaps(tops: &[f64], high: f64) -> Vec<f64> {
     tops.windows(2).flat_map(between).collect()
 }
 
-/// The part of the screen with the list; a picture that was cut out already stays whole.
+/// The part of the screen with the list, without its frame, which is read as letters at times; a picture that was cut out already stays whole.
 pub fn part_of(image: &image::RgbImage) -> image::RgbImage {
     let (w, h) = (image.width(), image.height());
     if (w as f64) > (h as f64) * 1.3 {
-        let crop_w = ((h as f64 * 0.55).round() as u32).min(w).max(1);
+        let crop_w = ((h as f64 * 0.505).round() as u32).min(w).max(1);
         image::imageops::crop_imm(image, 0, 0, crop_w, h).to_image()
     } else {
         image.clone()
