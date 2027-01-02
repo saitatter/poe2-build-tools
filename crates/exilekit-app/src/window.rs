@@ -940,7 +940,7 @@ impl Render for AppWindow {
         self.viewport_w = f32::from(vp.width).max(600.0);
         self.viewport_h = f32::from(vp.height).max(400.0);
         let side_w = if self.narrow { NARROW } else { WIDE };
-        let exp_vp = ((self.viewport_w - side_w).max(400.0) as f64, (self.viewport_h - 108.0).max(300.0) as f64);
+        let exp_vp = self.map_view.size().unwrap_or((f64::from((self.viewport_w - side_w).max(400.0)), f64::from((self.viewport_h - 108.0).max(300.0))));
         if self.page == "expedition" && ((self.expedition.viewport.0 - exp_vp.0).abs() > 1.0 || (self.expedition.viewport.1 - exp_vp.1).abs() > 1.0) {
             self.expedition.viewport = exp_vp;
         }

@@ -33,6 +33,14 @@ pub(crate) struct MapView {
     shift: bool,
 }
 
+impl MapView {
+    /// The size of the map on the page, once it was drawn.
+    pub(crate) fn size(&self) -> Option<(f64, f64)> {
+        let b = self.canvas_bounds.get().size;
+        (f32::from(b.width) > 1.0 && f32::from(b.height) > 1.0).then(|| (f64::from(f32::from(b.width)), f64::from(f32::from(b.height))))
+    }
+}
+
 impl AppWindow {
     pub(crate) fn edit_expedition_number(&mut self, val: u32) {
         match self.focused_field {
@@ -438,8 +446,11 @@ impl AppWindow {
             .when_some(self.map_cursor(), |el, ring| el.child(ring))
             .child(
                 canvas(
-                    move |bounds, _, _| {
-                        exp_canvas_tracker.set(bounds);
+                    move |bounds, window, _| {
+                        // The picture is fitted to this size, so a new size needs one more drawing.
+                        if exp_canvas_tracker.replace(bounds).size != bounds.size {
+                            window.on_next_frame(|window, _| window.refresh());
+                        }
                     },
                     |_, _, _, _| {},
                 )

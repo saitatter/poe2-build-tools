@@ -284,22 +284,6 @@ impl ExpeditionState {
         self.reach = self.learned_reach();
         marks.ground = if self.use_walls { self.lines.clone() } else { None };
         self.count = marks.tally(self.count);
-        let mut pts: Vec<Point> = marks.targets().into_iter().map(|t| t.at()).collect();
-        if let Some(st) = marks.start {
-            pts.push(st);
-        }
-        if !pts.is_empty() {
-            let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
-            for (x, y) in pts {
-                min_x = min_x.min(x);
-                max_x = max_x.max(x);
-                min_y = min_y.min(y);
-                max_y = max_y.max(y);
-            }
-            self.centre = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
-            let (vw, vh) = self.viewport;
-            self.zoomed = (vw / (max_x - min_x + 160.0)).min(vh / (max_y - min_y + 160.0));
-        }
         let has_start = marks.start.is_some();
         self.marks = Some(marks);
         self.rebuild_preview();
@@ -1091,6 +1075,17 @@ fn restore_marks_json(m: &mut Marks, v: &Value) {
         avoid: v["avoid"].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_f64()?, x[2].as_f64()?))).collect(),
     };
     m.restore(&st);
+}
+
+#[test]
+fn a_read_map_stays_fitted_to_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = ExpeditionState::new(dir.path().into(), 1, None, 110., 38., Values::default(), true);
+    state.viewport = (600., 400.);
+    state.show_map(RgbImage::new(1200, 1000), None, dir.path().join("marks"));
+    state.ready(Marks::new(vec![Target::new("remnant", 300., 300.), Target::new("remnant", 340., 320.)], None), false, None, None);
+    assert_eq!(state.scale(), 0.4);
+    assert_eq!(state.corner(), (-150., 0.));
 }
 
 #[test]
