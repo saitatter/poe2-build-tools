@@ -119,6 +119,7 @@ impl SettingsForm {
             .map(|s| s.parse::<f64>().map_err(|_| format!("invalid budget: {s}")))
             .collect::<Result<Vec<_>, _>>()?;
         let skills = skill_names(&self.skills);
+        let price_key = stash_jobs::hotkey(if self.price_key.trim().is_empty() { "Alt+E" } else { &self.price_key })?.0;
 
         let mut existing = config::read(&self.config_path).unwrap_or_default();
         existing.insert("league".into(), json!(self.league.trim()));
@@ -133,7 +134,7 @@ impl SettingsForm {
         let mut opts = stash_jobs::options(&self.data_dir);
         opts.min_sell = min_sell;
         opts.max_cost = max_cost;
-        opts.price_key = if self.price_key.trim().is_empty() { "Alt+E".into() } else { self.price_key.trim().to_owned() };
+        opts.price_key = price_key;
         opts.craft = self.craft;
         opts.reuse_history = self.reuse_history;
         opts.price_after_collecting = self.price_after_collecting;

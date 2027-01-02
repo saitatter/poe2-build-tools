@@ -54,10 +54,7 @@ impl Backend for FakeBackend {
     fn mouse_pressed(&self) -> bool {
         *self.mouse_down.lock().unwrap()
     }
-    fn keys_all_down(&self, _: &[u16]) -> bool {
-        false
-    }
-    fn keys_any_down(&self, _: &[u16]) -> bool {
+    fn key_down(&self, _: u32) -> bool {
         false
     }
     fn game_box(&self) -> Option<ScreenBox> {

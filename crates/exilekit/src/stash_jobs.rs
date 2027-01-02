@@ -138,7 +138,12 @@ pub fn hotkey(text: &str) -> Result<(String, Vec<u32>), String> {
 }
 
 pub fn price_key(data: &Path) -> (String, Vec<u32>) {
-    hotkey(&options(data).price_key).unwrap_or_else(|_| hotkey("Alt+E").unwrap())
+    price_key_of(&options(data))
+}
+
+/// (how it is written, its virtual-key codes with the modifiers first) of the price check key, Alt+E for one that cannot be.
+pub fn price_key_of(options: &Options) -> (String, Vec<u32>) {
+    hotkey(&options.price_key).unwrap_or_else(|_| hotkey("Alt+E").unwrap())
 }
 
 /// When the public tabs were last read to the end, whoever asked for it.

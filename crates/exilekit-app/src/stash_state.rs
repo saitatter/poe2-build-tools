@@ -185,9 +185,7 @@ pub struct StashState {
     pub checking: bool,
     pub checking_again: bool,
     pub key_label: String,
-    pub key_vks: Vec<u16>,
-    pub key_down: bool,
-    pub key_wanted: Option<f64>,
+    hotkey: overlay::Hotkey,
     pub last_clip_seq: u32,
     pub sight_at: Option<f64>,
     pub panel: Arc<Mutex<PricePanelState>>,
@@ -236,8 +234,7 @@ impl StashState {
         let cut_off_path = data_dir.join("cut_off");
         let icons = IconBank::load(&icons_dir);
         let opts = stash_jobs::options(&data_dir);
-        let (key_label, _) = stash_jobs::price_key(&data_dir);
-        let key_vks = overlay::parse_keys(&key_label);
+        let (key_label, keys) = stash_jobs::price_key(&data_dir);
         let (ev_tx, ev_rx) = mpsc::channel();
 
         let mut colors = stash_paint::ColorMap::new();
@@ -291,9 +288,7 @@ impl StashState {
             checking: true,
             checking_again: false,
             key_label,
-            key_vks,
-            key_down: false,
-            key_wanted: None,
+            hotkey: overlay::Hotkey::new(keys),
             last_clip_seq: overlay::clipboard_change(),
             sight_at: None,
             panel: Arc::new(Mutex::new(PricePanelState::load_with_options(&data_dir))),
@@ -783,7 +778,7 @@ impl StashState {
             return;
         }
         self.checking = !self.checking;
-        self.key_wanted = None;
+        self.hotkey.forget();
         self.sight_at = None;
         if self.checking {
             self.last_clip_seq = overlay::clipboard_change();
@@ -1031,21 +1026,17 @@ impl StashState {
     }
 
     fn poll_hotkey(&mut self) {
-        let before = self.key_down;
-        self.key_down = overlay::key_pressed(&self.key_vks);
-        if self.key_down && !before && overlay::game().is_some() {
-            self.key_wanted = Some(store::now());
+        let press = self.hotkey.look(store::now(), overlay::key_down);
+        if press == overlay::Press::Began {
+            if overlay::game().is_none() {
+                return self.hotkey.forget();
+            }
             self.panel.lock().unwrap().visible = false;
             self.cancel_choices();
             self.warm_ocr();
             return;
         }
-        let Some(wanted_at) = self.key_wanted else { return };
-        if overlay::key_held(&self.key_vks) {
-            return;
-        }
-        self.key_wanted = None;
-        if store::now() - wanted_at > 2.0 {
+        if press != overlay::Press::Done {
             return;
         }
         let Some(box_) = overlay::game() else { return };
@@ -1091,8 +1082,9 @@ impl StashState {
     }
 
     pub fn reload_options(&mut self, opts: &Options) {
-        self.key_label = opts.price_key.clone();
-        self.key_vks = overlay::parse_keys(&self.key_label);
+        let (label, keys) = stash_jobs::price_key_of(opts);
+        self.key_label = label;
+        self.hotkey = overlay::Hotkey::new(keys);
     }
 
     /// Goes on with what was cut off when the app was last open, and from now on keeps the public tabs up to date.
