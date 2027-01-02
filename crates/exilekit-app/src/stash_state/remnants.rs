@@ -20,6 +20,12 @@ use std::{
 
 /// Seconds after the first reading at which the list is read again, for rows that the first picture did not show clearly.
 const AGAIN: [f64; 3] = [0.4, 1.0, 1.8];
+/// Seconds after the list was scrolled at which it is read for the rows that came into view.
+const SETTLED: f64 = 0.3;
+/// The list was scrolled when it moved by this share of the height of the game, a little less than half a row.
+const SCROLLED: f64 = 0.02;
+/// Where a whole row can begin, as shares of that height. Above and below a scrolled list shows cut rows, which are read wrong.
+const WHOLE: (f64, f64) = (0.1445, 0.6195);
 /// Seconds that the words stay when there is no list.
 const NOTE: f64 = 2.5;
 /// Seconds after which an unanswered "Reading..." goes away.
@@ -43,6 +49,7 @@ struct Heard {
     seq: u64,
     lines: Result<Vec<Line>, String>,
     high: f64,
+    drift: i32,
     last: bool,
     /// Set when what is asked for this reading is not wanted any more.
     stop: Arc<AtomicBool>,
@@ -76,6 +83,7 @@ impl StashState {
         self.choices_asked.end();
         self.follows_list = false;
         self.reads_again = None;
+        self.read_at = 0;
         self.note_until = None;
         self.choices.hide();
     }
@@ -96,10 +104,13 @@ impl StashState {
                 }
                 let picture = remnants::part_of(&shot.picture);
                 let lines = reader.as_mut().map_err(|e| e.clone()).and_then(|reader| reader.lines(&picture)).map(|mut lines| {
+                    if shot.drift != 0 {
+                        lines.retain(|line| (WHOLE.0..WHOLE.1).contains(&(line.top / f64::from(shot.high))));
+                    }
                     lines.iter_mut().for_each(|line| (line.top, line.right) = (line.top - f64::from(shot.drift), line.right + f64::from(shot.left)));
                     lines
                 });
-                asked.next(&heard_tx, Heard { seq: shot.seq, lines, high: f64::from(shot.high), last: shot.last, stop: Arc::default() });
+                asked.next(&heard_tx, Heard { seq: shot.seq, lines, high: f64::from(shot.high), drift: shot.drift, last: shot.last, stop: Arc::default() });
             }
         });
         let prices = Prices { settings: self.settings.clone(), icons: self.icons_dir.join("remnants"), latest: newest, tx: self.ev_tx.clone(), open: self.open_market };
@@ -112,8 +123,11 @@ impl StashState {
         self.reads_again = Some((store::now(), 0));
     }
 
-    /// Takes the next picture of the list when it is due and the list does not move.
+    /// Takes the next picture of the list when it is due and the list does not move: soon after the first one, and after it was scrolled.
     pub(super) fn read_again(&mut self, game: ScreenBox, moving: bool) {
+        if self.reads_again.is_none() && !moving && f64::from((self.list_drift - self.read_at).abs()) >= SCROLLED * f64::from(game.h) {
+            self.reads_again = Some((store::now() + SETTLED - AGAIN[1], 1));
+        }
         let Some((since, done)) = self.reads_again else { return };
         if moving || store::now() < since + AGAIN[done] {
             return;
@@ -124,6 +138,7 @@ impl StashState {
         let share = |of: f64| (f64::from(game.h) * of).round() as i32;
         let (left, right) = (share([0.0, 0.1, 0.15][done]), share([0.505, 0.5, 0.505][done]));
         let part = ScreenBox::new(game.x + left, game.y, right - left, game.h);
+        self.read_at = self.list_drift;
         if let (Some(picture), Some(tx)) = (overlay::picture(part), &self.ocr_tx) {
             let _ = tx.send(Shot { seq: self.ocr_seq, picture, left, high: game.h, drift: self.list_drift, last });
         }
@@ -192,7 +207,7 @@ impl Prices {
                 }
                 later.is_none() && self.latest.load(Ordering::Acquire) == seq
             };
-            if let Err(err) = self.price(seq, &lines, now.high, now.last, now.stop, &mut done, &active) {
+            if let Err(err) = self.price(seq, &lines, (now.high, now.drift, now.last), now.stop, &mut done, &active) {
                 self.send(seq, vec![], Rates::new(), Some(err));
             }
             next = later.into_inner();
@@ -207,8 +222,7 @@ impl Prices {
         &self,
         seq: u64,
         lines: &[Line],
-        high: f64,
-        last: bool,
+        (high, drift, last): (f64, i32, bool),
         stop: Arc<AtomicBool>,
         done: &mut HashMap<String, Found>,
         active: &dyn Fn() -> bool,
@@ -225,8 +239,10 @@ impl Prices {
         let rates: Rates = ["divine", "chaos"].into_iter().filter_map(|orb| Some((orb.to_owned(), *values.get(orb)?))).collect();
         let mut rows = rows_of(lines, &values, high, false, done);
         self.send(seq, with_gaps(rows.clone(), high, last), rates.clone(), None);
+        let order = in_view_first(&rows, high, drift);
         enrich(
             &mut rows,
+            &order,
             active,
             |row| {
                 if row.icon.is_some() && !row.gathering {
@@ -281,17 +297,31 @@ fn with_gaps(mut rows: Vec<ChoiceRow>, high: f64, last: bool) -> Vec<ChoiceRow> 
     rows
 }
 
+/// The order in which prices are looked for: what is on the screen before the rows that were scrolled away, because each gem can wait
+/// for its turn at the trade site.
+fn in_view_first(rows: &[ChoiceRow], high: f64, drift: i32) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by_key(|&i| !(WHOLE.0..WHOLE.1).contains(&(f64::from(rows[i].top + drift) / high)));
+    order
+}
+
 // Publish gem prices immediately. Batch icon-only updates until the next price or the end.
-fn enrich(rows: &mut [ChoiceRow], active: impl Fn() -> bool, mut lookup: impl FnMut(&mut ChoiceRow) -> trade::Result<()>, mut publish: impl FnMut(&[ChoiceRow])) {
+fn enrich(
+    rows: &mut [ChoiceRow],
+    order: &[usize],
+    active: impl Fn() -> bool,
+    mut lookup: impl FnMut(&mut ChoiceRow) -> trade::Result<()>,
+    mut publish: impl FnMut(&[ChoiceRow]),
+) {
     let mut dirty = false;
-    for i in 0..rows.len() {
+    for (n, &i) in order.iter().enumerate() {
         if !active() {
             return;
         }
         let row = &mut rows[i];
         if let Err(trade::Error::Limited { .. }) = lookup(row) {
-            for pending in &mut rows[i..] {
-                pending.gathering = false;
+            for &pending in &order[n..] {
+                rows[pending].gathering = false;
             }
             dirty = true;
             break;
@@ -327,6 +357,7 @@ mod tests {
         let mut updates = 0;
         enrich(
             &mut [gem(), gem(), gem()],
+            &[0, 1, 2],
             || true,
             |row| {
                 calls += 1;
@@ -352,6 +383,7 @@ mod tests {
         let mut calls = 0;
         enrich(
             &mut [gem(), gem()],
+            &[0, 1],
             || active.get(),
             |_| {
                 calls += 1;
@@ -408,6 +440,7 @@ mod tests {
             seq,
             lines: Ok(read(&[(222.0, "Skill: Spark"), (285.0, "Skill: Arc"), (348.0, "Skill: Comet")])),
             high: 1440.0,
+            drift: 0,
             last: true,
             stop: Arc::default(),
         };
@@ -430,6 +463,29 @@ mod tests {
 
     fn read(rows: &[(f64, &str)]) -> Vec<Line> {
         rows.iter().map(|&(top, text)| Line { top, right: 714.0, text: text.into() }).collect()
+    }
+
+    #[test]
+    fn what_is_on_the_screen_is_priced_first() {
+        let rows: Vec<ChoiceRow> = (0..14).map(|n| ChoiceRow { top: 222 + 63 * n, ..gem() }).collect();
+        assert_eq!(in_view_first(&rows, 1440.0, 0)[..11], (0..11).collect::<Vec<_>>());
+        assert_eq!(in_view_first(&rows, 1440.0, -162), [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1, 2]);
+    }
+
+    #[test]
+    fn a_scrolled_list_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = StashState::open(Settings::of(dir.path()).unwrap());
+        let game = ScreenBox::new(0, 0, 2560, 1440);
+        state.list_drift = -10;
+        state.read_again(game, false);
+        assert!(state.reads_again.is_none(), "it hardly moved");
+        state.list_drift = -162;
+        state.read_again(game, true);
+        assert!(state.reads_again.is_none(), "it still moves");
+        state.read_again(game, false);
+        let (since, next) = state.reads_again.unwrap();
+        assert!(since + AGAIN[next] > store::now() && since + AGAIN[next] <= store::now() + SETTLED);
     }
 
     #[test]

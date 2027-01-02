@@ -144,6 +144,36 @@ fn other_choices_have_the_picture_of_the_site() {
 }
 
 #[test]
+fn a_rune_beside_the_name_does_not_hide_a_gem() {
+    // as read on the user's pictures of 2027-01-02: the last rune touches the long names
+    let read = [
+        (282.0, 715.0, "N Skill Level 20: Verisium Manifestations"),
+        (332.0, 715.0, "ESkill Level 20: POWered by Verisium"),
+        (395.0, 715.0, "i ESkill Level 20: Remnants of Kalguur"),
+        (470.0, 714.0, "[I-mo Skill Level 20: Grim Pillars"),
+        (597.0, 715.0, "Verisium Pile"),
+        (661.0, 715.0, "Support: Scouring Flame"),
+    ];
+    let mut values = have();
+    let gems = |rows: &[exilekit::remnants::Row]| rows.iter().filter_map(|r| gem_of(&r.name)).map(|(name, level)| (name.to_lowercase(), level)).collect::<Vec<_>>();
+    let wanted = [
+        ("verisium manifestations", Some(20)),
+        ("powered by verisium", Some(20)),
+        ("remnants of kalguur", Some(20)),
+        ("grim pillars", Some(20)),
+        ("scouring flame", None),
+    ]
+    .map(|(name, level)| (name.to_owned(), level));
+    assert_eq!(gems(&choices(&lines(&read), &values, 1440.0)), wanted);
+    // the list does not say how much is in a pile: the price is that of one, and it alone does not hide the gems around it
+    values.insert("verisium".into(), 0.03);
+    let rows = choices(&lines(&read), &values, 1440.0);
+    assert_eq!(gems(&rows), wanted);
+    assert_eq!((rows[4].name.as_str(), rows[4].count, rows[4].low), ("Verisium Pile", None, Some(0.03)));
+    assert!(choices(&lines(&read[4..5]), &values, 1440.0).is_empty(), "one name alone is no list");
+}
+
+#[test]
 fn another_picture_fills_in_what_the_first_one_missed() {
     let line = |top: f64, right: f64, text: &str| Line { top, right, text: text.into() };
     let mut seen = vec![line(222.0, 660.0, "lx Swift"), line(348.0, 714.0, "lx Orb of Alchemy")];

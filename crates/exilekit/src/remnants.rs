@@ -20,6 +20,10 @@ const ALIKE: f64 = 0.84;
 const UNPRICED: usize = 3;
 /// The distance of two rows beside the height of the game: 63 pixels of 1440.
 const ROW: f64 = 0.04375;
+/// So many letters before "Skill Level 20:" are the rune beside it, read as text.
+const RUNE: usize = 12;
+/// The list says "Verisium Pile" and not how much is in it; poe.ninja has the price of one.
+const PILE: &str = "verisiumpile";
 const IMAGES: &str = "https://web.poecdn.com";
 
 macro_rules! pattern {
@@ -34,6 +38,7 @@ pattern!(COUNTED, r"^\W*[\dlI|]+\s*[xX\u{d7}]");
 pattern!(UNCUT, r"^uncut(skill|spirit|support)gem");
 pattern!(LEVEL, r"(\d+)\D*$");
 pattern!(GEM, r"(?i)^\W*(?:skill|support)(?:\s+level\s+(\d+))?\s*:\s*(.+)");
+pattern!(BEGIN, r"(?i)(?:skill|support)(?:\s+level\s+\d+)?\s*:");
 pattern!(LEVELS, r"(Level \d+)-\d+");
 
 /// A line of text on a picture, in its pixels.
@@ -68,6 +73,15 @@ fn split(text: &str) -> (Option<u32>, String) {
         None => (Some(1), text.trim().into()),
         Some(found) => (found[1].replace(['l', 'I', '|'], "1").parse().ok(), found[2].trim().into()),
     }
+}
+
+/// The name of a gem without what the last rune before it was read as, such as "ESkill Level 20: Powered by Verisium".
+fn without_rune(text: &str) -> &str {
+    BEGIN.find(text).filter(|found| found.start() <= RUNE).map_or(text, |found| &text[found.start()..])
+}
+
+fn is_pile(name: &str) -> bool {
+    ratio(&letters(name), PILE) >= ALIKE
 }
 
 /// The longest piece that both have, the first of them: (place in a, place in b, length).
@@ -125,6 +139,9 @@ pub fn known_price(name: &str, values: &BTreeMap<String, f64>) -> Option<Known> 
         let level = if low == high { low.to_string() } else { format!("{low}-{high}") };
         let range = prices.iter().copied().reduce(f64::min).zip(prices.iter().copied().reduce(f64::max));
         return Some(Known { name: format!("Uncut {} Gem (Level {level})", titled(&gem[1])), range });
+    }
+    if let Some(&each) = values.get("verisium").filter(|_| is_pile(name)) {
+        return Some(Known { name: "Verisium Pile".into(), range: Some((each, each)) });
     }
     let names: HashMap<String, &String> = values.keys().filter(|key| key.contains(' ')).map(|key| (letters(key), key)).collect();
     // most names are too short, too long or of other letters to be alike, which is told much faster
@@ -200,6 +217,7 @@ fn widest(edges: impl Iterator<Item = f64>, count: impl Fn(f64) -> usize) -> Opt
 /// The choices from the top down. high: the height of the picture. The list is told from all other words by its right edge.
 pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec<Row> {
     let (same, mut lines) = (high * SAME_EDGE, lines.to_vec());
+    lines.iter_mut().for_each(|line| line.text = without_rune(&line.text).to_owned());
     // sometimes "Skill:" is read apart from the name
     for before in lines.clone().iter().filter(|line| PREFIX.is_match(&line.text)) {
         lines.retain(|line| line != before);
@@ -217,6 +235,7 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
         .iter()
         .map(|line| {
             let (count, name) = split(&line.text);
+            let count = count.filter(|_| !is_pile(&name));
             Read { line, count, known: known_price(&name, values), name }
         })
         .collect();
@@ -234,7 +253,8 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
     edges.sort_by(|a, b| b.total_cmp(a));
     let Some(edge) = widest(edges.into_iter(), |edge| beside(&known, edge)) else { return vec![] };
     let near: Vec<&Read> = known.into_iter().filter(|r| (r.line.right - edge).abs() <= same).collect();
-    if near.len() == 1 && !COUNTED.is_match(&near[0].line.text) {
+    let shaped = all.iter().filter(|r| (r.line.right - edge).abs() <= same && REWARD.is_match(&r.line.text)).count();
+    if near.len() == 1 && !COUNTED.is_match(&near[0].line.text) && shaped + 1 < UNPRICED {
         return vec![]; // the name of a single orb is on the screen for many reasons
     }
     // Include every reward-shaped line (Skill Level..., Support:..., Nx...) aligned on the same right edge

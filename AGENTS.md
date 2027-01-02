@@ -31,7 +31,7 @@ The workflow is in [.claude/skills/exilekit-build-trade/SKILL.md](.claude/skills
   may read what the user copied (one read per key press) and where the mouse is, and while the
   price panel is open whether a mouse button is down (a click beside the panel closes it). When the user presses that key in the game they may also take one picture of the game's window,
   while the prices of a remnant's
-  choices are shown, pictures of the list to follow its scrolling (allowed by the user on 2026-12-30) and, in the first two seconds, to read rows that the first picture missed, and while the user has the Expedition
+  choices are shown, pictures of the list to follow its scrolling (allowed by the user on 2026-12-30) and, in the first two seconds and after each scroll of the list (allowed by the user on 2027-01-02), to read rows that the first picture missed or did not show, and while the user has the Expedition
   marks switched on, pictures of it to see where the map is.
   After a press of **Read from the game** on the Temple page they may take pictures of the game's window until the Temple Console is read, two minutes at most
   (the planner that sees the screen was asked for by the user on 2027-01-01), and while the user has **Show over the game** of that page switched on, pictures of it to follow

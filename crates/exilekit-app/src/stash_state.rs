@@ -203,6 +203,8 @@ pub struct StashState {
     choices_asked: remnants::Asked,
     /// Since when the list is shown and how often it was read again.
     reads_again: Option<(f64, usize)>,
+    /// How far the list was scrolled when it was last read.
+    read_at: i32,
     /// Why no list was read, until it is clear whether an item was meant.
     no_list: Option<String>,
     note_until: Option<f64>,
@@ -306,6 +308,7 @@ impl StashState {
             ocr_tx: None,
             choices_asked: remnants::Asked::default(),
             reads_again: None,
+            read_at: 0,
             no_list: None,
             note_until: None,
             fits: fits::Fits::default(),
