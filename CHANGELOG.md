@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.3.0 (2027-01-02)
+
 ### Features
 - **For you** in the Stash works: items of the open tab are measured on your build in Path of Building, and those better than what you wear show with the damage and effective hit pool they bring.
 - The price panel also says what the item does on your character, a few seconds after it opens.
