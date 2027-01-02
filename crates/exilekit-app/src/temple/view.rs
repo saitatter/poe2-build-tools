@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::{Into, TEMPLE_BUTTONS};
 use crate::{
-    look::{BACK, EDGE, FIELD, GOLD, GOOD, MUTED, NAV_HOVER, PANEL, TEXT, checkbox_visual, hex, render_button_visual, render_icon_button, section_head, tooltip_view},
+    look::{
+        BACK, BUSY, EDGE, FIELD, GOLD, GOOD, MUTED, NAV_HOVER, PANEL, TEXT, checkbox_visual, hex, render_button_visual, render_icon_button, section_head, tooltip_view,
+    },
     window::AppWindow,
 };
 use exilekit::temple::{
@@ -152,7 +154,12 @@ impl AppWindow {
                     .min_h(px(28.0))
                     .flex()
                     .items_center()
+                    .gap(px(10.0))
                     .text_size(px(12.5))
+                    .when(t.bar.share > 0.0, |el| {
+                        let done = div().h_full().w(gpui::relative(t.bar.share)).rounded(px(3.0)).bg(hex(BUSY));
+                        el.child(div().flex_none().w(px(220.0)).h(px(6.0)).rounded(px(3.0)).bg(hex(FIELD)).child(done))
+                    })
                     .text_color(hex(if t.bar.color == 0 { MUTED } else { t.bar.color }))
                     .child(if t.bar.words.is_empty() { "Read the temple from the game or a screenshot, or build it here.".to_owned() } else { t.bar.words.clone() }),
             )

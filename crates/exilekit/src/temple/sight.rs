@@ -4,6 +4,7 @@
 use super::{
     ALL_SIDES, Board, CELLS, ENTRY, KINDS, Room, SIDE, Tile,
     medal::{MEDALLIONS, Medallion},
+    parallel,
 };
 use image::{RgbImage, RgbaImage, imageops};
 use std::{collections::BTreeMap, fs, io::Read, path::Path, time::Duration};
@@ -391,9 +392,9 @@ fn tier(picture: &Picture, (x, y): (f32, f32), half: f32) -> u8 {
     }
 }
 
-/// Reads a picture of the game with the Temple Console open.
+/// Reads a picture of the game with the Temple Console open. The whole picture is searched only when the console is not at its usual place.
 pub fn read(image: &RgbImage, icons: &Icons) -> Result<Seen, String> {
-    read_again(image, icons, None)
+    read_again(image, icons, Some(usual(image.width(), image.height())))
 }
 
 /// The same, much faster while the grid is still where it was. Atziri's picture tells that.
@@ -483,58 +484,66 @@ fn medals(picture: &Picture, grid: Grid, icons: &Icons) -> Vec<(Medallion, (f32,
 fn hand(picture: &Picture, grid: Grid, looks: &[(Room, Vec<Look>)]) -> Vec<(Option<Tile>, (f32, f32))> {
     let middle = grid.y + (8.0 * FLAT + 0.08) * grid.half;
     let right = grid.x - 9.75 * grid.half;
-    let (from, step, reach) = (grid.half * 0.55, grid.half * 0.12, (grid.half * 0.07).ceil() as i32);
+    let (from, step, reach) = (grid.half * 0.55, grid.half * 0.06, (grid.half * 0.1).ceil() as i32);
     if right < from {
         return vec![];
     }
-    let places: Vec<(i32, f32)> = (-11..=11).flat_map(|i| (0..=((right - from) / step) as i32).map(move |n| (i, from + n as f32 * step))).collect();
     let height = |i: i32| middle + i as f32 * 1.0386 * grid.half;
-    let fits = parallel(places.len(), |n| {
-        let (i, x) = places[n];
-        if matches!(ground(picture, (x, height(i)), grid.half), Ground::Empty) {
-            return None;
-        }
-        let mut best = (-1.0, Room::Path, 0);
-        for (room, looks) in looks {
-            let (score, x, ..) = picture.best_near(&looks[2..3], x, height(i), reach);
-            if score > best.0 {
-                best = (score, *room, x);
+    // The frame shows where a card is, also when nothing but paths is left. It fits at a few places side by side: the card is in the middle of them.
+    let found = parallel(23, |n| {
+        let i = n as i32 - 11;
+        let mut frames: Vec<(f32, f32)> = vec![];
+        for x in (0..=((right - from) / step) as i32).map(|n| from + n as f32 * step).filter(|x| framed(picture, *x, height(i), grid.half)) {
+            match frames.last_mut() {
+                Some(last) if x - last.1 < step * 1.5 => last.1 = x,
+                _ => frames.push((x, x)),
             }
         }
-        (best.0 > SURE).then_some((best.0, best.1, best.2, i))
+        let cards = frames.into_iter().filter(|(a, b)| b - a < grid.half).filter_map(|(a, b)| {
+            let x = (a + b) / 2.0;
+            let fits = looks.iter().map(|(_, looks)| picture.best_near(looks, x, height(i), reach));
+            let best = fits.max_by(|a, b| a.0.total_cmp(&b.0))?;
+            if best.0 > SURE {
+                return Some((best.0, best.1, i));
+            }
+            // Less than any room, so that a room tells the column when there is one. The edges of the game's panels look like a part of a frame, never like all of it.
+            (frame(picture, x, height(i), grid.half) == FRAME && matches!(ground(picture, (x, height(i)), grid.half), Ground::Path(_))).then_some((
+                0.0,
+                x.round() as i32,
+                i,
+            ))
+        });
+        cards.max_by(|a, b| a.0.total_cmp(&b.0))
     });
-    let mut rooms = BTreeMap::<i32, (f32, Room, i32, i32)>::new();
-    for fit in fits.into_iter().flatten() {
-        let entry = rooms.entry(fit.3).or_insert(fit);
-        if fit.0 > entry.0 {
-            *entry = fit;
-        }
-    }
-    let Some(best) = rooms.values().max_by(|a, b| a.0.total_cmp(&b.0)).copied() else { return vec![] };
+    let Some(best) = found.into_iter().flatten().max_by(|a, b| a.0.total_cmp(&b.0)) else { return vec![] };
     // Cards stand two steps apart and in one column.
     (-11..=11)
-        .filter(|i| (i - best.3) % 2 == 0)
+        .filter(|i| (i - best.2) % 2 == 0)
         .filter_map(|i| {
-            if let Some(room) = rooms.get(&i).filter(|r| (r.2 - best.2).abs() as f32 <= grid.half * 0.15) {
-                return Some((Some(Tile::new(room.1)), i));
-            }
-            // The column is known now, so every size can be tried there.
-            let again = looks.iter().map(|(room, looks)| (picture.best_near(looks, best.2 as f32, height(i), reach).0, *room)).max_by(|a, b| a.0.total_cmp(&b.0));
+            let again = looks.iter().map(|(room, looks)| (picture.best_near(looks, best.1 as f32, height(i), reach).0, *room)).max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, room)) = again.filter(|a| a.0 > SURE) {
                 return Some((Some(Tile::new(room)), i));
             }
-            match ground(picture, (best.2 as f32, height(i)), grid.half) {
-                Ground::Path(exits) if framed(picture, best.2 as f32, height(i), grid.half) => Some((Some(Tile::path(exits)), i)),
-                Ground::Other => framed(picture, best.2 as f32, height(i), grid.half).then_some((None, i)),
+            match ground(picture, (best.1 as f32, height(i)), grid.half) {
+                Ground::Path(exits) if framed(picture, best.1 as f32, height(i), grid.half) => Some((Some(Tile::path(exits)), i)),
+                Ground::Other => framed(picture, best.1 as f32, height(i), grid.half).then_some((None, i)),
                 _ => None,
             }
         })
-        .map(|(tile, i)| (tile, (best.2 as f32, height(i))))
+        .map(|(tile, i)| (tile, (best.1 as f32, height(i))))
         .collect()
 }
 
-/// Whether the golden frame of a card is around this place.
+/// Places of a card's golden frame that are looked at.
+const FRAME: usize = 20;
+
+/// Whether the golden frame of a card is around this place, as far as the mouse and effects let it be seen.
 fn framed(picture: &Picture, x: f32, y: f32, half: f32) -> bool {
+    frame(picture, x, y, half) >= 12
+}
+
+/// How much of a card's golden frame is around this place, at most `FRAME`.
+fn frame(picture: &Picture, x: f32, y: f32, half: f32) -> usize {
     let mut golds = 0;
     for (sx, sy) in [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)] {
         for i in 2..7 {
@@ -542,15 +551,5 @@ fn framed(picture: &Picture, x: f32, y: f32, half: f32) -> bool {
             golds += usize::from((16..26).any(|r| golden(picture.near(x + u * half * r as f32 * 0.05, y + v * half * r as f32 * 0.05))));
         }
     }
-    golds >= 12
-}
-
-fn parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).clamp(1, 8));
-    let part = count.div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        let work = &work;
-        let tasks: Vec<_> = (0..count).step_by(part).map(|from| scope.spawn(move || (from..(from + part).min(count)).map(work).collect::<Vec<T>>())).collect();
-        tasks.into_iter().flat_map(|t| t.join().expect("reading the picture")).collect()
-    })
+    golds
 }

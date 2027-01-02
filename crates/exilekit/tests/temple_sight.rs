@@ -40,6 +40,8 @@ fn icons() -> Icons {
 struct Canvas {
     image: RgbImage,
     half: f32,
+    /// The size of a room's picture beside `half`.
+    icon: f32,
 }
 
 impl Canvas {
@@ -70,7 +72,7 @@ impl Canvas {
             self.fill(middle, 0.6, FLOOR);
             for (bit, sx, sy) in [(1, 1.0, -1.0), (2, 1.0, 1.0), (4, -1.0, 1.0), (8, -1.0, -1.0)] {
                 if tile.exits & bit != 0 {
-                    for n in 20..50 {
+                    for n in 20..33 {
                         let d = n as f32 * 0.01 * self.half;
                         self.fill((middle.0 + sx * d, middle.1 + sy * d * 6.0 / 7.0), 0.24, FLOOR);
                     }
@@ -79,7 +81,7 @@ impl Canvas {
             return;
         }
         let icon = &icons[tile.room.kind().icon];
-        let size = (self.half * 0.86).round() as u32;
+        let size = (self.half * self.icon).round() as u32;
         let icon = imageops::resize(icon, size, size, imageops::FilterType::Triangle);
         for (x, y, p) in icon.enumerate_pixels().filter(|(_, _, p)| p.0[3] > 128) {
             self.put((middle.0 - size as f32 / 2.0) as i32 + x as i32, (middle.1 - size as f32 / 2.0) as i32 + y as i32, [p.0[0], p.0[1], p.0[2]]);
@@ -95,7 +97,7 @@ impl Canvas {
 }
 
 fn console(half: f32, size: (u32, u32), board: &Board, hand: &[Tile], icons: &Icons) -> RgbImage {
-    let mut canvas = Canvas { image: RgbImage::from_pixel(size.0, size.1, Rgb([4, 4, 4])), half };
+    let mut canvas = Canvas { image: RgbImage::from_pixel(size.0, size.1, Rgb([4, 4, 4])), half, icon: 0.86 };
     let (left, top) = (size.0 as f32 * 0.55, half * 2.0);
     let at = |row: f32, column: f32| (left + (column - row) * half, top + (column + row) * half * 6.0 / 7.0);
     for cell in 0..81 {
@@ -115,6 +117,7 @@ fn console(half: f32, size: (u32, u32), board: &Board, hand: &[Tile], icons: &Ic
     for (x, y, p) in icon.enumerate_pixels().filter(|(_, _, p)| p.0[3] > 128) {
         canvas.put((atziri.0 - icon.width() as f32 / 2.0) as i32 + x as i32, (atziri.1 - icon.height() as f32 / 2.0) as i32 + y as i32, [p.0[0], p.0[1], p.0[2]]);
     }
+    canvas.icon = 0.78; // the game draws some cards smaller than the same room on the grid
     for (n, card) in hand.iter().enumerate() {
         let y = at(4.0, 4.0).1 + ((2.0 * n as f32 - hand.len() as f32 + 1.0) * 1.0386 + 0.08) * half;
         let middle = (left - 11.0 * half, y);
@@ -143,6 +146,15 @@ fn the_console_is_read_at_several_sizes() {
         assert_eq!(seen.unsure, Vec::<usize>::new());
         assert_eq!(seen.board.to_json(), temple().to_json());
         assert_eq!(seen.hand, hand.map(Some), "at {half}");
+    }
+}
+
+#[test]
+fn the_last_cards_are_read_and_none_is_made_up() {
+    let icons = icons();
+    for hand in [vec![Tile::new(Room::Generator), Tile::path(14)], vec![Tile::path(14)], vec![Tile::path(5), Tile::path(11)], vec![]] {
+        let seen = read(&console(67.0, (1920, 1200), &temple(), &hand, &icons), &icons).unwrap();
+        assert_eq!(seen.hand.into_iter().flatten().collect::<Vec<_>>(), hand);
     }
 }
 

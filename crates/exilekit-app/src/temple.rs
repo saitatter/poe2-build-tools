@@ -40,7 +40,7 @@ pub const TEMPLE_BUTTONS: &[(&str, &str)] = &[
     ),
     (
         "Show over the game",
-        "Draws the plan on the Temple Console in the game, with the number of every card and a letter for every medallion, and follows what you place. It takes pictures of the game while it is on. Nothing is pressed or clicked in the game.",
+        "Draws the next step of the plan on the Temple Console in the game: one card at a time, then the medallions. It follows what you place. It takes pictures of the game while it is on. Nothing is pressed or clicked in the game.",
     ),
     ("Copied screenshot", "Reads the temple and the cards from the picture you copied last: take it with the Temple Console open."),
     ("Open file", "Reads the temple from a screenshot in a file."),
@@ -54,6 +54,7 @@ pub const TEMPLE_BUTTONS: &[(&str, &str)] = &[
     ("Show the layout to grow into", "Shows faintly where the plan is heading, as if every card came when it is wanted. Also over the game."),
 ];
 const PATIENCE: Duration = Duration::from_secs(120);
+const SEARCH_EVERY: Duration = Duration::from_secs(3);
 /// A cell is this much lower than it is wide.
 const FLAT: f32 = 6.0 / 7.0;
 const GOLDEN: [u8; 4] = [150, 128, 74, 255];
@@ -65,6 +66,8 @@ enum Reply {
     /// The number of the run, its plan and the layout to grow into.
     Planned(Box<(u64, Whole, Board)>),
     Live(over::News),
+    /// How far the reading of the game is, and how much of the whole that is.
+    Look(String, f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +83,8 @@ pub struct TempleState {
     pub medals: Vec<Medallion>,
     pub advice: Vec<Advice>,
     pub over: over::Over,
+    /// Words over the game while it is read, and when they go.
+    notice: Option<(overlay::LayeredWindow, Option<Instant>)>,
     pub wishes: Wishes,
     pub target: Option<Board>,
     pub plan: Option<Plan>,
@@ -115,6 +120,7 @@ impl TempleState {
             medals: saved["medals"].as_array().into_iter().flatten().filter_map(|m| Medallion::from_json(m).ok()).collect(),
             advice: vec![],
             over: over::Over::default(),
+            notice: None,
             wishes: Wishes {
                 goal: saved["goal"].as_str().and_then(Goal::by_id).unwrap_or(Goal::Loot),
                 walk: saved["walk"].as_f64().unwrap_or(1.0) as f32,
@@ -171,6 +177,12 @@ impl TempleState {
     pub fn say(&mut self, words: impl std::convert::Into<String>, color: u32) {
         self.bar.show(words, 0.0, 0.0);
         self.bar.set_color(color);
+    }
+
+    /// The same for work that goes on, with how much of it is done.
+    fn say_busy(&mut self, words: impl std::convert::Into<String>, share: f32) {
+        self.bar.show(words, f64::from(share), 1.0);
+        self.bar.set_color(BUSY);
     }
 
     fn remember(&mut self) {
@@ -296,7 +308,7 @@ impl TempleState {
         self.run += 1;
         let closed = self.unsure.clone();
         let (run, board, hand, medals, wishes, known, tx) = (self.run, self.board, self.hand.clone(), self.medals.clone(), self.wishes, self.target, self.tx.clone());
-        self.say("Trying the cards on every free cell...", BUSY);
+        self.say_busy("Trying the cards on every free cell...", 0.85);
         std::thread::spawn(move || {
             let target = target_for(&board, known.as_ref(), wishes);
             let whole = medal::plan_all(&board, &hand, &medals, wishes, Some(&target), &closed);
@@ -329,7 +341,7 @@ impl TempleState {
     }
 
     pub fn take_picture(&mut self, picture: RgbImage) {
-        self.say("Reading the temple...", BUSY);
+        self.say_busy("Reading the temple...", 0.5);
         let (tx, folder) = (self.tx.clone(), self.icon_folder());
         std::thread::spawn(move || tx.send(Reply::Read(Box::new(sight::read(&picture, &sight::icons(&folder, &sight::download))))));
     }
@@ -338,21 +350,49 @@ impl TempleState {
     pub fn watch(&mut self) {
         if let Some(stop) = self.watching.take() {
             stop.store(true, Ordering::Relaxed);
+            self.notice = None;
             self.say("Stopped looking.", 0);
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
         self.watching = Some(stop.clone());
-        self.say("Go to the game and open the Temple Console. Keep the mouse off the grid and the cards.", BUSY);
+        self.say_busy("1 of 4: go to the game and open the Temple Console. Keep the mouse off the grid and the cards.", 0.05);
         let (tx, folder) = (self.tx.clone(), self.icon_folder());
         std::thread::spawn(move || {
             let icons = sight::icons(&folder, &sight::download);
             let begun = Instant::now();
             let mut best: Option<Seen> = None;
             let mut looks = 0;
+            let mut searched: Option<Instant> = None;
+            let mut told = String::new();
+            let mut tell = |words: String, share: f32| {
+                if words != told {
+                    told.clone_from(&words);
+                    let _ = tx.send(Reply::Look(words, share));
+                }
+            };
             while begun.elapsed() < PATIENCE && !stop.load(Ordering::Relaxed) {
-                if let Some(seen) = overlay::game().and_then(overlay::picture).and_then(|picture| sight::read(&picture, &icons).ok()) {
+                let left = PATIENCE.saturating_sub(begun.elapsed()).as_secs().div_ceil(10) * 10;
+                let picture = overlay::game().and_then(overlay::picture);
+                if picture.is_none() {
+                    tell(format!("1 of 4: waiting for the game to be in front, {left} seconds more"), 0.05);
+                }
+                // At its usual place the console is found at once. Elsewhere the whole picture is searched, which is much work: seldom.
+                let seen = picture.and_then(|picture| {
+                    if !sight::there(&picture, &icons, sight::usual(picture.width(), picture.height())) {
+                        if best.is_none() {
+                            tell(format!("2 of 4: waiting for the Temple Console to be open, {left} seconds more"), 0.25);
+                        }
+                        if searched.is_some_and(|t| t.elapsed() < SEARCH_EVERY) {
+                            return None;
+                        }
+                        searched = Some(Instant::now());
+                    }
+                    sight::read(&picture, &icons).ok()
+                });
+                if let Some(seen) = seen {
                     looks += 1;
+                    tell(format!("3 of 4: reading the temple, look {looks} of 3"), 0.4 + 0.1 * looks as f32);
                     let gaps = |s: &Seen| s.unsure.len() + s.hand.iter().filter(|c| c.is_none()).count() + usize::from(s.hand.is_empty()) * 3;
                     if best.as_ref().is_none_or(|b| gaps(&seen) < gaps(b)) {
                         best = Some(seen);
@@ -361,7 +401,7 @@ impl TempleState {
                         break;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(700));
+                std::thread::sleep(Duration::from_millis(250));
             }
             if !stop.load(Ordering::Relaxed) {
                 let seen = best.ok_or_else(|| "The Temple Console was not seen for two minutes. Press the button again when it is open.".into());
@@ -424,10 +464,14 @@ impl TempleState {
                     self.stale = true;
                 }
                 Reply::Read(seen) => {
-                    self.watching = None;
+                    let watched = self.watching.take().is_some();
                     match *seen {
                         Ok(seen) => self.take(seen),
                         Err(error) => self.say(error, BAD),
+                    }
+                    if watched {
+                        let words = self.bar.words.clone();
+                        self.notice(&words, true);
                     }
                 }
                 Reply::Planned(found) if found.0 == self.run => {
@@ -439,13 +483,23 @@ impl TempleState {
                         let words = if self.hand.is_empty() { "Add the cards of your hand to get a plan." } else { "Place the cards in the order of the numbers." };
                         self.say(words, if self.hand.is_empty() { 0 } else { GOOD });
                     }
+                    self.over.total = plan.moves.len();
                     self.plan = (!self.hand.is_empty()).then_some(plan);
                     self.stale = true;
                     self.save();
                 }
                 Reply::Planned(_) => {}
                 Reply::Live(news) => self.live(news),
+                Reply::Look(words, share) => {
+                    if self.watching.is_some() {
+                        self.notice(&words, false);
+                        self.say_busy(words, share);
+                    }
+                }
             }
+        }
+        if self.notice.as_ref().is_some_and(|n| n.1.is_some_and(|end| Instant::now() > end)) {
+            self.notice = None;
         }
         self.draw_over();
         any

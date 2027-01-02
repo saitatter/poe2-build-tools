@@ -7,8 +7,9 @@ use crate::{
     overlay::{self, LayeredWindow, ScreenBox},
 };
 use exilekit::temple::{
-    Board, CELLS, Room, Tile,
+    Board, CELLS, Room, Tile, card_name,
     medal::{self, Advice, Medallion},
+    plan::told,
     sight::{self, Grid, Seen},
 };
 use image::{RgbImage, RgbaImage};
@@ -23,6 +24,10 @@ use std::{
 
 /// Between two looks at the game.
 const LOOK: Duration = Duration::from_millis(250);
+/// The same after something changed, to see whether it stays.
+const AGAIN: Duration = Duration::from_millis(150);
+/// How long the last words of a reading stay over the game.
+const NOTICE: Duration = Duration::from_secs(5);
 /// The marks end after this time without the console.
 const TIRED: Duration = Duration::from_secs(1800);
 /// A console at an unusual place is searched on the whole picture, which is much work: only at the start and seldom.
@@ -30,7 +35,7 @@ const SEARCH: Duration = Duration::from_secs(120);
 const SEARCH_EVERY: Duration = Duration::from_secs(10);
 
 const NEXT: [u8; 4] = [255, 208, 80, 255];
-const LATER: [u8; 4] = [120, 230, 140, 255];
+const DONE: [u8; 4] = [120, 230, 140, 255];
 const MEDAL: [u8; 4] = [120, 200, 255, 255];
 
 pub enum News {
@@ -49,6 +54,8 @@ pub struct Over {
     cards: Vec<(Option<Tile>, (f32, f32))>,
     slots: Vec<(Medallion, (f32, f32))>,
     stale: bool,
+    /// The cards of the plan when it was made, to count the steps.
+    pub(super) total: usize,
 }
 
 impl Over {
@@ -78,9 +85,9 @@ fn watch(on: &AtomicBool, icons: &sight::Icons, tx: &Sender<Reply>) {
     let (mut last, mut searched, mut shown) = (Instant::now(), None::<Instant>, false);
     let mut grid: Option<Grid> = None;
     let mut read: Option<Vec<[u8; 3]>> = None;
-    let mut waiting: Option<Seen> = None;
+    let mut waiting: Option<(Seen, Vec<[u8; 3]>)> = None;
     while on.load(Ordering::Acquire) {
-        std::thread::sleep(LOOK);
+        std::thread::sleep(if waiting.is_some() { AGAIN } else { LOOK });
         let found = overlay::game().and_then(|place| Some((overlay::picture(place)?, place))).and_then(|(picture, place)| {
             let guess = grid.unwrap_or_else(|| sight::usual(picture.width(), picture.height()));
             let there = sight::there(&picture, icons, guess);
@@ -106,17 +113,24 @@ fn watch(on: &AtomicBool, icons: &sight::Icons, tx: &Sender<Reply>) {
             last = Instant::now();
             continue;
         }
-        let Ok(seen) = sight::read_again(&picture, icons, Some(guess)) else { continue };
+        // A card on its way and an effect of the game last shorter than two looks. The same picture need not be read twice.
+        let (seen, stays) = match waiting.take() {
+            Some((seen, before)) if !differs(&before, &small) => (seen, true),
+            before => {
+                let Ok(seen) = sight::read_again(&picture, icons, Some(guess)) else { continue };
+                let stays = before.is_some_and(|(w, _)| w.board == seen.board && w.hand == seen.hand && w.medals == seen.medals);
+                (seen, stays)
+            }
+        };
         last = Instant::now();
         grid = Some(seen.grid);
-        // A card on its way and an effect of the game last shorter than two looks.
-        if waiting.as_ref().is_some_and(|w| w.board == seen.board && w.hand == seen.hand && w.medals == seen.medals) {
-            (read, waiting, shown) = (Some(small), None, true);
+        if stays {
+            (read, shown) = (Some(small), true);
             if on.load(Ordering::Acquire) && tx.send(Reply::Live(News::Seen(Box::new(seen), place))).is_err() {
                 return;
             }
         } else {
-            waiting = Some(seen);
+            waiting = Some((seen, small));
         }
     }
 }
@@ -232,7 +246,6 @@ impl TempleState {
         let half = grid.half;
         let moves = self.plan.as_ref().map_or(&[][..], |p| &p.moves);
         let marked = |cell: usize| moves.iter().any(|m| m.cell == cell) || self.advice.iter().any(|a| a.now && a.cell == Some(cell));
-        let dark = Some(([0, 0, 0, 255], (half * 0.05).max(2.0)));
         if self.show_target
             && let Some(target) = &self.target
         {
@@ -242,35 +255,35 @@ impl TempleState {
                 }
             }
         }
-        let number = |canvas: &mut Canvas2D, text: &str, (x, y): (f32, f32), colour| canvas.draw_text(text, x, y, half * 0.52, colour, dark, true, true);
-        let mut cards: Vec<_> = self.over.cards.iter().collect();
-        for (n, step) in moves.iter().enumerate() {
-            let (colour, (x, y)) = (if n == 0 { NEXT } else { LATER }, grid.middle(step.cell));
-            self.paint_tile(&mut canvas, step.tile, (x, y), half, 170);
-            canvas.fill_polygon(&diamond((x, y), half * 0.92), None, Some((colour, (half * 0.05).max(2.0))));
-            let text = (n + 1).to_string();
-            number(&mut canvas, &text, (x - half * 0.42, y - half * 0.26), colour);
-            if let Some(at) = cards.iter().position(|c| c.0 == Some(step.tile)) {
-                let (x, y) = cards.remove(at).1;
-                number(&mut canvas, &text, (x + half * 1.15, y), colour);
+        // One step at a time: the next card, and the medallions one by one after the last card.
+        if let Some(step) = moves.first() {
+            let (x, y) = grid.middle(step.cell);
+            self.paint_tile(&mut canvas, step.tile, (x, y), half, 190);
+            canvas.fill_polygon(&diamond((x, y), half * 0.92), None, Some((NEXT, (half * 0.07).max(2.0))));
+            if let Some((_, place)) = self.over.cards.iter().find(|c| c.0 == Some(step.tile)) {
+                canvas.fill_polygon(&diamond(*place, half * 1.2), None, Some((NEXT, (half * 0.07).max(2.0))));
             }
         }
-        for (a, letter) in self.used_medals() {
-            let medal = self.medals[a.medal];
+        if let Some((a, _)) = self.medal_step() {
             if let Some(cell) = a.cell {
                 let (x, y) = grid.middle(cell);
-                if let Medallion::Add(room) = medal {
-                    self.paint_tile(&mut canvas, Tile::new(room), (x, y), half, 170);
+                if let Medallion::Add(room) = self.medals[a.medal] {
+                    self.paint_tile(&mut canvas, Tile::new(room), (x, y), half, 190);
                 }
-                canvas.fill_polygon(&diamond((x, y), half * 0.8), None, Some((MEDAL, (half * 0.05).max(2.0))));
-                number(&mut canvas, letter, (x + half * 0.42, y - half * 0.26), MEDAL);
+                canvas.fill_polygon(&diamond((x, y), half * 0.8), None, Some((MEDAL, (half * 0.07).max(2.0))));
             }
-            if let Some((_, (x, y))) = self.over.slots.get(a.medal) {
-                number(&mut canvas, letter, (x - half * 0.68, y - half * 0.64), MEDAL);
+            if let Some((_, place)) = self.over.slots.get(a.medal) {
+                canvas.fill_polygon(&diamond(*place, half * 1.1), None, Some((MEDAL, (half * 0.07).max(2.0))));
             }
         }
-        self.paint_words(&mut canvas, half);
+        paint_words(&mut canvas, half, &self.words());
         canvas.into_rgba()
+    }
+
+    /// The medallion to use next: those that need no cell before the cards, the others after them.
+    fn medal_step(&self) -> Option<(&Advice, &'static str)> {
+        let cards = self.plan.as_ref().is_some_and(|p| !p.moves.is_empty());
+        self.used_medals().find(|(a, _)| !cards || a.cell.is_none())
     }
 
     /// The medallions to use now, each with its letter.
@@ -278,35 +291,74 @@ impl TempleState {
         self.advice.iter().filter(|a| a.now && a.medal < self.medals.len()).zip(["A", "B", "C", "D", "E", "F"])
     }
 
-    /// A few lines at the top left, where the console is empty.
-    fn paint_words(&self, canvas: &mut Canvas2D, half: f32) {
+    /// What to do now, in a few lines.
+    fn words(&self) -> Vec<(String, [u8; 4])> {
+        const QUIET: [u8; 4] = [190, 186, 170, 255];
+        const WARN: [u8; 4] = [255, 150, 120, 255];
         let mut lines: Vec<(String, [u8; 4])> = vec![];
-        let left = self.plan.as_ref().map_or(0, |p| p.moves.len());
-        if left > 0 {
-            lines.push((format!("Place {left} cards in the order of the numbers"), NEXT));
-        } else if self.plan.is_none() && !self.hand.is_empty() {
-            lines.push(("Planning...".into(), NEXT));
+        let medal = self.medal_step();
+        if let Some((a, _)) = medal {
+            lines.push((medal::told(&self.medals, std::slice::from_ref(a)).concat(), MEDAL));
         }
-        for (a, letter) in self.used_medals() {
-            lines.push((format!("{letter}: {}", a.words), MEDAL));
+        match &self.plan {
+            Some(plan) => match plan.moves.first() {
+                Some(step) => {
+                    let (left, all) = (plan.moves.len(), self.over.total.max(plan.moves.len()));
+                    lines.push((format!("Step {} of {all}: {} on the marked cell", all - left + 1, card_name(step.tile)), NEXT));
+                }
+                // What is left in the hand has no mark on the grid: say why.
+                None => lines.extend(told(plan, &self.hand).into_iter().map(|line| (line, QUIET))),
+            },
+            None if !self.hand.is_empty() => lines.push(("Planning...".into(), NEXT)),
+            None if medal.is_none() => lines.push(("No card is left to place".into(), DONE)),
+            None => {}
         }
-        for a in self.advice.iter().filter(|a| !a.now && a.medal < self.medals.len()) {
-            lines.push((medal::told(&self.medals, std::slice::from_ref(a)).concat(), [190, 186, 170, 255]));
+        if medal.is_none() && self.plan.as_ref().is_none_or(|p| p.moves.is_empty()) {
+            for a in self.advice.iter().filter(|a| !a.now && a.medal < self.medals.len()) {
+                lines.push((medal::told(&self.medals, std::slice::from_ref(a)).concat(), QUIET));
+            }
+        }
+        let unread = self.over.cards.iter().filter(|c| c.0.is_none()).count();
+        if unread > 0 {
+            lines.push((format!("{unread} cards could not be read: keep the mouse off them"), WARN));
         }
         if !self.unsure.is_empty() {
-            lines.push((format!("{} cells are not clear: keep the mouse off the grid", self.unsure.len()), [255, 150, 120, 255]));
+            lines.push((format!("{} cells are not clear: keep the mouse off the grid", self.unsure.len()), WARN));
         }
-        if lines.is_empty() {
+        lines
+    }
+
+    /// Says in the game how far the reading is, because the page is behind the game then. It goes by itself after the last words.
+    pub(super) fn notice(&mut self, words: &str, last: bool) {
+        if self.over.on() {
+            return; // the plan over the game has its own words
+        }
+        let Some(place) = overlay::game() else {
+            self.notice = None;
             return;
-        }
-        let size = (half * 0.27).max(11.0);
-        let (wide, high) = (lines.iter().map(|(text, _)| measure_text(text, size, false).0).fold(0.0, f32::max), size * 1.45);
-        let (x, y) = (half * 0.3, half * 0.75);
-        canvas.fill_rect(x, y, wide + size * 1.4, high * lines.len() as f32 + size * 0.7, [FLOOR[0] / 3, FLOOR[1] / 3, FLOOR[2] / 3, 215]);
-        canvas.fill_rect(x, y, (half * 0.04).max(2.0), high * lines.len() as f32 + size * 0.7, GOLDEN);
-        for (n, (text, colour)) in lines.iter().enumerate() {
-            canvas.draw_text(text, x + size * 0.7, y + size * 0.35 + high * (n as f32 + 0.5), size, *colour, None, false, false);
-        }
+        };
+        let half = place.h as f32 * 69.28 / 1440.0;
+        let mut canvas = Canvas2D::new(place.w.max(1) as u32, (half * 1.5).ceil().max(1.0) as u32);
+        paint_words(&mut canvas, half, &[(words.to_owned(), if last { DONE } else { NEXT })]);
+        let window = self.notice.take().map_or_else(|| LayeredWindow::new("temple-notice"), |n| n.0);
+        let image = canvas.into_rgba();
+        window.show(ScreenBox::new(place.x, place.y, place.w, image.height() as i32), image, true);
+        self.notice = Some((window, last.then(|| Instant::now() + NOTICE)));
+    }
+}
+
+/// A few lines at the top left, where the console is empty.
+fn paint_words(canvas: &mut Canvas2D, half: f32, lines: &[(String, [u8; 4])]) {
+    if lines.is_empty() {
+        return;
+    }
+    let size = (half * 0.27).max(11.0);
+    let (wide, high) = (lines.iter().map(|(text, _)| measure_text(text, size, false).0).fold(0.0, f32::max), size * 1.45);
+    let (x, y) = (half * 0.3, half * 0.75);
+    canvas.fill_rect(x, y, wide + size * 1.4, high * lines.len() as f32 + size * 0.7, [FLOOR[0] / 3, FLOOR[1] / 3, FLOOR[2] / 3, 215]);
+    canvas.fill_rect(x, y, (half * 0.04).max(2.0), high * lines.len() as f32 + size * 0.7, GOLDEN);
+    for (n, (text, colour)) in lines.iter().enumerate() {
+        canvas.draw_text(text, x + size * 0.7, y + size * 0.35 + high * (n as f32 + 0.5), size, *colour, None, false, false);
     }
 }
 
@@ -362,6 +414,38 @@ mod tests {
         let rest: Vec<Tile> = rest.iter().enumerate().filter(|(i, _)| *i != rest.iter().position(|t| *t == next.tile).unwrap()).map(|(_, t)| *t).collect();
         state.follow(seen(now.with(other, next.tile), &rest), place);
         assert!(state.plan.is_none());
+    }
+
+    #[test]
+    fn the_game_shows_one_step_and_what_to_do_with_the_rest() {
+        let home = tempfile::tempdir().unwrap();
+        let mut state = TempleState::load(home.path());
+        let place = ScreenBox::new(0, 0, 2560, 1440);
+        let start = Board::from_json(&json!({"E8": "path", "E7": "path"})).unwrap();
+        let hand = [Tile::new(Room::Alchemy), Tile::new(Room::Garrison), Tile::path(15)];
+        state.follow(seen(start, &hand), place);
+        planned(&mut state);
+        let moves = state.plan.clone().unwrap().moves;
+        assert!(state.words()[0].0.starts_with(&format!("Step 1 of {}", moves.len())), "{:?}", state.words());
+        let grid = sight::usual(2560, 1440);
+        let picture = state.paint_over(grid, place);
+        let drawn = |cell: usize| {
+            let (x, y) = grid.middle(cell);
+            picture.get_pixel(x as u32, y as u32).0[3] > 0
+        };
+        assert!(drawn(moves[0].cell) && moves[1..].iter().all(|m| !drawn(m.cell)), "only the next card is on the grid");
+
+        let first = moves[0];
+        let rest: Vec<Tile> = hand.iter().enumerate().filter(|(i, _)| *i != first.card).map(|(_, t)| *t).collect();
+        state.follow(seen(start.with(first.cell, first.tile), &rest), place);
+        assert!(state.words()[0].0.starts_with(&format!("Step 2 of {}", moves.len())), "{:?}", state.words());
+
+        // a card without a place is explained instead of left out
+        let plan = state.plan.as_mut().unwrap();
+        plan.moves.clear();
+        plan.unused = (0..state.hand.len()).collect();
+        assert_eq!(state.words().len(), state.hand.len());
+        assert!(state.words()[0].0.contains("leave it"));
     }
 
     #[test]

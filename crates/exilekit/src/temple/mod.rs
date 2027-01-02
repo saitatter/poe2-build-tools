@@ -792,3 +792,14 @@ pub fn effect_text(room: Room, tier: u8) -> String {
 pub fn told(yields: &Yield) -> BTreeMap<&'static str, f64> {
     Stat::ALL.iter().filter(|s| yields.of(**s) >= 0.5).map(|s| (s.label(), f64::from((yields.of(*s) * 10.0).round() / 10.0))).collect()
 }
+
+/// Does `count` pieces of work on most of the processors and gives the results in order.
+fn parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).clamp(1, 8));
+    let part = count.div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let work = &work;
+        let tasks: Vec<_> = (0..count).step_by(part).map(|from| scope.spawn(move || (from..(from + part).min(count)).map(work).collect::<Vec<T>>())).collect();
+        tasks.into_iter().flat_map(|t| t.join().expect("work on the temple")).collect()
+    })
+}

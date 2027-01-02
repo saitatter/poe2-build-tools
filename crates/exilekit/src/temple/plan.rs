@@ -3,6 +3,7 @@
 use super::{
     ALL_SIDES, Board, CELLS, DOOR, Room, STATS, Stat, Tile, Yield, beside, card_name, cell_name,
     medal::{self, Medallion},
+    parallel,
 };
 use std::{
     collections::{HashSet, hash_map::DefaultHasher},
@@ -234,21 +235,16 @@ pub fn dream(board: &Board, tiles: usize, wishes: Wishes) -> Board {
     let mut edge = vec![(judge.score(board), *board)];
     let mut best = edge[0];
     for _ in 0..tiles {
-        let mut seen = HashSet::new();
-        let mut next = vec![];
-        for (_, board) in &edge {
+        let grown = parallel(edge.len(), |n| {
+            let board = &edge[n].1;
             let steps = board.steps();
-            for cell in (0..CELLS).filter(|c| board[*c].is_none() && beside(*c).any(|(n, _)| steps[n].is_some())) {
-                for card in &cards {
-                    if board.refuses(cell, *card, &steps).is_none() {
-                        let after = board.with(cell, *card);
-                        if seen.insert(fingerprint(&after, 0)) {
-                            next.push((judge.score(&after), after));
-                        }
-                    }
-                }
-            }
-        }
+            let cells = (0..CELLS).filter(|c| board[*c].is_none() && beside(*c).any(|(n, _)| steps[n].is_some()));
+            let tries = cells.flat_map(|cell| cards.iter().map(move |card| (cell, *card)));
+            tries.filter(|(cell, card)| board.refuses(*cell, *card, &steps).is_none()).map(|(cell, card)| board.with(cell, card)).collect::<Vec<_>>()
+        });
+        let mut seen = HashSet::new();
+        let grown: Vec<Board> = grown.into_iter().flatten().filter(|board| seen.insert(fingerprint(board, 0))).collect();
+        let mut next: Vec<(f32, Board)> = parallel(grown.len(), |n| (judge.score(&grown[n]), grown[n]));
         // The same rooms in other places score the same: keep boards that differ in what they hold.
         next.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut kept: Vec<(f32, Board)> = vec![];
