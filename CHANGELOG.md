@@ -12,6 +12,7 @@
 - The Temple page and the `temple` tool read the medallions and say which to use now, where, and which to save.
 
 ### Fixes
+- The Expedition plan stays on the map in the game: it disappeared for good once the map was read again or a mark was changed, and for a moment whenever one look at the map failed. A changed plan is drawn at once, also while you stand still.
 - The list of a remnant no longer stays on "Reading..." while the gems of an earlier list wait for their turn at the trade site.
 - New installations get the pictures of the orbs next to prices and of the pages in the menu; they were no longer downloaded.
 - The words in the menu no longer look lower than their picture, whose dark parts could hardly be seen.

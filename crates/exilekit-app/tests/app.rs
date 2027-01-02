@@ -3,7 +3,7 @@
 //! No real windows, screen, clipboard, network, or Path of Building installation are used.
 use exilekit::{
     config,
-    expedition::{self, Marks, Target},
+    expedition::{self, Marks, Target, follow::Follow},
     stash_jobs, stash_tab, store,
     trade::sales::Ledger,
 };
@@ -11,7 +11,7 @@ use exilekit_app::{
     card::{self, Rect},
     expedition::ExpeditionState,
     look::Rates,
-    map_marks::{MapMarks, SeenMap},
+    map_marks::{self, MapMarks, SeenMap, Watch},
     overlay::{self, Backend, InstanceServer, ScreenBox},
     pages::{SettingsForm, ToDoState, WealthState, assistant_command},
     plate,
@@ -25,7 +25,7 @@ use exilekit_app::{
 };
 use image::{Rgb, RgbImage};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tempfile::tempdir;
@@ -38,11 +38,12 @@ struct FakeBackend {
     mouse_down: Mutex<bool>,
     cursor: Mutex<(i32, i32)>,
     copied: Mutex<Vec<String>>,
+    screen: Mutex<Option<RgbImage>>,
 }
 
 impl FakeBackend {
     fn new() -> Self {
-        FakeBackend { front: Mutex::new((7, false)), mouse_down: Mutex::new(false), cursor: Mutex::new((0, 0)), copied: Mutex::new(vec![]) }
+        FakeBackend { front: Mutex::new((7, false)), mouse_down: Mutex::new(false), cursor: Mutex::new((0, 0)), copied: Mutex::new(vec![]), screen: Mutex::new(None) }
     }
 }
 
@@ -63,6 +64,9 @@ impl Backend for FakeBackend {
         Some(ScreenBox::new(0, 0, 2560, 1440))
     }
     fn capture(&self, r: ScreenBox) -> Option<RgbImage> {
+        if let Some(screen) = self.screen.lock().unwrap().as_ref() {
+            return Some(screen.clone());
+        }
         Some(RgbImage::from_pixel(r.w.max(1) as u32, r.h.max(1) as u32, Rgb([0, 0, 0])))
     }
     fn send_copy(&self) -> bool {
@@ -827,6 +831,85 @@ fn a_placed_explosive_keeps_the_plan_and_teaches_the_reach() {
     exp.marks.as_mut().unwrap().placed.clear();
     exp.put(&[far], None, &[far]);
     assert!(exp.reach > usual * 1.05, "{} {usual}", exp.reach);
+}
+
+/// A map with icons of random dots, and where they are.
+fn dotted_map() -> (RgbImage, Vec<(i32, i32)>) {
+    let mut seed = 7u32;
+    let mut dot = |most: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Rgb([8, 16, 24].map(|by| ((seed >> by) % most) as u8))
+    };
+    let mut map = RgbImage::from_fn(1600, 1440, |_, _| dot(60));
+    let places: Vec<(i32, i32)> = (0..12).map(|n| (500 + 130 * (n % 4) + 7 * n, 450 + 130 * (n / 4))).collect();
+    for &(x, y) in &places {
+        for (dx, dy) in (-10..=10).flat_map(|dx| (-10..=10).map(move |dy| (dx, dy))) {
+            map.put_pixel((x + dx) as u32, (y + dy) as u32, dot(255));
+        }
+    }
+    (map, places)
+}
+
+#[test]
+fn marks_over_the_game_outlast_one_missed_look() {
+    let fake = Arc::new(FakeBackend::new());
+    overlay::set_backend(Some(fake.clone()));
+    let (map, places) = dotted_map();
+    let show = |picture: &RgbImage| *fake.screen.lock().unwrap() = Some(picture.clone());
+    let (mut watch, _news) = Watch::new(Some(Follow::new(&map, &places)), false, false, vec![], None, None, HashMap::new());
+    let seen = watch.seen.clone();
+    let shift = || seen.lock().unwrap().as_ref().map(|s| s.shift);
+
+    show(&map);
+    watch.step();
+    assert_eq!(shift(), Some((0, 0)));
+    show(&RgbImage::new(1600, 1440));
+    watch.last_found = std::time::Instant::now() - Duration::from_secs(5);
+    watch.step();
+    assert_eq!(shift(), Some((0, 0)), "one look without the map, however long it took");
+    for _ in 1..map_marks::BLINKS {
+        watch.step();
+    }
+    assert_eq!(shift(), None, "the map is closed");
+    show(&map);
+    watch.step();
+    assert_eq!(shift(), Some((0, 0)));
+    overlay::set_backend(None);
+}
+
+#[test]
+fn every_new_plan_is_followed_over_the_game() {
+    let fake = Arc::new(FakeBackend::new());
+    overlay::set_backend(Some(fake.clone()));
+    let tmp = tempdir().unwrap();
+    let folder = tmp.path().join("exp");
+    let (map, places) = dotted_map();
+    *fake.screen.lock().unwrap() = Some(map.clone());
+    let mut exp = ExpeditionState::new(folder.clone(), 3, None, 195.0, 95.0, expedition::parse_values("").unwrap(), true);
+    exp.show_map(map, None, folder.join("marks"));
+    let targets = places.iter().map(|&(x, y)| Target::new("currency", f64::from(x), f64::from(y))).collect();
+    exp.marks = Some(Marks::new(targets, Some((700.0, 520.0))));
+    exp.over_on = true;
+    let drawn = |exp: &mut ExpeditionState| {
+        (0..600).any(|_| {
+            exp.poll();
+            std::thread::sleep(Duration::from_millis(50));
+            exp.over.visible
+        })
+    };
+    exp.plan_now(&[]);
+    assert!(drawn(&mut exp), "the first plan");
+    exp.marks_changed();
+    exp.poll();
+    assert!(!exp.over.visible, "the old plan is no longer valid");
+    exp.plan_now(&[]);
+    assert!(drawn(&mut exp), "the plan after a change");
+    let watch = exp.watch_flag.clone().unwrap();
+    exp.plan_now(&[]);
+    assert!(Arc::ptr_eq(&watch, exp.watch_flag.as_ref().unwrap()), "the same map goes on being followed");
+    assert!(exp.over.drawn.is_none(), "the new plan is drawn at the next look");
+    exp.end_over();
+    overlay::set_backend(None);
 }
 
 #[test]

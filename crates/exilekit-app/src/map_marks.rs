@@ -22,6 +22,10 @@ pub const VIEW: f64 = 2.5;
 pub const COUNT: f64 = 1.5;
 /// Seconds without seeing the map before auto-planning a new map.
 pub const LATER: f64 = 4.0;
+/// Looks in a row without the map, and seconds since it was last found, before the marks are hidden:
+/// an effect or a fast step hides the icons for a moment while the map stays open.
+pub const BLINKS: u32 = 2;
+pub const BLINK: f64 = 0.4;
 /// Seconds without seeing the game at all before turning off the overlay.
 pub const TIRED: f64 = 1800.0;
 
@@ -94,6 +98,7 @@ impl MapMarks {
         }
         self.places = pts;
         self.words.clear();
+        self.drawn = None; // the next look draws the new plan, also when the map has not moved
         if self.places.is_empty() {
             self.hide();
         }
@@ -121,9 +126,13 @@ impl MapMarks {
             if self.words.is_empty() {
                 self.hide();
             } else if let Some(box_) = overlay::game() {
-                self.visible = true;
-                self.drawn = Some((box_, None));
-                self.repaint(box_, None);
+                if !self.visible || self.drawn != Some((box_, None)) {
+                    self.visible = true;
+                    self.drawn = Some((box_, None));
+                    self.repaint(box_, None);
+                }
+            } else {
+                self.hide();
             }
             return;
         };
@@ -250,6 +259,7 @@ pub struct Watch {
     pub last_view: Instant,
     pub last_search: Instant,
     pub misses: u32,
+    pub blinks: u32,
     pub sent_new: bool,
     pub looks: HashMap<String, Vec<RgbaImage>>,
     tx: Sender<WatchNews>,
@@ -283,6 +293,7 @@ impl Watch {
             last_view: now - Duration::from_secs(60),
             last_search: now - Duration::from_secs(60),
             misses: 0,
+            blinks: 0,
             sent_new: false,
             looks,
             tx,
@@ -308,7 +319,13 @@ impl Watch {
             if found {
                 self.last_found = Instant::now();
                 self.missing_since = None;
+                self.blinks = 0;
                 self.count_step(box_);
+                return;
+            }
+            self.blinks = self.blinks.saturating_add(1);
+            let shown = self.seen.lock().is_ok_and(|g| g.is_some());
+            if shown && (self.blinks < BLINKS || self.last_found.elapsed().as_secs_f64() < BLINK) {
                 return;
             }
             if let Ok(mut g) = self.seen.lock() {
@@ -339,14 +356,10 @@ impl Watch {
             if let Some(prev) = self.shift { follow.near(&fitted, prev, 40, None, (0, 0)).or_else(|| follow.anywhere(&fitted)) } else { follow.anywhere(&fitted) }
         };
         let Some((shift, _, _)) = found_shift else {
-            self.shift = None;
             return false;
         };
-        let was_none = self.shift.is_none();
         self.shift = Some(shift);
-        if let Ok(mut g) = self.seen.lock() {
-            *g = Some(SeenMap { game_box: box_, shift });
-        }
+        let was_none = self.seen.lock().is_ok_and(|mut g| g.replace(SeenMap { game_box: box_, shift }).is_none());
         if was_none {
             let _ = self.tx.send(WatchNews::Found);
         }
@@ -414,7 +427,7 @@ impl Watch {
         let det_looks = self.looks.get("detonator").map(Vec::as_slice).unwrap_or(&[]);
         let found = vision::read(&fitted, &self.looks);
         let (det, _) = vision::detonator(&fitted, &found, det_looks);
-        if det.is_some() && found.len() >= 2 {
+        if det.is_some() && found.iter().any(|(kind, ..)| kind != "detonator" && kind != "explosive") {
             self.sent_new = true;
             let _ = self.tx.send(WatchNews::NewMap(fitted));
         } else {
@@ -425,7 +438,9 @@ impl Watch {
     /// Spawn the background loop thread until `self.on` is cleared.
     pub fn spawn(mut self) -> Arc<AtomicBool> {
         let flag = self.on.clone();
+        let backend = overlay::backend();
         let _ = std::thread::Builder::new().name("expedition-watch".into()).spawn(move || {
+            overlay::set_backend(Some(backend)); // the one of the page, also in tests
             while self.on.load(Ordering::Acquire) {
                 self.step();
                 std::thread::sleep(Duration::from_millis(80));

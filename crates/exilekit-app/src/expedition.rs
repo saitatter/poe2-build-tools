@@ -106,6 +106,8 @@ pub struct ExpeditionState {
     pub over_on: bool,
     pub over: MapMarks,
     pub watch_flag: Option<Arc<AtomicBool>>,
+    /// Whether the running watch follows the map of this plan.
+    pub follows: bool,
     pub watch_seen: Option<Arc<Mutex<Option<SeenMap>>>>,
     pub watch_rx: Option<Receiver<WatchNews>>,
     pub reply_tx: Sender<ExpReply>,
@@ -170,6 +172,7 @@ impl ExpeditionState {
             over_on: false,
             over: MapMarks::default(),
             watch_flag: None,
+            follows: false,
             watch_seen: None,
             watch_rx: None,
             reply_tx,
@@ -656,7 +659,11 @@ impl ExpeditionState {
             && let Some(m) = &self.marks
             && let Some(st) = m.start
         {
-            self.over.plan(st, self.chain.clone(), self.radius, m.placed.clone(), m.unseen);
+            if self.follows {
+                self.over.plan(st, self.chain.clone(), self.radius, m.placed.clone(), m.unseen); // the same map: it is still followed
+            } else {
+                self.begin_over(false);
+            }
         }
     }
 
@@ -781,6 +788,7 @@ impl ExpeditionState {
         } else {
             None
         };
+        self.follows = follow.is_some();
         let auto_replace = self.marks.as_ref().is_none_or(|m| m.added.is_empty() && m.must.is_empty() && m.forbid.is_empty() && m.avoid.is_empty());
         let placed = self.marks.as_ref().map_or_else(Vec::new, |m| m.placed.clone());
         let start = self.marks.as_ref().and_then(|m| m.start);
@@ -796,6 +804,7 @@ impl ExpeditionState {
         if let Some(flag) = self.watch_flag.take() {
             flag.store(false, Ordering::Release);
         }
+        self.follows = false;
         self.watch_seen = None;
         self.watch_rx = None;
         self.over.plan((0.0, 0.0), vec![], 0.0, vec![], 0);
@@ -844,10 +853,9 @@ impl ExpeditionState {
                 _ => {}
             }
         }
-        if let Some(seen_arc) = &self.watch_seen
-            && let Ok(g) = seen_arc.lock()
-        {
-            self.over.follow(g.clone());
+        if self.over_on {
+            let seen = self.watch_seen.as_ref().and_then(|seen| seen.lock().ok()?.clone());
+            self.over.follow(seen);
         }
         let mut events = vec![];
         if let Some(rx) = &self.watch_rx {
@@ -859,10 +867,10 @@ impl ExpeditionState {
             dirty = true;
             match ev {
                 WatchNews::NewMap(img) => {
-                    if self.over_on {
-                        self.over.tell("Reading the map and planning...");
-                    }
                     self.take_image(img);
+                    if self.over_on {
+                        self.over.tell("Reading the map and planning..."); // after it: a new picture clears the words
+                    }
                 }
                 WatchNews::Placed { placed, left, latest } => self.put(&placed, left, &latest),
                 WatchNews::View { frame, shift } => {
