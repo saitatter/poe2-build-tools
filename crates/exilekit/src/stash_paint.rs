@@ -182,6 +182,16 @@ pub fn tab_picture(path: &Path, items: &[StashItem], explicit_image: Option<&Pat
     Ok((drawn, grid))
 }
 
+/// Where the sockets of an item go, `(left, top, side)` in its box of this size, and whether there are runes in them. They stand below
+/// each other at the right edge, where they hide the least. The text of an item says how many sockets it has and what the runes do, but
+/// not which sockets are free.
+pub fn sockets(item: &StashItem, (wide, high): (f32, f32), cell: f32) -> (Vec<(f32, f32, f32)>, bool) {
+    let count = item.text.lines().filter_map(|line| line.trim().strip_prefix("Sockets:")).map(|all| all.split_whitespace().count()).sum::<usize>();
+    let side = (cell * 0.26).min((high - 4.0) / count.max(1) as f32 - 2.0).max(4.0);
+    let places = (0..count).map(|n| (wide - side - 4.0, 4.0 + n as f32 * (side + 2.0), side)).collect();
+    (places, item.text.lines().any(|line| line.trim_end().ends_with("(rune)")))
+}
+
 pub fn badge(item: &StashItem, rates: &BTreeMap<String, f64>) -> Vec<(String, &'static str)> {
     let mark_state = item.mark.as_ref().map(|m| m.state.as_str());
     let state = if item.state.is_empty() { "done" } else { item.state.as_str() };

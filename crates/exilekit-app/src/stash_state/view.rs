@@ -947,6 +947,12 @@ impl AppWindow {
                 let rx = x1 as f32 * display_scale;
                 let by = y1 as f32 * display_scale;
                 let bw = (rx - lx).max(8.0);
+                let (sockets, runes) = stash_paint::sockets(&d.item, (bw, by - ty), (grid.cell * self.stash.tab_scale) as f32 * display_scale);
+                for (x, y, side) in sockets {
+                    let socket = div().absolute().left(px(lx + x)).top(px(ty + y)).w(px(side)).h(px(side)).rounded_full();
+                    let socket = socket.border_2().border_color(hex(0xb08d57)).bg(hex_alpha(if runes { 0x4fa3c7 } else { 0x0a0908 }, 220));
+                    img_box = img_box.child(socket);
+                }
                 let lines = stash_paint::badge(&d.item, &self.stash.rates);
                 for (n, (text, hex_col)) in lines.iter().rev().enumerate() {
                     let top = by - badge_h * (n + 1) as f32 - 1.5;

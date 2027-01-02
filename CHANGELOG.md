@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Features
+- Items on the Stash tab show their sockets, blue when there are runes in them.
+
 ### Fixes
 - Choices of a remnant that come into view when you scroll its list get their price too; only those of the first two seconds did. What is on the screen is priced first.
 - Level 20 skills with a long name no longer say "no price": the rune beside the name was read as a letter of it.

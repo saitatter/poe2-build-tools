@@ -282,6 +282,18 @@ fn expedition_walls_and_sight() {
 }
 
 #[test]
+fn sockets_stay_inside_their_item() {
+    let item = |text: &str| StashItem { text: text.into(), ..StashItem::default() };
+    let (two, runes) = stash_paint::sockets(&item("Item Class: Boots\n--------\nSockets: S S\n--------\n+12% to Fire Resistance (rune)"), (140.0, 140.0), 70.0);
+    assert!(two.len() == 2 && runes);
+    // six in the smallest box still fit
+    let (six, runes) = stash_paint::sockets(&item("Sockets: S S S S S S"), (35.0, 70.0), 35.0);
+    assert!(six.len() == 6 && !runes);
+    assert!(six.iter().all(|&(x, y, side)| x >= 0.0 && x + side <= 35.0 && y + side <= 70.0), "{six:?}");
+    assert!(stash_paint::sockets(&item("Item Class: Rings"), (70.0, 70.0), 70.0).0.is_empty());
+}
+
+#[test]
 fn expedition_icons_detonator_and_follow() {
     let mut seed = 1u64;
     let mut image = RgbImage::new(400, 300);
