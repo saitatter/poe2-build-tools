@@ -11,6 +11,7 @@
 - Choices of a remnant that come into view when you scroll its list get their price too; only those of the first two seconds did. What is on the screen is priced first.
 - Level 20 skills with a long name no longer say "no price": the rune beside the name was read as a letter of it.
 - A choice of a remnant with its name below the runes has one price in the middle of it, and no "not read" beside its runes.
+- Path of Building gives its memory back two minutes after the last item was measured. Before, more than 300 MB stayed every time, up to 1 GB and more.
 - The last cards of a Temple hand are read: when no room card of a certain size was among them, all cards were missed and the plan disappeared.
 - A price check key with the letter F, such as Shift+F, is that key again: every press of Shift alone started a price check, also for a Shift+click. Holding Shift for a click after the key starts nothing either.
 - The Settings say when a price check key cannot be used, instead of taking Alt+E without a word.

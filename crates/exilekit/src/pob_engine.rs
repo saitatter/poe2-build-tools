@@ -192,6 +192,7 @@ type LuaPushLString = unsafe extern "C" fn(*mut c_void, *const c_char, usize);
 type LuaSetField = unsafe extern "C" fn(*mut c_void, c_int, *const c_char);
 type LuaCreateTable = unsafe extern "C" fn(*mut c_void, c_int, c_int);
 type LuaToLString = unsafe extern "C" fn(*mut c_void, c_int, *mut usize) -> *const c_char;
+type LuaClose = unsafe extern "C" fn(*mut c_void);
 type LuaSetTop = unsafe extern "C" fn(*mut c_void, c_int);
 type LuaLoadBuffer = unsafe extern "C" fn(*mut c_void, *const c_char, usize, *const c_char) -> c_int;
 type LuaPCall = unsafe extern "C" fn(*mut c_void, c_int, c_int, c_int) -> c_int;
@@ -206,12 +207,21 @@ pub struct Engine {
     set_top: LuaSetTop,
     load_buffer: LuaLoadBuffer,
     pcall: LuaPCall,
+    close: LuaClose,
     install: PathBuf,
     lua_dir: PathBuf,
     cache_dir: PathBuf,
 }
 
 unsafe impl Send for Engine {}
+
+impl Drop for Engine {
+    /// Gives back what Path of Building holds, more than 300 MB.
+    fn drop(&mut self) {
+        // SAFETY: the state is this engine's own, is used nowhere after this, and its library is unloaded only afterwards.
+        unsafe { (self.close)(self.state) }
+    }
+}
 
 impl Engine {
     pub fn open(install: &Path, lua_dir: &Path, cache_dir: &Path) -> Result<Self, String> {
@@ -236,6 +246,7 @@ impl Engine {
             let set_top: LuaSetTop = *lib.get(b"lua_settop\0").map_err(|e| e.to_string())?;
             let load_buffer: LuaLoadBuffer = *lib.get(b"luaL_loadbuffer\0").map_err(|e| e.to_string())?;
             let pcall: LuaPCall = *lib.get(b"lua_pcall\0").map_err(|e| e.to_string())?;
+            let close: LuaClose = *lib.get(b"lua_close\0").map_err(|e| e.to_string())?;
             let state = new_state();
             if state.is_null() {
                 return Err("luaL_newstate returned null".into());
@@ -251,6 +262,7 @@ impl Engine {
                 set_top,
                 load_buffer,
                 pcall,
+                close,
                 install: install.into(),
                 lua_dir: lua_dir.into(),
                 cache_dir: cache_dir.into(),
