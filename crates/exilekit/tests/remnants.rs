@@ -3,7 +3,7 @@
 mod common;
 use common::{Fake, Hands, good, know, market, refusing};
 use exilekit::{
-    remnants::{Line, choices, gaps, gem_of, gem_price, join_lines, known_price, line_of, picture_address, ratio},
+    remnants::{Line, choices, gaps, gem_of, gem_price, is_tall, join_lines, known_price, line_of, picture_address, ratio},
     trade::asking,
 };
 use serde_json::json;
@@ -27,7 +27,7 @@ fn have() -> BTreeMap<String, f64> {
 }
 
 fn lines(read: &[(f64, f64, &str)]) -> Vec<Line> {
-    read.iter().map(|&(top, right, text)| Line { top, right, text: text.into() }).collect()
+    read.iter().map(|&(top, right, text)| Line { top, right, text: text.into(), tall: false }).collect()
 }
 
 const SEEN: [(f64, f64, &str); 10] = [
@@ -175,14 +175,14 @@ fn a_rune_beside_the_name_does_not_hide_a_gem() {
 
 #[test]
 fn another_picture_fills_in_what_the_first_one_missed() {
-    let line = |top: f64, right: f64, text: &str| Line { top, right, text: text.into() };
+    let line = |top: f64, right: f64, text: &str| Line { top, right, text: text.into(), tall: false };
     let mut seen = vec![line(222.0, 660.0, "lx Swift"), line(348.0, 714.0, "lx Orb of Alchemy")];
     join_lines(&mut seen, vec![line(223.0, 714.0, "lx Swift Alloy"), line(285.0, 714.0, "lx Cyclonic Alloy"), line(348.0, 713.0, "lx 0rb of Alch")], 1440.0);
     let values = BTreeMap::from(["swift alloy", "cyclonic alloy", "orb of alchemy"].map(|name| (name.to_owned(), 1.0)));
     assert_eq!(choices(&seen, &values, 1440.0).iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Swift Alloy", "Cyclonic Alloy", "Orb of Alchemy"]);
 
     // rows 2 and 6 of a list of 7
-    let round = |tops: &[f64]| gaps(tops, 1440.0).iter().map(|t| t.round()).collect::<Vec<_>>();
+    let round = |tops: &[f64]| gaps(&tops.iter().map(|top| (*top, false)).collect::<Vec<_>>(), 1440.0).iter().map(|t| t.round()).collect::<Vec<_>>();
     assert_eq!(round(&[222.0, 348.0, 411.0, 474.0, 600.0]), [285.0, 537.0]);
     assert!(round(&[222.0, 285.0, 348.0]).is_empty() && round(&[222.0]).is_empty() && round(&[222.0, 285.0, 500.0]).is_empty());
     assert_eq!(round(&[222.0, 348.0]), [285.0], "the middle one of three");
@@ -210,4 +210,20 @@ fn a_wrong_first_reading_does_not_hide_the_right_one() {
         let rows = choices(&read, &have(), 1440.0);
         assert_eq!(rows.iter().map(|r| r.low).collect::<Vec<_>>(), [Some(10.0), Some(3.0), Some(0.3)], "{wrong:?}: {rows:?}");
     }
+}
+
+#[test]
+fn a_name_below_its_runes_is_one_row() {
+    // two rows of two lines, then single ones; the third name was read a little high
+    let rows = |tall: bool| [(268.0, tall), (376.0, tall), (430.0, false), (497.0, false), (560.0, false)];
+    assert!(gaps(&rows(true), 1440.0).is_empty());
+    assert!(gaps(&rows(false), 1440.0).is_empty(), "also when the runes were not seen");
+    // one is missing before a row of two lines
+    assert_eq!(gaps(&[(222.0, false), (285.0, false), (456.0, true)], 1440.0), [348.0]);
+
+    let mut picture = image::RgbImage::from_pixel(790, 1440, image::Rgb([190, 180, 160]));
+    for y in (425..466).step_by(4) {
+        (78..121).for_each(|x| (0..2).for_each(|d| picture.put_pixel(x, y + d, image::Rgb([40, 30, 20]))));
+    }
+    assert!(is_tall(&picture, 268.0, 1440.0) && !is_tall(&picture, 434.0, 1440.0));
 }

@@ -239,6 +239,7 @@ fn price_tags_scroll_tracking_and_layout() {
         high,
         top,
         edge: 400,
+        tall: false,
         icon: None,
         gathering: false,
     };
@@ -266,6 +267,11 @@ fn price_tags_scroll_tracking_and_layout() {
     let bests: Vec<bool> = list.iter().map(|t| t.best).collect();
     assert_eq!(bests, vec![false, true, false, false]);
     assert_eq!(tags.paint().width(), 1600);
+
+    // the price of a row of two lines is between them
+    tags.rows[1].tall = true;
+    assert_eq!(tags.tags()[1].y, 252);
+    tags.rows[1].tall = false;
 
     tags.move_to(-150, false);
     let scrolled_ys: Vec<i32> = tags.tags().iter().map(|t| t.y).collect();

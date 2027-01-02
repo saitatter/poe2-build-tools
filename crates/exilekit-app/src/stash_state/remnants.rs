@@ -34,8 +34,9 @@ const READING: f64 = 15.0;
 /// A picture of the list to read.
 pub struct Shot {
     pub seq: u64,
+    /// From the left edge of the window of the game.
     pub picture: RgbImage,
-    /// Where the picture begins in the window of the game.
+    /// Where the part to read begins in it.
     pub left: i32,
     /// The height of that window.
     pub high: i32,
@@ -102,11 +103,14 @@ impl StashState {
                 if latest.load(Ordering::Acquire) != shot.seq {
                     continue;
                 }
-                let picture = remnants::part_of(&shot.picture);
+                let left = shot.left.max(0) as u32;
+                let part = image::imageops::crop_imm(&shot.picture, left, 0, shot.picture.width().saturating_sub(left), shot.picture.height()).to_image();
+                let picture = remnants::part_of(&part);
                 let lines = reader.as_mut().map_err(|e| e.clone()).and_then(|reader| reader.lines(&picture)).map(|mut lines| {
                     if shot.drift != 0 {
                         lines.retain(|line| (WHOLE.0..WHOLE.1).contains(&(line.top / f64::from(shot.high))));
                     }
+                    lines.iter_mut().for_each(|line| line.tall = remnants::is_tall(&shot.picture, line.top, f64::from(shot.high)));
                     lines.iter_mut().for_each(|line| (line.top, line.right) = (line.top - f64::from(shot.drift), line.right + f64::from(shot.left)));
                     lines
                 });
@@ -137,7 +141,7 @@ impl StashState {
         // Without the frame and the prices beside the list. Another part every time, because a picture that is the same is misread the same.
         let share = |of: f64| (f64::from(game.h) * of).round() as i32;
         let (left, right) = (share([0.0, 0.1, 0.15][done]), share([0.505, 0.5, 0.505][done]));
-        let part = ScreenBox::new(game.x + left, game.y, right - left, game.h);
+        let part = ScreenBox::new(game.x, game.y, right, game.h);
         self.read_at = self.list_drift;
         if let (Some(picture), Some(tx)) = (overlay::picture(part), &self.ocr_tx) {
             let _ = tx.send(Shot { seq: self.ocr_seq, picture, left, high: game.h, drift: self.list_drift, last });
@@ -278,6 +282,7 @@ fn rows_of(lines: &[Line], values: &BTreeMap<String, f64>, high: f64, loading: b
             count: r.count,
             top: r.top.round() as i32,
             edge: r.edge.round() as i32,
+            tall: r.tall,
             icon: known.and_then(|(_, icon)| icon.clone()),
             gathering: loading || (is_gem && known.is_none()),
             name: r.name,
@@ -288,10 +293,10 @@ fn rows_of(lines: &[Line], values: &BTreeMap<String, f64>, high: f64, loading: b
 
 /// The same with a row where one was not read: it waits for the next picture, and after the last one says so.
 fn with_gaps(mut rows: Vec<ChoiceRow>, high: f64, last: bool) -> Vec<ChoiceRow> {
-    let tops: Vec<f64> = rows.iter().map(|r| f64::from(r.top)).collect();
+    let tops: Vec<(f64, bool)> = rows.iter().map(|r| (f64::from(r.top), r.tall)).collect();
     let Some(edge) = rows.first().map(|r| r.edge) else { return rows };
     for top in remnants::gaps(&tops, high) {
-        rows.push(ChoiceRow { name: String::new(), count: None, low: None, high: None, top: top.round() as i32, edge, icon: None, gathering: !last });
+        rows.push(ChoiceRow { name: String::new(), count: None, low: None, high: None, top: top.round() as i32, edge, tall: false, icon: None, gathering: !last });
     }
     rows.sort_by_key(|r| r.top);
     rows
@@ -348,7 +353,7 @@ mod tests {
     use std::cell::Cell;
 
     fn gem() -> ChoiceRow {
-        ChoiceRow { name: "Gem".into(), count: None, low: None, high: None, top: 0, edge: 0, icon: None, gathering: true }
+        ChoiceRow { name: "Gem".into(), count: None, low: None, high: None, top: 0, edge: 0, tall: false, icon: None, gathering: true }
     }
 
     #[test]
@@ -462,7 +467,7 @@ mod tests {
     }
 
     fn read(rows: &[(f64, &str)]) -> Vec<Line> {
-        rows.iter().map(|&(top, text)| Line { top, right: 714.0, text: text.into() }).collect()
+        rows.iter().map(|&(top, text)| Line { top, right: 714.0, text: text.into(), tall: false }).collect()
     }
 
     #[test]

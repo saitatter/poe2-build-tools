@@ -21,6 +21,8 @@ pub const TEXT: (f64, f64, f64, f64) = (0.15, 0.14, 0.50, 0.635);
 pub const WAITING: &str = "...";
 pub const ASIDE: f64 = 0.048;
 pub const MIDDLE: f64 = 0.009;
+/// The middle of a row of two lines is this much above that of its name: 26 pixels of 1440.
+const ABOVE: f64 = 0.018;
 pub const FARTHEST: f64 = 0.2;
 pub const LOST_THRESHOLD: f32 = 14.0;
 
@@ -105,6 +107,8 @@ pub struct ChoiceRow {
     pub high: Option<f64>,
     pub top: i32,
     pub edge: i32,
+    /// The name is on the second line of the row, below its runes.
+    pub tall: bool,
     pub icon: Option<String>,
     pub gathering: bool,
 }
@@ -290,7 +294,7 @@ impl PriceTagsState {
         let best = self.rows.iter().filter_map(|r| r.low).fold(None::<f64>, |acc, v| Some(acc.map_or(v, |a| a.max(v))));
         let mut out = vec![];
         for row in &self.rows {
-            let y = (f64::from(row.top) + MIDDLE * h).round() as i32 + self.shift;
+            let y = (f64::from(row.top) + (MIDDLE - if row.tall { ABOVE } else { 0.0 }) * h).round() as i32 + self.shift;
             if (f64::from(y) < TEXT.1 * h) || (f64::from(y) > TEXT.3 * h) {
                 continue;
             }

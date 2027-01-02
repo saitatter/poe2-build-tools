@@ -20,6 +20,8 @@ const ALIKE: f64 = 0.84;
 const UNPRICED: usize = 3;
 /// The distance of two rows beside the height of the game: 63 pixels of 1440.
 const ROW: f64 = 0.04375;
+/// How much higher a row is when its name stands on a second line, below many runes: 45 pixels of 1440.
+const SECOND: f64 = 0.03125;
 /// So many letters before "Skill Level 20:" are the rune beside it, read as text.
 const RUNE: usize = 12;
 /// The list says "Verisium Pile" and not how much is in it; poe.ninja has the price of one.
@@ -48,6 +50,8 @@ pub struct Line {
     /// Where it ends.
     pub right: f64,
     pub text: String,
+    /// The runes of the row are above the name and not beside it.
+    pub tall: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +65,8 @@ pub struct Row {
     pub top: f64,
     /// The right end of the list.
     pub edge: f64,
+    /// The name is the second line of the row, see [`Line`].
+    pub tall: bool,
 }
 
 fn letters(text: &str) -> String {
@@ -279,7 +285,7 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
             let (name, range) = r.known.as_ref().map_or((&r.name, None), |known| (&known.name, known.range));
             let stack = f64::from(r.count.unwrap_or(1).max(1));
             let (low, high) = range.map(|(low, high)| (round(low * stack, 9), round(high * stack, 9))).unzip();
-            Row { name: name.clone(), count: r.count, low, high, top: r.line.top, edge }
+            Row { name: name.clone(), count: r.count, low, high, top: r.line.top, edge, tall: r.line.tall }
         })
         .collect();
     rows.sort_by(|a, b| a.top.total_cmp(&b.top));
@@ -291,7 +297,7 @@ pub fn choices(lines: &[Line], values: &BTreeMap<String, f64>, high: f64) -> Vec
 pub fn line_of(words: &[(f64, f64, String)]) -> Option<Line> {
     let end = words.iter().rposition(|(.., text)| text.chars().any(char::is_alphanumeric))?;
     let text = words[..=end].iter().map(|(.., text)| text.as_str()).collect::<Vec<_>>().join(" ");
-    Some(Line { top: words[0].0, right: words[end].1, text })
+    Some(Line { top: words[0].0, right: words[end].1, text, tall: false })
 }
 
 /// Adds what another picture of the same list shows: one reading can miss a line or the end of it, or take the frame for a part of it.
@@ -306,21 +312,40 @@ pub fn join_lines(lines: &mut Vec<Line>, more: Vec<Line>, high: f64) {
     }
 }
 
-/// Where rows of a list are missing: the rows have the same distance from each other, in most lists [`ROW`].
-pub fn gaps(tops: &[f64], high: f64) -> Vec<f64> {
-    let steps = || tops.windows(2).map(|pair| pair[1] - pair[0]);
+/// Whether the runes of a row are above its name, in a picture that begins at the left edge of the game: the first rune of every
+/// other row is beside the name, and there is nothing but paper here. The contrast is about 10 then, and 43 to 57 on a rune.
+pub fn is_tall(picture: &image::RgbImage, top: f64, high: f64) -> bool {
+    const PAPER: f64 = 25.0;
+    let at = |share: f64| (share * high).round().max(0.0) as u32;
+    let middle = top / high + 0.009;
+    let (mut n, mut sum, mut squares) = (0.0, 0.0, 0.0);
+    for y in at(middle - 0.011)..at(middle + 0.011).min(picture.height()) {
+        for x in at(0.0556)..at(0.0826).min(picture.width()) {
+            let [r, g, b] = picture.get_pixel(x, y).0.map(f64::from);
+            let light = 0.3 * r + 0.59 * g + 0.11 * b;
+            (n, sum, squares) = (n + 1.0, sum + light, squares + light * light);
+        }
+    }
+    n > 0.0 && (squares / n - (sum / n).powi(2)).max(0.0).sqrt() < PAPER
+}
+
+/// Where rows of a list are missing: the rows have the same distance from each other, in most lists [`ROW`]. rows: where each name
+/// begins and whether it is on the second line of its row.
+pub fn gaps(rows: &[(f64, bool)], high: f64) -> Vec<f64> {
+    let far = |pair: &[(f64, bool)]| pair[1].0 - pair[0].0 - if pair[1].1 { high * SECOND } else { 0.0 };
+    let steps = || rows.windows(2).map(far);
     let Some(step) = steps().filter(|step| *step > high * 0.025).reduce(f64::min) else { return vec![] };
     // Two rows alone do not tell that one between them is missing. Below a choice with many runes, whose name is on a second line,
     // the next name is a little nearer than usual: that is no step of the list.
     let usual = high * ROW;
-    let step = if (step / usual - 2.0).abs() < 0.1 || (step / usual - 1.0).abs() < 0.12 { usual } else { step };
-    let between = |pair: &[f64]| {
-        let times = (pair[1] - pair[0]) / step;
+    let step = if (step / usual - 2.0).abs() < 0.1 || (step / usual - 1.0).abs() < 0.2 { usual } else { step };
+    let between = |pair: &[(f64, bool)]| {
+        let times = far(pair) / step;
         let missing = if (1.5..6.5).contains(&times) && (times - times.round()).abs() < 0.15 { times.round() as usize - 1 } else { 0 };
-        let first = pair[0];
+        let first = pair[0].0;
         (1..=missing).map(move |n| first + step * n as f64)
     };
-    tops.windows(2).flat_map(between).collect()
+    rows.windows(2).flat_map(between).collect()
 }
 
 /// The part of the screen with the list, without its frame, which is read as letters at times; a picture that was cut out already stays whole.
