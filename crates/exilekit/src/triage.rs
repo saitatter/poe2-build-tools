@@ -8,7 +8,7 @@ use crate::{
         Error, Market, Price, Result, category,
         combos::{self, Book},
         history::History,
-        price_item, rolls, sales, searched,
+        price_item, rolls, sales, searched, trial_key,
         uses::{UseInfo, Uses},
         worth::{self as learned, Grade},
     },
@@ -98,7 +98,7 @@ pub fn asked(market: Option<&mut Market>, item: &Item) -> Option<f64> {
 }
 
 pub fn worth_pricing(item: &Item) -> bool {
-    if item.rarity == "Unique" {
+    if item.rarity == "Unique" || trial_key(item) {
         return true;
     }
     if ["Tablet", "Tablets", "Charms"].contains(&item.class.as_str()) {
@@ -201,6 +201,7 @@ pub fn judge(market: &mut Market, item: &Item, upgrade: Option<&Upgrade>, min_se
     if price_it
         && searched(&item.class).is_none()
         && item.rarity != "Unique"
+        && !trial_key(item)
         && let Some(stack) = market.stackable(item)?
     {
         let div = market.divine().ok().flatten().unwrap_or(0.0);

@@ -26,7 +26,7 @@ pub mod worth;
 
 pub use kinds::{KINDS, Kind};
 pub use listings::{clean, drawbacks, item_link, link, modifiers, mods, pob_text, quality, query_link, query_link_sorted, summary};
-pub use market::{Listed, Market, Offer, Price, asking, base_query, by_text, category, searched, unused, uses_left};
+pub use market::{Listed, Market, Offer, Price, asking, base_query, by_text, category, searched, trial_key, unused, uses_left};
 pub use rates::Stack;
 pub use site::{Clock, Limits, Reply, Site, State, TRADE, Web, Wire, World};
 

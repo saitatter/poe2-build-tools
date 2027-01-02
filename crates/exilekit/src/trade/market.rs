@@ -99,6 +99,13 @@ pub fn asking(values: &[f64], total: u64) -> Option<f64> {
     Some(values[(values.len() / 2).min((total as usize / 4).max(1)).min(last)])
 }
 
+/// Keys of the trials. They look like currency, but are sold as items: no exchange has them, and what one costs depends on its level.
+const TRIAL_KEYS: [&str; 2] = ["Djinn Barya", "Inscribed Ultimatum"];
+
+pub fn trial_key(item: &Item) -> bool {
+    TRIAL_KEYS.contains(&item.base.as_str())
+}
+
 /// The part of its uses that a tablet still has, 0 to 1, or None for what has none.
 pub fn uses_left(item: &Item) -> Option<f64> {
     let left = USES.captures(&item.text).filter(|_| item.class.starts_with("Tablet"))?;
@@ -117,6 +124,11 @@ pub fn base_query(item: &Item) -> Option<Value> {
     if item.rarity == "Unique" {
         query["name"] = json!(item.name);
         query["type"] = json!(item.base);
+        return Some(query);
+    }
+    if trial_key(item) {
+        query["type"] = json!(item.base);
+        query["filters"] = json!({"type_filters": {"filters": {"ilvl": {"min": item.ilvl}}}});
         return Some(query);
     }
     query["filters"] = json!({"type_filters": {"filters": {"category": {"option": searched(&item.class)?}, "rarity": {"option": "nonunique"}}}});
@@ -385,6 +397,8 @@ impl Market {
         let mut attempts = vec![];
         if item.rarity == "Unique" {
             attempts.push((query, "same unique, any rolls".to_owned()));
+        } else if trial_key(item) {
+            attempts.push((query, format!("the same key, item level {} or higher", item.ilvl)));
         } else {
             let best = rolls::best_rolls(&item.class, &self.pob);
             let (mut steps, unknown) = rolls::similar(self, item, 0.8, &best)?;

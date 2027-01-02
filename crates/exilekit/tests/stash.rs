@@ -379,6 +379,19 @@ fn stash_tab_details_money_groups_and_partial_add() {
 }
 
 #[test]
+fn a_trial_key_is_priced_as_an_item() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = common::selling(5000, &[1.0, 1.0, 1.0, 2.0]);
+    let mut shop = market(folder.path(), site.clone(), Hands::new());
+    common::know(&shop, "ninja Test", json!({"divine": 300.0, "divine orb": 300.0, "chaos": 15.0}), 0.0);
+    let text = "Item Class: Trial Coins\nRarity: Currency\nDjinn Barya\n--------\nArea Level: 80\nNumber of Trials: 4\n--------\nItem Level: 80\n--------\n\"Take me to the Trial of the Sekhemas.\nI will serve.\"\n--------\nTake this item to the Relic Altar at the Trial of the Sekhemas.";
+    let found = exilekit::one::price(&mut shop, text, 2.0, None, false).unwrap();
+    assert_eq!((found["worth"].as_f64(), site.count()), (Some(1.0), 2), "one search, and its listings");
+    let asked = site.query();
+    assert_eq!((&asked["type"], &asked["filters"]["type_filters"]["filters"]), (&json!("Djinn Barya"), &json!({"ilvl": {"min": 80}})));
+}
+
+#[test]
 fn judge_safety_rules() {
     let folder = tempfile::tempdir().unwrap();
     let clock = Hands::new();
