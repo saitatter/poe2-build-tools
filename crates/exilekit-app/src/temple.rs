@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The Temple page: the grid of Atziri's Temple, the cards in hand, and where they go.
 mod over;
+mod reading;
 mod view;
 use crate::{
     canvas2d::Canvas2D,
@@ -20,6 +21,7 @@ use exilekit::{
 };
 use gpui::RenderImage;
 use image::RgbImage;
+use reading::Reading;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -29,7 +31,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, Sender},
     },
-    time::{Duration, Instant},
+    time::Instant,
 };
 pub(crate) use view::{SIDE_PANEL, TempleView};
 
@@ -53,8 +55,6 @@ pub const TEMPLE_BUTTONS: &[(&str, &str)] = &[
     ("Tier 4", "Switch on when you have the atlas passive Transcendent Progress: rooms can then reach tier 4."),
     ("Show the layout to grow into", "Shows faintly where the plan is heading, as if every card came when it is wanted. Also over the game."),
 ];
-const PATIENCE: Duration = Duration::from_secs(120);
-const SEARCH_EVERY: Duration = Duration::from_secs(3);
 /// A cell is this much lower than it is wide.
 const FLAT: f32 = 6.0 / 7.0;
 const GOLDEN: [u8; 4] = [150, 128, 74, 255];
@@ -348,65 +348,23 @@ impl TempleState {
 
     /// Takes pictures of the game while it is in front, until one shows the temple. Only looks, and stops by itself.
     pub fn watch(&mut self) {
-        if let Some(stop) = self.watching.take() {
-            stop.store(true, Ordering::Relaxed);
+        if let Some(on) = self.watching.take() {
+            on.store(false, Ordering::Release);
             self.notice = None;
             self.say("Stopped looking.", 0);
             return;
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        self.watching = Some(stop.clone());
+        let on = Arc::new(AtomicBool::new(true));
+        self.watching = Some(on.clone());
         self.say_busy("1 of 4: go to the game and open the Temple Console. Keep the mouse off the grid and the cards.", 0.05);
         let (tx, folder) = (self.tx.clone(), self.icon_folder());
-        std::thread::spawn(move || {
-            let icons = sight::icons(&folder, &sight::download);
-            let begun = Instant::now();
-            let mut best: Option<Seen> = None;
-            let mut looks = 0;
-            let mut searched: Option<Instant> = None;
-            let mut told = String::new();
-            let mut tell = |words: String, share: f32| {
-                if words != told {
-                    told.clone_from(&words);
-                    let _ = tx.send(Reply::Look(words, share));
-                }
-            };
-            while begun.elapsed() < PATIENCE && !stop.load(Ordering::Relaxed) {
-                let left = PATIENCE.saturating_sub(begun.elapsed()).as_secs().div_ceil(10) * 10;
-                let picture = overlay::game().and_then(overlay::picture);
-                if picture.is_none() {
-                    tell(format!("1 of 4: waiting for the game to be in front, {left} seconds more"), 0.05);
-                }
-                // At its usual place the console is found at once. Elsewhere the whole picture is searched, which is much work: seldom.
-                let seen = picture.and_then(|picture| {
-                    if !sight::there(&picture, &icons, sight::usual(picture.width(), picture.height())) {
-                        if best.is_none() {
-                            tell(format!("2 of 4: waiting for the Temple Console to be open, {left} seconds more"), 0.25);
-                        }
-                        if searched.is_some_and(|t| t.elapsed() < SEARCH_EVERY) {
-                            return None;
-                        }
-                        searched = Some(Instant::now());
-                    }
-                    sight::read(&picture, &icons).ok()
-                });
-                if let Some(seen) = seen {
-                    looks += 1;
-                    tell(format!("3 of 4: reading the temple, look {looks} of 3"), 0.4 + 0.1 * looks as f32);
-                    let gaps = |s: &Seen| s.unsure.len() + s.hand.iter().filter(|c| c.is_none()).count() + usize::from(s.hand.is_empty()) * 3;
-                    if best.as_ref().is_none_or(|b| gaps(&seen) < gaps(b)) {
-                        best = Some(seen);
-                    }
-                    if looks >= 3 || best.as_ref().is_some_and(|b| gaps(b) == 0) {
-                        break;
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(250));
+        let mut reading = None;
+        overlay::watch("temple-read", on.clone(), move || {
+            let pause = reading.get_or_insert_with(|| Reading::new(sight::icons(&folder, &sight::download), tx.clone())).look();
+            if pause.is_none() && on.load(Ordering::Acquire) {
+                let _ = tx.send(Reply::Read(Box::new(reading.take()?.end())));
             }
-            if !stop.load(Ordering::Relaxed) {
-                let seen = best.ok_or_else(|| "The Temple Console was not seen for two minutes. Press the button again when it is open.".into());
-                let _ = tx.send(Reply::Read(Box::new(seen)));
-            }
+            pause
         });
     }
 

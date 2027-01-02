@@ -872,98 +872,12 @@ impl StashState {
         });
     }
 
-    /// Tick handler (~30ms): drains worker events, polls Alt+E hotkey & clipboard, tracks remnant scroll, and runs upkeep.
+    /// Tick handler (~40ms): drains worker events, polls Alt+E hotkey & clipboard, tracks remnant scroll, and runs upkeep.
     pub fn tick(&mut self) -> bool {
         let mut dirty = false;
-        while let Ok(ev) = self.ev_rx.try_recv() {
+        while let Ok(event) = self.ev_rx.try_recv() {
             dirty = true;
-            match ev {
-                StashEvent::Progress { done, total, words } => {
-                    self.bar.show(words, done as f64, total as f64);
-                }
-                StashEvent::Finished { kind, message } => {
-                    self.running_kind = None;
-                    self.message = message.clone();
-                    self.bar.show(message, 0.0, 0.0);
-                    if kind != "plan"
-                        && let Some(next) = self.upkeep.ended(&stash_jobs::last_board(&self.board_path), store::now(), || new_public(&self.data_dir))
-                    {
-                        self.start_upkeep(next, upkeep::BY);
-                    }
-                }
-                StashEvent::OneKnown { text, entry } => {
-                    let mut panel = self.panel.lock().unwrap();
-                    if panel.shows(&text) {
-                        panel.show_price(&entry, &self.rates, Some("From before or from similar items. Searching..."));
-                        self.panel_open_requested = true;
-                    }
-                }
-                StashEvent::OneResult { text, entry, over } => {
-                    let title = entry["title"].as_str().unwrap_or("item");
-                    let w = entry["worth"].as_f64();
-                    self.message = format!("{title}: {}", w.map_or_else(|| "no price".into(), |v| money(Some(v), &self.rates, false)));
-                    if over {
-                        // not when it was closed or shows another item by now
-                        let mut panel = self.panel.lock().unwrap();
-                        if panel.shows(&text) {
-                            panel.show_price(&entry, &self.rates, None);
-                            self.panel_open_requested = true;
-                        }
-                    } else {
-                        self.read_items();
-                    }
-                }
-                StashEvent::OneFailed { text, err, over } => {
-                    self.message = format!("no price: {err}");
-                    let mut panel = self.panel.lock().unwrap();
-                    if over && panel.shows(&text) {
-                        panel.say(&self.message);
-                        self.panel_open_requested = true;
-                    }
-                }
-                StashEvent::ChoicesRead { seq, rows, rates, err } => {
-                    if seq != self.ocr_seq || !self.checking || (self.follows_list && (!self.choices.visible || self.choices.lost)) {
-                        continue;
-                    }
-                    if rows.is_empty() {
-                        let words = err.unwrap_or_else(|| "no list of a remnant on the screen".into());
-                        if self.sight_at.is_some() {
-                            self.no_list = Some(words);
-                        } else if !self.follows_list {
-                            self.say_no_list(&words);
-                        } else {
-                            self.choices.stop_waiting();
-                        }
-                    } else {
-                        if !self.follows_list {
-                            self.read_again_soon();
-                        }
-                        self.follows_list = true;
-                        self.note_until = None;
-                        self.panel.lock().unwrap().visible = false;
-                        self.choices.show_choices(rows, rates, false, self.list_drift);
-                    }
-                }
-                StashEvent::CraftPlan { text, plan } => {
-                    self.plans.insert(text, plan);
-                    self.message = "crafting plan ready".into();
-                }
-                StashEvent::TabsChanged => {
-                    self.reload_tabs();
-                    self.read_items();
-                }
-                StashEvent::Icons => {
-                    self.icons = IconBank::load(&self.icons_dir);
-                    self.choices.orbs = self.icons.raw_orbs.clone();
-                }
-                StashEvent::Fits { build, found } => self.take_fits(&build, found),
-                StashEvent::FitsFailed { build, why } => self.fits_failed(&build, why),
-                StashEvent::DamageSkills { build, skills } => {
-                    if build == self.fits.kept.build() {
-                        self.fits.skills = skills;
-                    }
-                }
-            }
+            self.take_event(event);
         }
 
         dirty |= self.follow_others(store::now());
@@ -980,39 +894,7 @@ impl StashState {
                 self.poll_hotkey();
                 self.poll_remnant_scroll();
             }
-            let seq = overlay::clipboard_change();
-            if seq != self.last_clip_seq {
-                self.last_clip_seq = seq;
-                if let Some(hand) = self.collector.as_mut() {
-                    let (cx, cy) = overlay::cursor_pos();
-                    if let Some(text) = overlay::clipboard_text()
-                        && let Some(said) = hand.take_text(&text, (f64::from(cx), f64::from(cy)))
-                    {
-                        self.message = said;
-                        dirty = true;
-                    }
-                } else if self.sight_at.is_some() {
-                    self.sight_at = None;
-                    if let Some(text) = overlay::clipboard_text() {
-                        let clean = text.replace("\r\n", "\n");
-                        let trimmed = clean.trim();
-                        if is_item(trimmed) {
-                            self.cancel_choices();
-                            let mods = self.choices_for_text(trimmed);
-                            let on_you = self.fit_one(trimmed);
-                            {
-                                let mut p = self.panel.lock().unwrap();
-                                p.show_item(trimmed, mods);
-                                p.set_searching("Searching...");
-                                p.on_you = on_you;
-                            }
-                            self.panel_open_requested = true;
-                            self.price_one(trimmed.to_owned(), None, false, true);
-                            dirty = true;
-                        }
-                    }
-                }
-            }
+            dirty |= self.poll_clipboard();
             if let Some(t) = self.sight_at
                 && store::now() - t > 0.5
             {
@@ -1023,6 +905,135 @@ impl StashState {
         self.end_note();
         self.choices.turn();
         dirty
+    }
+
+    /// Takes what a background thread found.
+    fn take_event(&mut self, event: StashEvent) {
+        match event {
+            StashEvent::Progress { done, total, words } => {
+                self.bar.show(words, done as f64, total as f64);
+            }
+            StashEvent::Finished { kind, message } => {
+                self.running_kind = None;
+                self.message = message.clone();
+                self.bar.show(message, 0.0, 0.0);
+                if kind != "plan"
+                    && let Some(next) = self.upkeep.ended(&stash_jobs::last_board(&self.board_path), store::now(), || new_public(&self.data_dir))
+                {
+                    self.start_upkeep(next, upkeep::BY);
+                }
+            }
+            StashEvent::OneKnown { text, entry } => {
+                let mut panel = self.panel.lock().unwrap();
+                if panel.shows(&text) {
+                    panel.show_price(&entry, &self.rates, Some("From before or from similar items. Searching..."));
+                    self.panel_open_requested = true;
+                }
+            }
+            StashEvent::OneResult { text, entry, over } => {
+                let title = entry["title"].as_str().unwrap_or("item");
+                let w = entry["worth"].as_f64();
+                self.message = format!("{title}: {}", w.map_or_else(|| "no price".into(), |v| money(Some(v), &self.rates, false)));
+                if over {
+                    // not when it was closed or shows another item by now
+                    let mut panel = self.panel.lock().unwrap();
+                    if panel.shows(&text) {
+                        panel.show_price(&entry, &self.rates, None);
+                        self.panel_open_requested = true;
+                    }
+                } else {
+                    self.read_items();
+                }
+            }
+            StashEvent::OneFailed { text, err, over } => {
+                self.message = format!("no price: {err}");
+                let mut panel = self.panel.lock().unwrap();
+                if over && panel.shows(&text) {
+                    panel.say(&self.message);
+                    self.panel_open_requested = true;
+                }
+            }
+            StashEvent::ChoicesRead { seq, rows, rates, err } => {
+                if seq != self.ocr_seq || !self.checking || (self.follows_list && (!self.choices.visible || self.choices.lost)) {
+                    return;
+                }
+                if rows.is_empty() {
+                    let words = err.unwrap_or_else(|| "no list of a remnant on the screen".into());
+                    if self.sight_at.is_some() {
+                        self.no_list = Some(words);
+                    } else if !self.follows_list {
+                        self.say_no_list(&words);
+                    } else {
+                        self.choices.stop_waiting();
+                    }
+                } else {
+                    if !self.follows_list {
+                        self.read_again_soon();
+                    }
+                    self.follows_list = true;
+                    self.note_until = None;
+                    self.panel.lock().unwrap().visible = false;
+                    self.choices.show_choices(rows, rates, false, self.list_drift);
+                }
+            }
+            StashEvent::CraftPlan { text, plan } => {
+                self.plans.insert(text, plan);
+                self.message = "crafting plan ready".into();
+            }
+            StashEvent::TabsChanged => {
+                self.reload_tabs();
+                self.read_items();
+            }
+            StashEvent::Icons => {
+                self.icons = IconBank::load(&self.icons_dir);
+                self.choices.orbs = self.icons.raw_orbs.clone();
+            }
+            StashEvent::Fits { build, found } => self.take_fits(&build, found),
+            StashEvent::FitsFailed { build, why } => self.fits_failed(&build, why),
+            StashEvent::DamageSkills { build, skills } => {
+                if build == self.fits.kept.build() {
+                    self.fits.skills = skills;
+                }
+            }
+        }
+    }
+
+    /// Takes the item that the user copied. Returns whether there is something to show.
+    fn poll_clipboard(&mut self) -> bool {
+        let seq = overlay::clipboard_change();
+        if seq != self.last_clip_seq {
+            self.last_clip_seq = seq;
+            if let Some(hand) = self.collector.as_mut() {
+                let (cx, cy) = overlay::cursor_pos();
+                if let Some(text) = overlay::clipboard_text()
+                    && let Some(said) = hand.take_text(&text, (f64::from(cx), f64::from(cy)))
+                {
+                    self.message = said;
+                    return true;
+                }
+            } else if self.sight_at.is_some() {
+                self.sight_at = None;
+                if let Some(text) = overlay::clipboard_text() {
+                    let clean = text.replace("\r\n", "\n");
+                    let trimmed = clean.trim();
+                    if is_item(trimmed) {
+                        self.cancel_choices();
+                        let mods = self.choices_for_text(trimmed);
+                        let on_you = self.fit_one(trimmed);
+                        {
+                            let mut p = self.panel.lock().unwrap();
+                            p.show_item(trimmed, mods);
+                            p.set_searching("Searching...");
+                            p.on_you = on_you;
+                        }
+                        self.panel_open_requested = true;
+                        self.price_one(trimmed.to_owned(), None, false, true);
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     fn poll_hotkey(&mut self) {

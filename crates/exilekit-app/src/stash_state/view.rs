@@ -115,6 +115,53 @@ fn hex_u32(h: &str) -> u32 {
 
 impl AppWindow {
     pub(crate) fn render_stash(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (action_bar, filter_bar, tabs_row) = (self.render_stash_actions(cx), self.render_stash_filters(cx), self.render_stash_tabs(cx));
+        let summary = self.stash.tab_summary();
+        let strip = div()
+            .w_full()
+            .px(px(10.0))
+            .pt(px(8.0))
+            .pb(px(2.0))
+            .bg(hex(BACK))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(tabs_row)
+            .when(!summary.is_empty(), |el| el.child(price_inline(&summary, &self.stash.icons, 13.0, GOLD, false)));
+
+        let picture_mode = self.shows_picture();
+        let room = self.stash_room();
+        let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
+        let right_panel = self.render_stash_right_panel(cx);
+
+        div()
+            .size_full()
+            .bg(hex(BACK))
+            .flex()
+            .flex_col()
+            .child(action_bar)
+            .child(filter_bar)
+            .child(strip)
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .overflow_hidden()
+                    .child(
+                        div().h_full().overflow_hidden().map(|el| if picture_mode { el.w(px(room.picture + GAP)).flex_shrink_0() } else { el.flex_1() }).child(main_view),
+                    )
+                    .child(right_panel),
+            )
+            .into_any_element()
+    }
+
+    /// The buttons at the top, and what the background work is doing.
+    fn render_stash_actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let free = self.stash.running_kind.is_none();
         let collecting = self.stash.collector.is_some();
         let check_label = format!("{}{}", if self.stash.checking { "Stop price on " } else { "Price on " }, self.stash.key_label);
@@ -125,7 +172,7 @@ impl AppWindow {
         let idle_words = self.stash.idle_bar_text();
 
         let check_title = format!("Price on {}", self.stash.key_label);
-        let action_bar = div()
+        div()
             .w_full()
             .px(px(10.0))
             .py(px(8.0))
@@ -199,8 +246,11 @@ impl AppWindow {
                         cx.notify();
                     })),
             )
-            .child(self.stash.bar.render_inline(&idle_words));
+            .child(self.stash.bar.render_inline(&idle_words))
+    }
 
+    /// The groups to show and the search field.
+    fn render_stash_filters(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let group_verdict = |name: &str| -> Option<Option<&'static str>> {
             match name {
                 "Craft first" => Some(Some("CRAFT")),
@@ -273,41 +323,41 @@ impl AppWindow {
                 cx.notify();
             }));
 
-        let filter_bar =
-            div().w_full().px(px(10.0)).pt(px(0.0)).pb(px(8.0)).bg(hex(PANEL)).flex().flex_row().items_center().justify_between().gap(px(8.0)).child(chips).child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(search_box)
-                    .child(
-                        render_icon_button(
-                            if self.stash.listing_mode { "Picture" } else { "List" },
-                            Some(if self.stash.listing_mode { "picture" } else { "list" }),
-                            false,
-                            false,
-                            self.stash.tab != ALL,
-                        )
-                        .id("btn-view-mode")
-                        .tooltip(|_, cx| tooltip_view("List / Picture", "Switches between the picture of the tab and a list that can be sorted.", "", cx))
+        div().w_full().px(px(10.0)).pt(px(0.0)).pb(px(8.0)).bg(hex(PANEL)).flex().flex_row().items_center().justify_between().gap(px(8.0)).child(chips).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(search_box)
+                .child(
+                    render_icon_button(
+                        if self.stash.listing_mode { "Picture" } else { "List" },
+                        Some(if self.stash.listing_mode { "picture" } else { "list" }),
+                        false,
+                        false,
+                        self.stash.tab != ALL,
+                    )
+                    .id("btn-view-mode")
+                    .tooltip(|_, cx| tooltip_view("List / Picture", "Switches between the picture of the tab and a list that can be sorted.", "", cx))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stash.listing_mode = !this.stash.listing_mode;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    render_icon_button("", Some("help"), false, self.stash.legend_open, true)
+                        .id("btn-legend")
+                        .tooltip(|_, cx| tooltip_view("Legend", "What the colours and marks on the items mean.", "", cx))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.stash.listing_mode = !this.stash.listing_mode;
+                            this.stash.legend_open = !this.stash.legend_open;
                             cx.notify();
                         })),
-                    )
-                    .child(
-                        render_icon_button("", Some("help"), false, self.stash.legend_open, true)
-                            .id("btn-legend")
-                            .tooltip(|_, cx| tooltip_view("Legend", "What the colours and marks on the items mean.", "", cx))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.stash.legend_open = !this.stash.legend_open;
-                                cx.notify();
-                            })),
-                    ),
-            );
+                ),
+        )
+    }
 
-        // Tab strip (Fontin SmallCaps, bronze/gold tabs) + right-aligned total summary
+    fn render_stash_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut tabs_row = div().flex().flex_row().flex_wrap().items_center().gap(px(2.0));
         let can_close = self.stash.tab_names.len() > 2;
         for name in &self.stash.tab_names {
@@ -406,49 +456,7 @@ impl AppWindow {
                     cx.notify();
                 })));
         }
-
-        let summary = self.stash.tab_summary();
-        let strip = div()
-            .w_full()
-            .px(px(10.0))
-            .pt(px(8.0))
-            .pb(px(2.0))
-            .bg(hex(BACK))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(12.0))
-            .child(tabs_row)
-            .when(!summary.is_empty(), |el| el.child(price_inline(&summary, &self.stash.icons, 13.0, GOLD, false)));
-
-        let picture_mode = self.shows_picture();
-        let room = self.stash_room();
-        let main_view: AnyElement = if picture_mode { self.render_stash_picture(cx) } else { self.render_stash_list(cx) };
-        let right_panel = self.render_stash_right_panel(cx);
-
-        div()
-            .size_full()
-            .bg(hex(BACK))
-            .flex()
-            .flex_col()
-            .child(action_bar)
-            .child(filter_bar)
-            .child(strip)
-            .child(
-                div()
-                    .flex_1()
-                    .w_full()
-                    .relative()
-                    .flex()
-                    .flex_row()
-                    .overflow_hidden()
-                    .child(
-                        div().h_full().overflow_hidden().map(|el| if picture_mode { el.w(px(room.picture + GAP)).flex_shrink_0() } else { el.flex_1() }).child(main_view),
-                    )
-                    .child(right_panel),
-            )
-            .into_any_element()
+        tabs_row
     }
 
     fn render_stash_detail_body(&self, idx: usize, pinned: bool, cx: &mut Context<Self>) -> Option<AnyElement> {

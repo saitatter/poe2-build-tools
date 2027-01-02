@@ -80,58 +80,74 @@ fn differs(a: &[[u8; 3]], b: &[[u8; 3]]) -> bool {
     a.len() != b.len() || other * 4000 > a.len()
 }
 
-fn watch(on: &AtomicBool, icons: &sight::Icons, tx: &Sender<Reply>) {
-    let begun = Instant::now();
-    let (mut last, mut searched, mut shown) = (Instant::now(), None::<Instant>, false);
-    let mut grid: Option<Grid> = None;
-    let mut read: Option<Vec<[u8; 3]>> = None;
-    let mut waiting: Option<(Seen, Vec<[u8; 3]>)> = None;
-    while on.load(Ordering::Acquire) {
-        std::thread::sleep(if waiting.is_some() { AGAIN } else { LOOK });
-        let found = overlay::game().and_then(|place| Some((overlay::picture(place)?, place))).and_then(|(picture, place)| {
-            let guess = grid.unwrap_or_else(|| sight::usual(picture.width(), picture.height()));
-            let there = sight::there(&picture, icons, guess);
-            let search = !there && begun.elapsed() < SEARCH && searched.is_none_or(|t| t.elapsed() > SEARCH_EVERY);
-            if search {
-                searched = Some(Instant::now());
+/// What the thread that follows the console remembers between two looks.
+struct Watch {
+    icons: sight::Icons,
+    tx: Sender<Reply>,
+    begun: Instant,
+    last: Instant,
+    searched: Option<Instant>,
+    shown: bool,
+    grid: Option<Grid>,
+    read: Option<Vec<[u8; 3]>>,
+    waiting: Option<(Seen, Vec<[u8; 3]>)>,
+}
+
+impl Watch {
+    fn new(icons: sight::Icons, tx: Sender<Reply>) -> Self {
+        let now = Instant::now();
+        Watch { icons, tx, begun: now, last: now, searched: None, shown: false, grid: None, read: None, waiting: None }
+    }
+
+    /// One look at the game. Returns the time until the next one, None when nobody listens any more.
+    fn look(&mut self) -> Option<Duration> {
+        let found = overlay::sight().and_then(|(place, picture)| Some((self.console(&picture)?, picture, place)));
+        let Some((guess, picture, place)) = found else {
+            if std::mem::take(&mut self.shown) {
+                let _ = self.tx.send(Reply::Live(News::Gone));
             }
-            (there || search).then_some((picture, place, guess))
-        });
-        let Some((picture, place, guess)) = found else {
-            if std::mem::take(&mut shown) {
-                let _ = tx.send(Reply::Live(News::Gone));
+            (self.read, self.waiting) = (None, None);
+            if self.last.elapsed() > TIRED {
+                let _ = self.tx.send(Reply::Live(News::Tired));
+                return None;
             }
-            (read, waiting) = (None, None);
-            if last.elapsed() > TIRED {
-                let _ = tx.send(Reply::Live(News::Tired));
-                return;
-            }
-            continue;
+            return Some(LOOK);
         };
         let small = thumb(&picture);
-        if read.as_ref().is_some_and(|before| !differs(before, &small)) {
-            last = Instant::now();
-            continue;
+        if self.read.as_ref().is_some_and(|before| !differs(before, &small)) {
+            self.last = Instant::now();
+            return Some(LOOK);
         }
         // A card on its way and an effect of the game last shorter than two looks. The same picture need not be read twice.
-        let (seen, stays) = match waiting.take() {
+        let (seen, stays) = match self.waiting.take() {
             Some((seen, before)) if !differs(&before, &small) => (seen, true),
             before => {
-                let Ok(seen) = sight::read_again(&picture, icons, Some(guess)) else { continue };
+                let Ok(seen) = sight::read_again(&picture, &self.icons, Some(guess)) else { return Some(LOOK) };
                 let stays = before.is_some_and(|(w, _)| w.board == seen.board && w.hand == seen.hand && w.medals == seen.medals);
                 (seen, stays)
             }
         };
-        last = Instant::now();
-        grid = Some(seen.grid);
-        if stays {
-            (read, shown) = (Some(small), true);
-            if on.load(Ordering::Acquire) && tx.send(Reply::Live(News::Seen(Box::new(seen), place))).is_err() {
-                return;
-            }
-        } else {
-            waiting = Some((seen, small));
+        self.last = Instant::now();
+        self.grid = Some(seen.grid);
+        if !stays {
+            self.waiting = Some((seen, small));
+            return Some(AGAIN);
         }
+        (self.read, self.shown) = (Some(small), true);
+        self.tx.send(Reply::Live(News::Seen(Box::new(seen), place))).is_ok().then_some(LOOK)
+    }
+
+    /// Where the console may be in the picture, None when it is closed.
+    fn console(&mut self, picture: &RgbImage) -> Option<Grid> {
+        let guess = self.grid.unwrap_or_else(|| sight::usual(picture.width(), picture.height()));
+        if sight::there(picture, &self.icons, guess) {
+            return Some(guess);
+        }
+        if self.begun.elapsed() >= SEARCH || self.searched.is_some_and(|t| t.elapsed() <= SEARCH_EVERY) {
+            return None;
+        }
+        self.searched = Some(Instant::now());
+        Some(guess)
     }
 }
 
@@ -171,7 +187,8 @@ impl TempleState {
         self.over = Over { window: Some(LayeredWindow::new("temple")), flag: Some(on.clone()), ..Over::default() };
         self.say("Go to the game and open the Temple Console: the plan is drawn on it and follows what you place.", BUSY);
         let (tx, folder) = (self.tx.clone(), self.icon_folder());
-        let _ = std::thread::Builder::new().name("temple-watch".into()).spawn(move || watch(&on, &sight::icons(&folder, &sight::download), &tx));
+        let mut watch = None;
+        overlay::watch("temple-watch", on, move || watch.get_or_insert_with(|| Watch::new(sight::icons(&folder, &sight::download), tx.clone())).look());
     }
 
     pub fn end_over(&mut self) {

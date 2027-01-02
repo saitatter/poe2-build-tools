@@ -19,6 +19,9 @@
 - The Settings say when a price check key cannot be used, instead of taking Alt+E without a word.
 - A Verisium Pile shows the price of one Verisium, because the list does not say how much is in it.
 
+### Refactors
+- Everything that follows the game (Temple, Expedition) uses one loop, and the code for overlays, keys and windows is in parts of its own.
+
 ## v0.3.0 (2027-01-02)
 
 ### Features

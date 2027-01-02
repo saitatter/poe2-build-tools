@@ -26,6 +26,8 @@ pub const VIEW: f64 = 2.5;
 pub const COUNT: f64 = 1.5;
 /// Seconds without seeing the map before auto-planning a new map.
 pub const LATER: f64 = 4.0;
+/// Between two looks at the game.
+const LOOK: Duration = Duration::from_millis(80);
 /// Looks in a row without the map before the marks are hidden.
 pub const BLINKS: u32 = 2;
 /// Seconds that they stay when some icons are still seen: an effect covers the others while the map stays open.
@@ -551,13 +553,9 @@ impl Watch {
     /// Spawn the background loop thread until `self.on` is cleared.
     pub fn spawn(mut self) -> Arc<AtomicBool> {
         let flag = self.on.clone();
-        let backend = overlay::backend();
-        let _ = std::thread::Builder::new().name("expedition-watch".into()).spawn(move || {
-            overlay::set_backend(Some(backend)); // the one of the page, also in tests
-            while self.on.load(Ordering::Acquire) {
-                self.step();
-                std::thread::sleep(Duration::from_millis(80));
-            }
+        overlay::watch("expedition-watch", flag.clone(), move || {
+            self.step();
+            Some(LOOK)
         });
         flag
     }
