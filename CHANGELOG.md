@@ -21,6 +21,7 @@
 
 ### Refactors
 - Everything that follows the game (Temple, Expedition) uses one loop, and the code for overlays, keys and windows is in parts of its own.
+- The crafting study and the search for upgrades are split into steps.
 
 ## v0.3.0 (2027-01-02)
 

@@ -826,6 +826,84 @@ pub fn offer_row_json(market: &Market, row: &OfferRow, owner: &(Value, f64, Stri
     })
 }
 
+/// The searches of one slot: what failed and what is left for the next time.
+struct Asking<'a> {
+    saved: &'a Value,
+    failed: Vec<String>,
+    left: Vec<String>,
+}
+
+impl Asking<'_> {
+    fn go(&mut self, market: &mut Market, queries: &[SearchQuery], most: usize, lines: &mut Vec<String>) -> Map<String, Value> {
+        let say = |said: &str| lines.extend(Some(said.trim()).filter(|said| !said.is_empty()).map(str::to_owned));
+        search(market, &go_on(queries, self.saved), say, Some(&mut self.failed), most, Some(&mut self.left))
+    }
+}
+
+/// Says which modifiers are worth most and what a replacement must not lose.
+fn worth_most(weighted: &[WeightedMod], needs: Option<&Needs>) -> Vec<String> {
+    if weighted.is_empty() {
+        return vec![];
+    }
+    let shown: Vec<String> = weighted.iter().map(|(m, _, _, s)| format!("{m} = {s:.1}")).collect();
+    let mut lines = vec![format!("Worth most here (score for a usual roll): {}", shown.join(", "))];
+    if let Some(n) = needs {
+        let attr = n.attribute.as_ref().map_or(String::new(), |(_, amt, s)| format!(", {amt} {s}"));
+        lines.push(format!("A replacement has to bring: {:.0}% elemental resistance, {:.0} spirit{attr}", n.res, n.spirit));
+    }
+    lines
+}
+
+/// The uniques to look for. For a jewel the plain modifiers join the weights of the whole search.
+fn special_items(
+    engine: &mut dyn Runner,
+    xml: &[u8],
+    name: &str,
+    level: u32,
+    market: &mut Market,
+    settings: &Settings,
+    options: &SearchOptions,
+    weighted: &[WeightedMod],
+    full: &mut Vec<WeightedMod>,
+) -> Result<Vec<uniques::UniqueRow>, CollectError> {
+    let mut special = if options.is_empty() {
+        uniques::shortlist(engine, xml, name, level, &settings.skills, &settings.disabled_skills, settings.ehp_weight).map_err(CollectError::Other)?
+    } else {
+        vec![]
+    };
+    if name == "jewel" {
+        special =
+            uniques::with_megalomaniac(special, engine, xml, &settings.skills, &settings.disabled_skills, settings.ehp_weight, |s| market.has_stat(s).unwrap_or(false))
+                .map_err(CollectError::Other)?;
+        let seen: HashSet<String> = full.iter().map(|f| f.1.clone()).collect();
+        for w in weighted {
+            if !seen.contains(&w.1) {
+                full.push(w.clone());
+            }
+        }
+        full.sort_by(|a, b| b.3.total_cmp(&a.3));
+    }
+    Ok(special)
+}
+
+/// The searches by total value, which need a login: one for each budget.
+fn by_total_value(name: &str, budgets: &[i64], query: impl Fn(i64) -> Value, own: &[SearchQuery]) -> Vec<SearchQuery> {
+    let max_budget = *budgets.last().unwrap_or(&0);
+    let mut step_budgets: Vec<i64> = vec![budgets[0], max_budget];
+    step_budgets.extend(budgets.iter().skip(2).copied());
+    step_budgets.sort();
+    step_budgets.dedup();
+    let mut asked: Vec<SearchQuery> = step_budgets.into_iter().map(|b| (format!("highest total value up to {b} ex"), query(b), json!({"statgroup.0": "desc"}))).collect();
+    if is_attack(name) {
+        let mut a = asked.last().cloned().into_iter().collect::<Vec<_>>();
+        a.extend(own.iter().filter(|q| q.2 == json!({"dps": "desc"})).cloned());
+        asked = rare_only(a);
+    } else if name == "jewel" {
+        asked.extend(own.iter().filter(|q| q.2 == json!({"price": "asc"})).cloned());
+    }
+    asked
+}
+
 pub fn collect(
     engine: &mut dyn Runner,
     xml: &[u8],
@@ -868,33 +946,8 @@ pub fn collect(
         let (w, n) = weights(engine, xml, market, name, &base, &full, &settings.skills, &settings.disabled_skills, settings.ehp_weight)?;
         (w, Some(n))
     };
-    if !weighted.is_empty() {
-        let shown: Vec<String> = weighted.iter().map(|(m, _, _, s)| format!("{m} = {s:.1}")).collect();
-        lines.push(format!("Worth most here (score for a usual roll): {}", shown.join(", ")));
-        if let Some(ref n) = needs {
-            let attr = n.attribute.as_ref().map_or(String::new(), |(_, amt, s)| format!(", {amt} {s}"));
-            lines.push(format!("A replacement has to bring: {:.0}% elemental resistance, {:.0} spirit{attr}", n.res, n.spirit));
-        }
-    }
-    let mut failed = vec![];
-    let mut left = vec![];
-    let mut special = if options.is_empty() {
-        uniques::shortlist(engine, xml, name, level, &settings.skills, &settings.disabled_skills, settings.ehp_weight).map_err(CollectError::Other)?
-    } else {
-        vec![]
-    };
-    if name == "jewel" {
-        special =
-            uniques::with_megalomaniac(special, engine, xml, &settings.skills, &settings.disabled_skills, settings.ehp_weight, |s| market.has_stat(s).unwrap_or(false))
-                .map_err(CollectError::Other)?;
-        let seen: HashSet<String> = full.iter().map(|f| f.1.clone()).collect();
-        for w in &weighted {
-            if !seen.contains(&w.1) {
-                full.push(w.clone());
-            }
-        }
-        full.sort_by(|a, b| b.3.total_cmp(&a.3));
-    }
+    lines.extend(worth_most(&weighted, needs.as_ref()));
+    let special = special_items(engine, xml, name, level, market, settings, options, &weighted, &mut full)?;
     let special = uniques::worth_it(&special);
     if options.is_empty() {
         lines.extend(uniques::report(&special, settings.skills.first().map(String::as_str).unwrap_or("")));
@@ -914,63 +967,29 @@ pub fn collect(
     };
     let item_class = by_name(name).map_or("", |k| k.class);
     let before = saved["listings"].as_object().cloned().unwrap_or_default();
+    let mut asking = Asking { saved: &saved, failed: vec![], left: vec![] };
     let mut listings = Map::new();
     if market.site.login.is_some() && !full.is_empty() {
-        let mut step_budgets: Vec<i64> = vec![budgets[0], max_budget];
-        step_budgets.extend(budgets.iter().skip(2).copied());
-        step_budgets.sort();
-        step_budgets.dedup();
-        let mut asked: Vec<SearchQuery> = step_budgets
-            .into_iter()
-            .map(|b| (format!("highest total value up to {b} ex"), weighted_query(name, &full, worn, needs.as_ref(), level, b), json!({"statgroup.0": "desc"})))
-            .collect();
-        if attack {
-            let mut a = asked.last().cloned().into_iter().collect::<Vec<_>>();
-            a.extend(own.iter().filter(|q| q.2 == json!({"dps": "desc"})).cloned());
-            asked = rare_only(a);
-        } else if name == "jewel" {
-            asked.extend(own.iter().filter(|q| q.2 == json!({"price": "asc"})).cloned());
-        }
+        let asked = by_total_value(name, budgets, |b| weighted_query(name, &full, worn, needs.as_ref(), level, b), &own);
         let mut restricted = restrict(&asked, options, |cls, ms| market.filters(cls, ms).map_err(|e| e.to_string()), item_class, false).map_err(CollectError::Other)?;
         restricted.extend(known.iter().cloned());
-        listings = search(
-            market,
-            &go_on(&restricted, &saved),
-            |s| {
-                if !s.trim().is_empty() {
-                    lines.push(s.trim().to_owned());
-                }
-            },
-            Some(&mut failed),
-            20,
-            Some(&mut left),
-        );
-        if listings.is_empty() && left.is_empty() && before.is_empty() {
+        listings = asking.go(market, &restricted, 20, lines);
+        if listings.is_empty() && asking.left.is_empty() && before.is_empty() {
             lines.push("Nothing found with the login, searching without it".into());
             market.site.login = None;
-            failed.clear();
+            asking.failed.clear();
         }
     }
-    if listings.is_empty() && !(market.site.login.is_some() && (!left.is_empty() || !before.is_empty())) {
+    if listings.is_empty() && !(market.site.login.is_some() && (!asking.left.is_empty() || !before.is_empty())) {
         let mut asked = own;
         if !attack {
             asked.extend(overlooked(name, &full, &weighted, needs.as_ref(), level, max_budget));
         }
         let mut restricted = restrict(&asked, options, |cls, ms| market.filters(cls, ms).map_err(|e| e.to_string()), item_class, true).map_err(CollectError::Other)?;
         restricted.extend(known);
-        listings = search(
-            market,
-            &go_on(&restricted, &saved),
-            |s| {
-                if !s.trim().is_empty() {
-                    lines.push(s.trim().to_owned());
-                }
-            },
-            Some(&mut failed),
-            10,
-            Some(&mut left),
-        );
+        listings = asking.go(market, &restricted, 10, lines);
     }
+    let Asking { failed, left, .. } = asking;
     let vals: Vec<Value> = listings.values().cloned().collect();
     let _ = worth::note(market, item_class, &vals, None, None);
     let mut merged = before;
