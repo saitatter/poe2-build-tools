@@ -62,7 +62,11 @@ impl Backend for FakeBackend {
     }
     fn capture(&self, r: ScreenBox) -> Option<RgbImage> {
         if let Some(screen) = self.screen.lock().unwrap().as_ref() {
-            return Some(screen.clone());
+            if (r.x, r.y, r.w, r.h) == (0, 0, 2560, 1440) {
+                return Some(screen.clone());
+            }
+            let at = |x: u32, y: u32| screen.get_pixel_checked(x + r.x as u32, y + r.y as u32).copied().unwrap_or(Rgb([0, 0, 0]));
+            return Some(RgbImage::from_fn(r.w as u32, r.h as u32, at));
         }
         Some(RgbImage::from_pixel(r.w.max(1) as u32, r.h.max(1) as u32, Rgb([0, 0, 0])))
     }
@@ -581,6 +585,9 @@ fn expedition_marks_reach_learning_and_map_marks() {
     assert!((gx - 1052.0).abs() < 0.5 && (gy - 479.0).abs() < 0.5);
     let painted = over.paint(box_, Some((52, -21)));
     assert_eq!(painted.dimensions(), (2560, 1440));
+    let moved = over.paint(box_, Some((92, 9)));
+    let (a, b) = (image::imageops::crop_imm(&painted, 400, 300, 900, 400).to_image(), image::imageops::crop_imm(&moved, 440, 330, 900, 400).to_image());
+    assert!(a == b && a.pixels().any(|p| p[3] > 0), "the plan moves with the map");
 
     // Zoom, pan, fade sliders persistence, and Spacebar hide
     let s0 = exp.scale();
@@ -873,6 +880,21 @@ fn marks_over_the_game_outlast_one_missed_look() {
     for _ in 1..map_marks::BLINKS {
         watch.step();
     }
+    assert_eq!(shift(), None, "the map is closed");
+    // an effect over most of the icons: some are still there, so the map is too
+    show(&map);
+    watch.step();
+    let mut covered = map.clone();
+    for &(x, y) in &places[3..] {
+        image::imageops::replace(&mut covered, &RgbImage::from_pixel(40, 40, Rgb([60, 60, 60])), i64::from(x) - 20, i64::from(y) - 20);
+    }
+    show(&covered);
+    for _ in 0..4 {
+        watch.step();
+    }
+    assert_eq!(shift(), Some((0, 0)), "most icons are covered");
+    show(&RgbImage::new(1600, 1440));
+    watch.step();
     assert_eq!(shift(), None, "the map is closed");
     show(&map);
     watch.step();

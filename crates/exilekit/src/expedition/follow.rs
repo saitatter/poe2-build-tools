@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Where the map of an Expedition is now: it moves with the character, so a plan made on one picture of it has to follow.
 use super::{
-    fft2d::{fast_len, irfft2_roll, reduce2_rgb, rfft2},
+    fft2d::{fast_len, fft2_of, irfft2_pair, reduce2_rgb, rfft2},
     vision::{LEARNED, LOWER, Picture, THRESHOLD, find_icons, in_portraits, learn},
 };
 use image::{RgbImage, RgbaImage, imageops};
@@ -86,21 +86,44 @@ impl Coarse {
         Coarse { height: h, width: w, pad_h, pad_w, plain, squares }
     }
 
-    pub fn fit(&self, look: &Look) -> Vec<f32> {
-        if look.total <= 0.0 || look.norm <= 0.0 {
-            return vec![0.0; self.height * self.width];
+    /// How well each look fits at every point. Two looks share one transform, and all with the same outline share the brightness around a point.
+    pub fn fits(&self, looks: &[Look]) -> Vec<Vec<f32>> {
+        let mut out = Vec::with_capacity(looks.len());
+        let mut spread: Option<(&Look, Vec<f32>)> = None;
+        let mut rest = looks;
+        while let Some(first) = rest.first() {
+            let second = rest.get(1).filter(|other| other.side == first.side && other.weight == first.weight);
+            rest = &rest[1 + usize::from(second.is_some())..];
+            if spread.as_ref().is_none_or(|(of, _)| of.side != first.side || of.weight != first.weight) {
+                spread = Some((first, self.spread(first)));
+            }
+            let Some((_, spread)) = &spread else { continue };
+            let (a, b) = self.pair(&first.grey, second.map(|look| &look.grey[..]), first.side);
+            for (look, cross) in std::iter::once((first, a)).chain(second.map(|look| (look, b))) {
+                out.push(if look.total <= 0.0 || look.norm <= 0.0 {
+                    vec![0.0; self.height * self.width]
+                } else {
+                    cross.into_iter().zip(spread).map(|(c, s)| c / (s * look.norm)).collect()
+                });
+            }
         }
-        let mask_spec = rfft2(&look.weight, look.side, look.side, self.pad_h, self.pad_w);
-        let grey_spec = rfft2(&look.grey, look.side, look.side, self.pad_h, self.pad_w);
-        let roll = look.side / 2;
-        let sq_p: Vec<Complex<f32>> = self.squares.iter().zip(&mask_spec).map(|(&s, &m)| s * m.conj()).collect();
-        let pl_m: Vec<Complex<f32>> = self.plain.iter().zip(&mask_spec).map(|(&p, &m)| p * m.conj()).collect();
-        let pl_g: Vec<Complex<f32>> = self.plain.iter().zip(&grey_spec).map(|(&p, &g)| p * g.conj()).collect();
-        let s1 = irfft2_roll(&sq_p, self.pad_h, self.pad_w, roll, roll, self.height, self.width);
-        let s2 = irfft2_roll(&pl_m, self.pad_h, self.pad_w, roll, roll, self.height, self.width);
-        let cross = irfft2_roll(&pl_g, self.pad_h, self.pad_w, roll, roll, self.height, self.width);
+        out
+    }
+
+    /// The correlation of the picture with one or two small ones.
+    fn pair(&self, one: &[f32], two: Option<&[f32]>, side: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut spec = fft2_of(side, side, self.pad_h, self.pad_w, |at| Complex::new(one[at], two.map_or(0.0, |two| -two[at])));
+        spec.iter_mut().zip(&self.plain).for_each(|(k, &p)| *k = p * k.conj());
+        irfft2_pair(spec, self.pad_h, self.pad_w, (side / 2, side / 2), (self.height, self.width))
+    }
+
+    /// How much the brightness varies inside the outline of a look, at every point.
+    fn spread(&self, look: &Look) -> Vec<f32> {
+        let mask = rfft2(&look.weight, look.side, look.side, self.pad_h, self.pad_w);
+        let both = self.squares.iter().zip(&self.plain).zip(&mask).map(|((&s, &p), &m)| (s + Complex::new(0.0f32, 1.0) * p) * m.conj()).collect();
+        let (squares, plain) = irfft2_pair(both, self.pad_h, self.pad_w, (look.side / 2, look.side / 2), (self.height, self.width));
         let floor = look.total * 1e-3;
-        cross.into_iter().zip(s1.into_iter().zip(s2)).map(|(c, (sq, pm))| c / ((sq - pm * pm / look.total).max(floor).sqrt() * look.norm)).collect()
+        squares.into_iter().zip(plain).map(|(sq, pm)| (sq - pm * pm / look.total).max(floor).sqrt()).collect()
     }
 }
 
@@ -109,6 +132,8 @@ pub struct Follow {
     looks: Vec<RgbaImage>,
     small: Vec<Look>,
     pub good: Vec<usize>,
+    /// How many signs the last near() saw, also when they were too few for an answer.
+    pub seen: usize,
 }
 
 pub type Rect = (u32, u32, u32, u32);
@@ -121,7 +146,7 @@ impl Follow {
         let kept: Vec<(i32, i32)> = places.iter().copied().filter(|&(x, y)| x >= HALF && x < w - HALF && y >= HALF && y < h - HALF).collect();
         let looks: Vec<RgbaImage> = kept.iter().map(|&(x, y)| learn(image, x, y)).collect();
         let small: Vec<Look> = looks.iter().take(MOST + 2).map(Look::new).collect();
-        Follow { places: kept, looks, small, good: vec![] }
+        Follow { places: kept, looks, small, good: vec![], seen: 0 }
     }
 
     pub fn on_screen(&self, shift: (i32, i32), size: (u32, u32)) -> Vec<usize> {
@@ -183,6 +208,7 @@ impl Follow {
                 &owned
             }
         };
+        self.seen = 0;
         if chosen.len() < LEAST {
             return None;
         }
@@ -253,6 +279,7 @@ impl Follow {
             there.push(peak as f64 >= ALONE);
         }
         let count = there.iter().filter(|&&t| t).count();
+        self.seen = count;
         if best_val < SURE || count < LEAST {
             return None;
         }
@@ -267,14 +294,13 @@ impl Follow {
         let (high, wide) = (screen.height, screen.width);
         let (vh, vw) = (2 * high + 1, 2 * wide + 1);
         let mut votes = vec![0.0f32; vh * vw];
-        for (&(x, y), look) in self.places.iter().zip(&self.small) {
+        for (&(x, y), fit) in self.places.iter().zip(screen.fits(&self.small)) {
             let top = high as isize - (y / 2) as isize;
             let left = wide as isize - (x / 2) as isize;
             if top < 0 || left < 0 {
                 continue;
             }
             let (top, left) = (top as usize, left as usize);
-            let fit = screen.fit(look);
             for fy in 0..high {
                 for fx in 0..wide {
                     let v = fit[fy * wide + fx].clamp(0.0, 1.0);
@@ -319,8 +345,7 @@ impl Finder {
     pub fn sees(&self, frame: &RgbImage) -> bool {
         let screen = Coarse::new(frame);
         let (h, w) = (screen.height, screen.width);
-        for look in &self.looks {
-            let mut fit = screen.fit(look);
+        for mut fit in screen.fits(&self.looks) {
             for _ in 0..4 {
                 let (mut best_i, mut best_v) = (0usize, f32::NEG_INFINITY);
                 for (i, &v) in fit.iter().enumerate() {

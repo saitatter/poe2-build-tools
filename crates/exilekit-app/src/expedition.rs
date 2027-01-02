@@ -845,7 +845,6 @@ impl ExpeditionState {
                     self.sight = Some(sight);
                     self.lines = ground;
                     self.apply_brush_to_ground();
-                    self.rebuild_preview();
                     if self.marks.as_ref().is_some_and(|m| m.broken(&self.chain)) {
                         self.start_plan(self.chain.clone());
                     }

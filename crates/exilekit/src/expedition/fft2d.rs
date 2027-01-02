@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Fast 2D FFT helpers using rustfft, shared by Expedition icon matching, wall reading and map tracking.
-use rustfft::{FftPlanner, num_complex::Complex};
+use rustfft::{FftDirection, FftPlanner, num_complex::Complex};
+use std::cell::RefCell;
 
 /// Smallest smooth length >= n (product of 2, 3, 5) for fast FFT.
 pub fn fast_len(n: usize) -> usize {
@@ -24,12 +25,16 @@ pub fn fast_len(n: usize) -> usize {
 }
 
 pub fn rfft2(data: &[f32], src_h: usize, src_w: usize, pad_h: usize, pad_w: usize) -> Vec<Complex<f32>> {
+    fft2_of(src_h, src_w, pad_h, pad_w, |at| Complex::new(data[at], 0.0))
+}
+
+/// The spectrum of a picture of src_h rows, of which `value` gives the points.
+pub fn fft2_of(src_h: usize, src_w: usize, pad_h: usize, pad_w: usize, value: impl Fn(usize) -> Complex<f32>) -> Vec<Complex<f32>> {
     let mut buf = vec![Complex::new(0.0f32, 0.0f32); pad_h * pad_w];
     for y in 0..src_h.min(pad_h) {
         let dst_row = &mut buf[y * pad_w..y * pad_w + src_w.min(pad_w)];
-        let src_row = &data[y * src_w..y * src_w + src_w.min(pad_w)];
-        for (d, &s) in dst_row.iter_mut().zip(src_row) {
-            d.re = s;
+        for (x, d) in dst_row.iter_mut().enumerate() {
+            *d = value(y * src_w + x);
         }
     }
     fft2_in_place(&mut buf, pad_h, pad_w, false);
@@ -37,36 +42,52 @@ pub fn rfft2(data: &[f32], src_h: usize, src_w: usize, pad_h: usize, pad_w: usiz
 }
 
 pub fn irfft2_roll(spec: &[Complex<f32>], pad_h: usize, pad_w: usize, roll_y: usize, roll_x: usize, out_h: usize, out_w: usize) -> Vec<f32> {
-    let mut buf = spec.to_vec();
+    irfft2_pair(spec.to_vec(), pad_h, pad_w, (roll_y, roll_x), (out_h, out_w)).0
+}
+
+/// The same for the spectrum of a + ib, whose two real pictures a and b cost no more than one.
+pub fn irfft2_pair(mut buf: Vec<Complex<f32>>, pad_h: usize, pad_w: usize, roll: (usize, usize), (out_h, out_w): (usize, usize)) -> (Vec<f32>, Vec<f32>) {
     fft2_in_place(&mut buf, pad_h, pad_w, true);
     let scale = 1.0 / (pad_h * pad_w) as f32;
-    let mut out = vec![0.0f32; out_h * out_w];
+    let (mut real, mut imaginary) = (Vec::with_capacity(out_h * out_w), Vec::with_capacity(out_h * out_w));
     for y in 0..out_h {
-        let sy = (y + pad_h - (roll_y % pad_h)) % pad_h;
+        let sy = (y + pad_h - (roll.0 % pad_h)) % pad_h;
         for x in 0..out_w {
-            let sx = (x + pad_w - (roll_x % pad_w)) % pad_w;
-            out[y * out_w + x] = buf[sy * pad_w + sx].re * scale;
+            let sx = (x + pad_w - (roll.1 % pad_w)) % pad_w;
+            let value = buf[sy * pad_w + sx];
+            real.push(value.re * scale);
+            imaginary.push(value.im * scale);
         }
     }
-    out
+    (real, imaginary)
+}
+
+/// Columns that are transformed together: one by one, every point of a column would be fetched from the memory anew.
+const TOGETHER: usize = 16;
+
+thread_local! {
+    static PLANNER: RefCell<FftPlanner<f32>> = RefCell::new(FftPlanner::new());
 }
 
 fn fft2_in_place(buf: &mut [Complex<f32>], h: usize, w: usize, inverse: bool) {
-    let mut planner = FftPlanner::<f32>::new();
-    let row_fft = if inverse { planner.plan_fft_inverse(w) } else { planner.plan_fft_forward(w) };
-    let col_fft = if inverse { planner.plan_fft_inverse(h) } else { planner.plan_fft_forward(h) };
-    let mut scratch = vec![Complex::new(0.0, 0.0); row_fft.get_inplace_scratch_len().max(col_fft.get_inplace_scratch_len())];
-    for row in buf.chunks_exact_mut(w) {
-        row_fft.process_with_scratch(row, &mut scratch);
-    }
-    let mut col = vec![Complex::new(0.0, 0.0); h];
-    for x in 0..w {
-        for y in 0..h {
-            col[y] = buf[y * w + x];
+    let direction = if inverse { FftDirection::Inverse } else { FftDirection::Forward };
+    let (row_fft, col_fft) = PLANNER.with_borrow_mut(|planner| (planner.plan_fft(w, direction), planner.plan_fft(h, direction)));
+    let zero = Complex::new(0.0, 0.0);
+    let mut scratch = vec![zero; row_fft.get_inplace_scratch_len().max(col_fft.get_inplace_scratch_len())];
+    row_fft.process_with_scratch(buf, &mut scratch);
+    let mut columns = vec![zero; h * TOGETHER];
+    for left in (0..w).step_by(TOGETHER) {
+        let many = TOGETHER.min(w - left);
+        for (y, row) in buf.chunks_exact(w).enumerate() {
+            for (n, value) in row[left..left + many].iter().enumerate() {
+                columns[n * h + y] = *value;
+            }
         }
-        col_fft.process_with_scratch(&mut col, &mut scratch);
-        for y in 0..h {
-            buf[y * w + x] = col[y];
+        col_fft.process_with_scratch(&mut columns[..many * h], &mut scratch);
+        for (y, row) in buf.chunks_exact_mut(w).enumerate() {
+            for (n, value) in row[left..left + many].iter_mut().enumerate() {
+                *value = columns[n * h + y];
+            }
         }
     }
 }
